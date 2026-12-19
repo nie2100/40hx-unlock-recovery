@@ -264,7 +264,7 @@ $script:MainPrime     = Join-Path $MainDir '工具-测试与修复\补写Gen2预
 $script:ReBarEfiSrc   = Join-Path $script:Here 'payload\EFI\40HXUNLK-REBAR.EFI'   # 2026-10-14 并入主线：ReBAR 版 EFI 随包放在 payload\EFI\
 $script:LogDir        = Join-Path $script:Here 'logs'
 $script:ReBarEfiName  = '40HXUNLK-REBAR.EFI'
-$script:ReBarSha      = 'DB28D8035B21DD6560201BDC2DF42FA44FADA2D8E590296C8A60D6639821F44F'
+$script:ReBarSha      = '3706BB46A61A55DC4C737604DD31F4EA93FAF45425ACE5DA2F6F4E6BDF9201C7'
 $script:ReBarDesc     = '40HX Unlock + ReBAR'
 $script:ReBarOldDesc  = '40HX REBAR TEST'
 $script:ReBarPath     = '\EFI\40HX\40HXUNLK-REBAR.EFI'
@@ -604,6 +604,24 @@ function Deploy-ReBar {
     $index = ($exist | Select-Object -First 1).Index
     $name = ($exist | Select-Object -First 1).Name
     Ok ('已有启动项 ' + $name + '（复用）')
+    # 2026-12-19（issue #10）：复用试跑留下的 '40HX REBAR TEST' 时把它转正：
+    #   描述改成 '40HX Unlock + ReBAR'（槽位 / 设备节点 / EFI 路径 / 属性 / 可选数据全不变），
+    #   免得 BIOS 启动菜单里一直挂着 TEST、让人以为还在试跑阶段。
+    #   任何一步取不到 / 写不进都只告警并继续（后面的 BootOrder 设置照旧，功能不受影响）。
+    $e0 = ($exist | Select-Object -First 1)
+    if ($e0.Entry.Description -eq $script:ReBarOldDesc) {
+      if ($DryRun) { Info ('[DryRun] 将把 ' + $name + ' 的描述从 ''40HX REBAR TEST'' 改为 ''40HX Unlock + ReBAR''') }
+      elseif (-not $e0.Entry.DeviceNode -or $e0.Entry.DeviceNode.Length -lt 4) {
+        Wr ('复用项 ' + $name + ' 仍是旧描述 40HX REBAR TEST，但取不到设备路径节点 → 不改描述（功能不受影响）')
+      } else {
+        $ob = New-BootEntryBytes -DeviceNode $e0.Entry.DeviceNode -Description $script:ReBarDesc -EfiPath $script:ReBarPath -Attributes ([uint32]$e0.Entry.Attributes) -OptionalData $e0.Entry.OptionalData
+        if (Write-FwVar $name $ob) {
+          $rb2 = Read-FwVar $name
+          if ($rb2 -and ([Convert]::ToBase64String($rb2) -eq [Convert]::ToBase64String($ob))) { Ok ('启动项 ' + $name + ' 描述已改为 40HX Unlock + ReBAR（回读一致）') }
+          else { Wr ('改写 ' + $name + ' 描述后回读不一致 → 保留现项继续（功能不受影响）') }
+        } else { Wr ('改写 ' + $name + ' 描述失败（安全软件拦固件写？）→ 保留旧项继续') }
+      }
+    }
   } else {
     $tpl = @($entries | Where-Object { $_.Entry.Description -eq $script:MainDesc })
     if ($tpl.Count -eq 0) { $tpl = @($entries | Where-Object { $_.Entry.Description -match 'Windows Boot Manager' }) }

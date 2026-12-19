@@ -786,7 +786,16 @@ function Show-EspPathCheck {
 
 function Get-UnlockBootEntry {
   param($Entries)
-  return ($Entries | Where-Object { $_.FilePath -match '40HXUNLK\.EFI' -or $_.Entry.Description -match '^40HX' } | Select-Object -First 1)
+  # 2026-12-19（issue #10）：只认“主线解锁项”。旧写法 Description -match '^40HX'
+  #   会把试跑脚本留下的 '40HX REBAR TEST'（路径 \EFI\40HX\40HXUNLK-REBAR.EFI）也当成
+  #   主线解锁项 → Install 直接复用它、从不创建 '40HX Unlock' → 试跑过之后连选 1
+  #   （“安全主线”）都会跑 ReBAR EFI、卸载也按错项走。
+  #   判据：路径就是主线 EFI 文件本身（-REBAR 版不算）；或描述精确等于 '40HX Unlock'
+  #   且路径不是 -REBAR 版。
+  return ($Entries | Where-Object {
+      ($_.FilePath -match '(?i)^\\EFI\\40HX\\40HXUNLK\.EFI$') -or
+      ($_.Entry.Description -eq '40HX Unlock' -and $_.FilePath -notmatch '(?i)40HXUNLK-REBAR\.EFI$')
+    } | Select-Object -First 1)
 }
 
 # 选空闲 Boot#### 槽位：优先 0004..00FF（0x0000-0x0003 常被固件/系统占用，如 Windows Boot Manager、

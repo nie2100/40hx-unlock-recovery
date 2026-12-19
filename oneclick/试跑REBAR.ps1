@@ -295,7 +295,7 @@ $src = Join-Path $PSScriptRoot ('payload\EFI\' + $script:DiagEfiName)
 if (-not (Test-Path $src)) { Bad ('没找到 ' + $src + '（不要把 ps1 单独拷出来用，整包一起）'); Set-Rc 1; exit 1 }
 $srcHash = (Get-FileHash $src -Algorithm SHA256).Hash
 Ok ('源文件: ' + $src + '  sha256=' + $srcHash)
-if ($srcHash -ne 'DB28D8035B21DD6560201BDC2DF42FA44FADA2D8E590296C8A60D6639821F44F'.ToUpper()) {
+if ($srcHash -ne '3706BB46A61A55DC4C737604DD31F4EA93FAF45425ACE5DA2F6F4E6BDF9201C7'.ToUpper()) {
   Bad 'EFI 哈希与冻结值不符（包被改动过？）—— 拒绝部署'; Set-Rc 1; exit 1
 }
 
