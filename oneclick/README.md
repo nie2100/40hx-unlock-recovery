@@ -1,370 +1,378 @@
-# CMP 40HX 一键解锁 —— 算力满血 + PCIe Gen2 x16 + ReBAR 8 GiB（三合一）
+﻿# CMP 40HX 一键解锁（算力 + PCIe Gen3 + ReBAR 8 GiB）
 
-> **三步**：解压 → 双击 `一键解锁40HX.bat`（先只读体检，再让你选）→ **完全关机**再开机 → 双击 `状态自检.bat` 看到「全绿」就完事了。
-> **和别的解锁包最大的不同：腾讯 ACE 全程不用关。** 算力解锁在**开机固件阶段**（进 Windows 之前）就完成了，
-> ACE 连同它的「反作弊预启动模式」（ACE-BOOT）都够不到那一步；Gen2 也已经走不碰 ACE 的路线
-> （实测日志原话：`PASS: Gen2 reached on the new path - ACE-BOOT was never stopped`）。
-> 全程不用敲命令、不用联网、不用厂商安装器；出问题双击 `一键卸载.cmd`，下次开机就回原生状态。
+> **三步**：解压 → 双击 `一键解锁40HX.bat`（先只读体检，再让你选）→ **完全关机**再开机
+> → 登录后等约 15 秒 → 双击 `状态自检.bat` 看结论。
+>
+> **2026-12-22 变更**：本包原来的 PCIe **Gen2** 方案（WinRing0x64 / inpoutx64 直写 PCIe 寄存器 +
+> `CMP40HX Gen2 PostBind` 开机任务）已整套替换为 **CMP40HX-Windows-v3.0.0 的 Gen3 方案**：
+>
+> 1. **v3 Rust FULL EFI**：开机清掉三个 Gen3 disable fuse shadow，同时继续解锁算力
+> 2. **Windows 侧**：`RMPcieLinkSpeed=0x5` + 计划任务 `40HX PCIe Gen3 Bring-up`
+>    （登录后 15 秒由 `nvlddmkm` RM 把链路切到 Gen3 x16）
+> 3. **ReBAR**：官方 v3.0.0 的 `app/src/unlock.rs` 在 Gen3 完成、`restore_gates` 关闭三个 PLM gate
+>    之后才调用 ReBAR；此时 ReBAR 的 XVE 配置写入会失败（`XveRejected`），BAR1 保持 64 MiB。
+>    本包选项 2 在安装 v3 后自动部署**单 EFI 合并版**，在 Gen3 XVE 策略后、PLM 关门之前执行
+>    ReBAR，并带 down-search 选址回退（处理 X99 上 0xA00000000 不被路由的 `ApertureRejected`）；
+>    选项 5 可手动重新部署。选项 4 是旧完整 EFI 链的回退方案（会覆盖 Gen3，不建议作为最终方案）。
+>
+> 全程**不加载第三方内核驱动**，不再需要停 ACE、不再部署 WinRing0/ThrottleStop/inpoutx64。
+>
+> **算力解锁**和 **ReBAR 8 GiB** 两个功能仍然保留（菜单里的选项 1 / 2 / 4 / 5），
+> Gen3 解锁必须用带 Gen3 熔丝影子的 v3 EFI，原来的 OnlyEFI 没有这个能力；选项 2 会自动部署
+> 合并版，选项 5 可手动重新部署；合并版是把 ReBAR 合进 v3 EFI 本体，不是把启动项换回旧 EFI。
+> 旧 Gen2 的入口/脚本/文档副本保留在 `归档-旧版本\` 与 `文档\` 里；旧 Gen2 引擎 `Install-40HXUnlock.ps1`
+> 仍在包根目录。它们仅作历史/回滚参考，**不要再用来装 Gen3 机器**。
+>
+> **2026-12-24 更新**：ReBAR 8 GiB 的 BIOS 前提补全 —— 除了 `Above 4G Decoding`，还要把
+> **`Re-Size BAR Support` 打开**（微星 Z370-A PRO + BIOS 2.D3 + 驱动 621.72 实测：只开 Above 4G 时
+> 64 位 MMIO 窗口只有约 2 GiB，8 GiB BAR1 放不下；打开后合并 EFI 首次选址 `0x400000000` 直接成功，
+> 算力 + Gen3 x16 + ReBAR 8 GiB 三全）。`状态自检.bat` 现在会在末尾给出一行 `==== 结论 ====`。
 
 ---
 
-## ⬇ 下载（点这一条就够，不用点 Code、不用看懂 GitHub）
+## 下载 / 安装
 
-| 你要什么 | 怎么拿 |
+本包已经包含 v3 工具（`payload\gen3\`），不需要另外下载：
+
+```
+payload\gen3\40HXInstaller.exe     v3.0.0 安装器（EFI + Gen3 策略 + 登录任务）
+payload\gen3\40HXCheck.exe         v3.0.0 官方图形自检（算力 / PCIe / GSP / ReBAR）
+payload\gen3\40HXUninstaller.exe   v3.0.0 卸载器
+payload\gen3\EFI\40HXUNLK.EFI      v3 官方解锁固件（Gen3 + 算力；ReBAR 需合并版）
+```
+
+校验值见 `payload\gen3\SHA256SUMS.txt`；主脚本每次安装前都会校验工具和固件哈希。
+
+---
+
+## 前提
+
+| 项 | 要求 |
 |---|---|
-| **一键包（推荐；装机器只用它）** | [点此直接下载 `40hx-oneclick.zip`](https://github.com/nie2100/40hx-unlock-recovery/releases/latest/download/40hx-oneclick.zip)（约 0.9 MB）→ 解压 → 双击 **`一键解锁40HX.bat`** |
-| 整个仓库（原理文档 + 实测证据 + 源码） | （在 GitHub 首页看这份说明时）绿色 **`Code`** 按钮 → **`Download ZIP`**。这是**整个仓库**，装机器时只用里面 **`oneclick/`** 那一层目录 |
-| 国内下载慢 / 超时 / 打不开 | 在链接前面加镜像前缀 `https://ghfast.top/`，例：`https://ghfast.top/https://github.com/nie2100/40hx-unlock-recovery/releases/latest/download/40hx-oneclick.zip` |
+| 系统 | 真机 Windows，UEFI + GPT；不支持 Legacy BIOS / MBR |
+| Secure Boot | **必须关闭**（v3 EFI 未签名；开着会静默不执行） |
+| BIOS | **`Above 4G memory/Crypto Currency mining`（= Above 4G Decoding）= Enabled**；**要 ReBAR 还要 `Re-Size BAR Support` = Enabled**（没有这项就只开 Above 4G）；CSM / Fast Boot 建议 Disabled；x16 槽 PCIe 速率设 Auto |
+| BitLocker | 关闭或暂停（改 ESP/启动项时避免恢复密钥） |
+| 显卡 | CMP 40HX（`VEN_10DE&DEV_1F0B`），NVIDIA 驱动已安装 |
+| GSP | 建议开启；如果关闭，安装脚本会写 `EnableGpuFirmware=1`，必须冷启动后才生效 |
+| 快速启动 | 安装时会自动关闭 |
+| 安全软件 | 允许写 ESP/固件启动项；厂商安装器需要管理员。如被拦截，把本包目录、`payload\gen3`、`C:\ProgramData\CMP40HXGen3` 加进信任区 |
 
-> 一键包的 **sha256 写在对应 Release 的说明里**（[所有版本](https://github.com/nie2100/40hx-unlock-recovery/releases)），下载后可自行核对。
-> 解压后只有一个入口：`一键解锁40HX.bat`（老入口 `一键安装.cmd` 已并进它，老文件留在 `归档-旧版本\入口-合并前\`，不用管）。
-
----
-
-## 这个包做三件事
-
-CMP 40HX 是矿卡：出厂被人为压了算力（寄存器 SS0 锁住），PCIe 链路压到 Gen1，BAR1 也被压成 64 MiB。
-2026-10-14 起这个包一共做三件事（前两件默认就装，第三件要你自己选）：
-
-1. **解锁算力**（SS0 = 0x88888888，FP32 从 约 1.9 TFLOPs 回到 约 8.35 TFLOPs）
-2. **把 PCIe 拉到 Gen2 x16**（双向量测带宽 约 6 GB/s，Gen1 只有 约 3.4 GB/s）
-3. **ReBAR 8 GiB**（BAR1 从 64 MiB 变 8 GiB，显存整块映射；只在开机固件阶段能开 —— 选做，见下面专节）
-
-前两件**每次开机自动保持**（开机时固件写寄存器 + 开机任务重训链路）；第 3 件是把解锁固件换成带 ReBAR 的版本并设为第一启动项，同样每次开机自动生效，你不用天天点。
-
-> **锁态卡（算力被固件拒签）也想只把 Gen2 拉起来**：双击 `一键解锁40HX.bat` 选 **3**（不动 ESP/固件启动项、不解算力）。
+> BIOS 里没有 Above 4G Decoding 的主板可以跳过该项；但 ReBAR 8 GiB 需要它。**微星 Z370-A PRO + BIOS 2.D3 实测：
+> 只开 Above 4G 时 64 位 MMIO 窗口只有约 2 GiB（`0x2F90000000..0x3000000000`），放不下 8 GiB BAR1（还要求 8 GiB 对齐）；
+> 把 `Re-Size BAR Support` 也设 Enabled 之后窗口才够大（EFI 首次选址 `0x400000000`，`attempt=0` 直接 Active）。**
+> 第一次开机时 EFI 会自证，失败会整体回滚，系统照常启动，只是 ReBAR 没开。
+>
+> Gen3 / ReBAR 都是易失的硬件行为，依赖平台、BIOS 和 NVIDIA 驱动。v3.0.0 上游只在特定显卡/平台/驱动
+> （文档记录为 NVIDIA 621.01）做过完整验证；本包不能保证所有主板/驱动组合都成功。若失败，请保留
+> `logs\Gen3-*.log` 和 `%LOCALAPPDATA%\40HXUnlock\logs\` 里的官方日志。
 
 ---
 
-## 为什么用它：ACE 不用关（本包最核心的差别）
+## v3 安装器会改哪些引导项
 
-CMP 40HX 的算力限制是一个**显卡寄存器锁**。解它的方式有两种，代价完全不同：
+为了和官方 v3.0.0 的 Gen3 方案保持一致，选项 1/2 会调用 `40HXInstaller.exe -y`，它通常会：
 
-| 项 | **本包** | 我们见过的其它做法的差别 |
-|---|---|---|
-| 算力解锁发生在**哪一层** | **开机固件阶段（UEFI，进 Windows 之前）** —— `\EFI\40HX\40HXUNLK.EFI` 每次开机把 `SS0`/`SS1` 写回解锁值 | 多数方案在 **Windows 运行期**用内核驱动去改寄存器 |
-| 腾讯 ACE / ACE-BOOT | **不用关、不用杀 `ACE-Tray.exe`、不用卸载反作弊**，游戏照常跑 | 那类做法要么得先停反作弊，要么直接被 ACE 拦掉（驱动装载被拒） |
-| 驱动 / 系统更新之后 | 不受影响（每次开机固件重写一遍） | 常因驱动重载而失效，要回去重跑工具 † |
-| 是否需要联网 / 厂商安装器 | 不需要 | 常需要 † |
-| 卸载 | 双击 `一键卸载.cmd`，下次开机回原生 | 常留残留服务 / 驱动 † |
+- 写 `\EFI\40HX\40HXUNLK.EFI`，并按 v3 的 dual-path 方式更新 `\EFI\Boot\bootx64.efi` 兜底（原文件备份为
+  `bootx64.efi.40hx.bak`；卸载器会处理）；
+- 创建/更新固件启动项 `40HX Unlock`，并把它放到第一位（本包脚本随后核对并修正 BootOrder）；
+- 注册登录任务 `40HX PCIe Gen3 Bring-up`（SYSTEM，登录后约 15 秒运行）；
+- 写入 `RMPcieLinkSpeed=0x5`、`\EFI\40HX\GEN3.CFG`，并关闭快速启动；
+- 清理旧的 Gen2 任务/驱动残留。
+- 选项 2 在安装器完成后还会自动把 `40HXUNLK.EFI` / `bootx64.efi` 替换为合并 EFI，并设置
+  `40HX Unlock` 的 ReBAR loadoptions（见下文“合并 Gen3 + ReBAR 单 EFI”）。
 
-为什么 ACE 拦不住：
+> 只运行 `payload\gen3\40HXInstaller.exe -rebar` 不会让默认 Gen3 开机的 ReBAR 真正执行：
+> 该安装器内嵌的 v3.0.0 EFI 在 Gen3 的 PLM gate 关闭之后才调用 ReBAR，XVE 写入会失败。
+> 请用选项 2 或 5 部署本包的合并 EFI。
 
-- **ACE（含 ACE-BOOT）从"Windows 映像加载"阶段开始执法**，它按名单拦的是**在 Windows 里被加载的驱动**。
-  我们的解锁固件跑在它启动**之前**，写完寄存器就交棒给 `bootmgfw.efi` —— ACE 醒来时锁已经开了，它看不到那一步。
-- **2026-09-22 实测（`docs/06-ace-boot.md` §1）**：ACE 当时拦的是老方案要用的 `ThrottleStop.sys`，`sc start` 返回**错误 31**（该文档**第 46 行**）；
-  同一份记录紧接着写的就是「3. **同一次开机 ESP `40hx_log.txt` 里仍然有** `*** UNLOCKED (SS0=0x88888888 SS1=0x8) ***`」（**第 28–33 行**）—— 算力与 ACE 无关。
-- **Gen2 也不是靠反作弊让步换来的**：Windows 侧用 `inpoutx64.sys` 直写 GPU BAR0 + `WinRing0x64.sys` 写 PCI 配置空间，
-  全程**不停止 ACE-BOOT、不复位显卡**；开机任务日志里就是那句 `ACE-BOOT was never stopped`。
-- 老版本（2026-10-12 之前）用过 `ThrottleStop.sys`，那一步确实要"杀托盘 → 停 ACE-BOOT"才能落地，**已退役**。
-  包里还留着 `工具-测试与修复\ACE修复.cmd`，只给两种场合用：① 老机器自愈（把被改过的 ACE-BOOT 启动配置恢复回去）；
-  ② ACE 自己被别的工具改坏时恢复 —— 新机器正常装机**用不到**。
+本包脚本另外会删除旧的 `40HX Unlock + ReBAR` / `40HX REBAR TEST` 固件启动项（避免误进旧 EFI），
+并把旧 Gen2 的 `CMP40HX Gen2 PostBind` 等任务清掉。具体以安装器自己的日志为准。
 
-> 上表右列只涵盖我们实际见过的几种方案，没有对市面上的包逐个核；归类依据是"解锁发生在哪一层"。
-> 本包这一列的证据都在仓库 `docs/`、`evidence/` 与包内日志里，可以自己翻。
-> **† 这三格是我们在见过的方案里的常见情况**，没有对市面上的包逐个核 —— 没核过的不写成「普遍如此」。
+## 用法
 
----
+双击 `一键解锁40HX.bat`。脚本先做只读体检，然后让你选：
 
-## 装之前：**进一次 BIOS，把这几项一次设完**（别等脚本报了再回去改）
-
-**为什么现在设**：体检是在进 Windows 之后跑的；BIOS 里缺项的话，脚本会报"设置项未到位"，你还得再关机进一次 BIOS。
-所以推荐**一次进 BIOS 全设好**，回来再跑脚本 —— 只进一次，后面就不会被体检打断。
-
-**A. BIOS 里（一次改完，改完保存退出）**
-
-| 项（各家叫法） | 设成 | 说明 |
-|---|---|---|
-| **Secure Boot**（安全启动） | **Disabled**（老华硕选 `Other OS`） | 硬门槛：解锁固件未签名，开着就不会被执行 |
-| **CSM**（Launch CSM / CSM Support） | **Disabled** | 有这项就关；关着 CSM，above-4GB MMIO 才能被自动打开，也不容易把系统装成 Legacy |
-| **Above 4G Decoding**（铭瑄板上叫 `Above 4GB MMIO BIOS assignment`） | **Enabled**（板子没这项就跳过） | 解锁固件要在 4 GB 以上放载荷；ReBAR 这条路径也要它 |
-| **Fast Boot**（快速启动 / Ultra Fast） | **Disabled** | 开着可能跳过启动顺序直进 Windows，解锁固件那次开机就没跑到 |
-| 该 x16 槽的 **PCIe 速率** | **Auto**（别锁 Gen1；Gen3/Gen4 也行） | 只影响 Gen2，锁死 Gen1 就永远上不了 Gen2 x16 |
-
-位置（按关键词找）：华硕 `Advanced → System Agent (SA) Configuration`、技嘉 `Settings → IO Ports`、
-微星 `Settings → Advanced → PCI Subsystem Settings`、华擎 `Advanced → Chipset Configuration`；CSM / Secure Boot / Fast Boot 都在 `Boot` / `Security` 页。
-
-**B. Windows 里（顺手确认，不用重装）**
-
-- **BitLocker**：关掉或**暂停**（否则改引导链会索要恢复密钥）；
-- **系统盘 = UEFI + GPT**：MBR 盘先跑 `mbr2gpt`，否则装不进去；
-- **杀软信任区**：火绒/360 把包目录 + `System32\drivers` 下那两个驱动加进信任区、关"启动项保护"。
-
-> **不想动 BIOS 也行**：直接跑"三步装"第 2 步的**只读体检**（不碰硬件、不写任何东西），它会把缺的项逐条打出来并指路，
-> 菜单 `x` = "我先去 BIOS 改这些，改完重跑"。但那样通常要多进一次 BIOS —— 所以我们推荐上面这条路线：一次设完。
-> 主板 BIOS 里没有的项（常见于老平台/品牌机）直接跳过，体检也认得，不会因此判失败。
-
----
-
-## 三步装（真的只有三步）
-
-1. **把解压出来的文件夹整个拷到那台装 40HX 的电脑上**（U 盘 / 网络都行），放在哪都行（例如 `D:\40hx-oneclick`）。
-2. **双击 `一键解锁40HX.bat`**（唯一入口）→ 它先跑一遍**只读体检**（约 10~15 秒，不碰硬件、不写任何东西），然后打印：
-   - `★ 本机推荐：选项 X ——` 理由（按设备状态码 / 阻塞项 / Above 4G Decoding / ReBAR 现状判断，**不按 VBIOS 版本**）
-   - `设置项体检`：哪些 BIOS 项没到位、**去哪儿开**（见下面「装之前确认」）
-   → **直接回车 = 采纳推荐项**；也可以自己敲：`1` 算力+Gen2 ｜ `2` 再加 ReBAR 8 GiB ｜ `3` 只解 Gen2 ｜
-     `f` 强行解锁 ｜ `r` 只体检 ｜ `u` 撤销 ReBAR ｜ `x` 我先去 BIOS 改设置项。首次约 1 分钟，它会自己弹管理员授权。
-3. **完全关机再开机**（开始菜单 → 关机，**不是"重启"**，最好拔掉电源线等 10 秒）；开机时会先闪一段解锁固件跑码界面，
-   进 Windows 后**双击 `状态自检.bat`** → 看到 `全绿 -- WDDM + PCIe Gen2 + 算力满血` = 成功。
-
-> ⚠️ **为什么必须"关机"不能"重启"**：解锁由每次开机的固件写显卡寄存器实现，"重启"清不掉显卡残留状态；
-> 残留状态不对就会表现成"开机黑屏一会儿 + 设备管理器里 40HX 提示**代码 43**"。
-
----
-
-## 怎么判断成功（三条，挑一条看就行）
-
-| 方法 | 怎么操作 | 看到什么算成功 |
-|---|---|---|
-| ① 状态自检（最省事） | 双击 `状态自检.bat`（不要管理员） | `全绿 -- WDDM + PCIe Gen2 + 算力满血` |
-| ② 完整复核 | `powershell -ExecutionPolicy Bypass -File Install-40HXUnlock.ps1 -Mode Verify` | 算力 PASS / PCIe Gen2 PASS / GSP PASS / 没有代码 43 |
-| ③ 看固件日志 | 打开 ESP 分区里的 `40hx_log.txt` | 时间戳是**本次开机**，且有 `*** UNLOCKED (SS0=0x88888888 SS1=0x8) ***` |
-
-小提示：`nvidia-smi` 里 `pcie.link.gen.current` 空闲时会显示 1，**别被它吓到**（省电降速），要看 `-Mode Verify` 或自检脚本的结论。
-**黄字「未实测」≠ 失败**：开机后台任务还要跑 1 到 3 分钟，过 2~3 分钟再双击一次就会出结论。
-
----
-
-## 补充说明（清单里没写的几件事）
-
-**装之前还差一件：显卡驱动装好、GSP 固件开着。** 没开时脚本会帮你写开关，但**必须完全关机**才生效（不是"重启"）；
-`nvidia-smi` 里 GSP 显示 `N/A` 就是没开 —— 双击 `GSP体检.cmd` 会体检并按需自动修好（详见 `文档\使用说明-详细.md` 第 1.1 节）。
-
-**装完之后再看一眼启动顺序**：BIOS 里 `40HX Unlock` 要排第一位，装完第一次开机**必须看到 40HX 跑码界面**。
-NVRAM 里写对了 ≠ BIOS 真选了它（客户机实证）；没看到跑码界面 = 这次开机固件没被执行，回 BIOS 把它排第一。
-
-**`Above 4G Decoding` / `CSM` 到底"必须"吗？**
-
-- `Above 4G Decoding`：**不是绝对必须，但建议开**。我们核过的技嘉板该项默认是 `Disabled`（要手动开）；铭瑄平台上对应项的默认值
-  我们的工具读不到（IFR 里没写）⇒ 现场进 BIOS 读实值。它管的是"设备能不能用 4 GB 以上地址"，而解锁固件正是在 4 GB 以上放载荷 —— 读不回来就卡在 `WPR2 NOT UP` /
-  `IMEM[0]=0xffffffff`（固件层），下游表现就是每次开机代码 43。
-- `CSM`：**建议关**，且与上一项**耦合**（不关 CSM，above-4GB MMIO 基本开不了）。
-- 两项都设好还是解不开 → **下一步是升级主板 BIOS**：2026-10-15 实证，铭瑄 MS-TZZ H610ITX 2.5G 从 `E1.2G(2022-05)` 升到
-  `E2.4G(2025-07)` 后，同一张卡 `WPR2 UP after 0ms → booter OK (attempt 1) → 解锁成功`（E1.2G 上同一处死活是 `WPR2 NOT up`）。
-  ⚠ 这是**实测现象**、因果未定案；升级会重置 BIOS 设置，升完把上面那几项再核一遍。
-- 可选实验项（**尚未定案**）：`Control Iommu Pre-boot Behavior` = `Disable IOMMU`。能解锁的技嘉板默认关、失败侧铭瑄板默认开，
-  但客户那台铭瑄板在 E2.4G（仍默认开 IOMMU）下也解锁成功 ⇒ 这项解释不了全部现象，放在"还不行时再试"。
-
-**体检与菜单（这些项不用自己记）**
-
-- 想先只看不改：双击 `一键解锁40HX.bat` 选 `r`（只体检，什么都不改），或 `Install-40HXUnlock.ps1 -Mode Check`（0 项失败即环境 OK）。
-- 体检会把没到位的项逐条打出来（含各家 BIOS 菜单路径与关键词），并给出口：菜单 `x` = "我先去 BIOS 改这些，改完重跑"，这一步什么都不改。
-- **推荐项只是省事，不是限制**：菜单永远列全部选项，`f` 是给"还没找到解不开根因"留的强制通道（带 `-ForceLockedBatch`，锁死批次也照装）；
-  但 Secure Boot / BitLocker / MBR 盘 / ESP 挂不上这四项**仍然会拦** —— 它们是"装了也不生效"，不是解锁能力问题。
-- 逐条报错对照见 `排查指引.md` 第 3 节。
-
----
-
-## 能解 / 不能解（2026-10-15 口径更新）
-
-**一句话：不用再拿 VBIOS 版本号去猜了。** 2026-10-14 的交叉换机实证（案例库 C11）推翻了"版本号决定能不能解"这套口径：
-
-同样两张 `90.06.67.00.06` 卡（VBIOS 内容几乎相同）：装在 **精粤 B660I** 上**两张都成功**（算力 + Gen2）；
-换到 **铭瑄 H610ITX** 上**两张都失败**（固件起不来、PLM 关窗、每次开机代码 43）。
-⇒ **同卡换板、结局翻转；换卡不换板、结局不变**：能不能解多半在**平台（主板 / BIOS 设置项 / BIOS 太老 / 64 位地址解码）**，
-不在卡、也不在版本号。所以本包**不再按 VBIOS 版本给结论**，安装器只把版本号念一遍当记录。
-
-那什么情况下真解不了？
-
-| 情况 | 说明 | 怎么办 |
-|---|---|---|
-| **锁死批次**（POST 寄存器形态 `SS0=0x20000010`） | 算力 + Gen2 都解不了（写入回读硬锁，补写工具放行也写不进） | 安装前只读预检会认出来并问你要不要装；不装就退出（退出码 6，零改动） |
-| **平台不配合**（解锁固件在开机阶段起不来） | 症状 = 每次开机代码 43；`40hx_log.txt` 里有 `PLM closed — no booter effect` / `abort:` | 见 `排查指引.md` §5.1c：先 `一键卸载.cmd` + **完全关机**清 43 → **按上面那张 BIOS 6 项表**把设置项设好 + **升级主板 BIOS** → 重装；**别急着判卡死刑**（同卡换板就成功过） |
-| 其它没见过的形态 | 装完由那次开机自证 | 把 `一键诊断.cmd` 报告发回来攒样本 |
-
-> **代码 43 ≠ 卡坏了**：解锁固件每次开机都会跑一遍，跑失败会留残留态，驱动就认不了卡。
-> 自救两条：① 双击 `一键卸载.cmd` 还原；② 进 BIOS 把 Windows Boot Manager 调回第一启动项（40HX 项不跑就没有 43，Windows 侧 Gen2 工具照常工作）。
-
----
-
-## 想连 ReBAR（8 GiB 大 BAR）一起开（选做）
-
-ReBAR = 让显卡把整块显存一次映射出来（40HX 的 `BAR1` 从 **64 MiB** 变成 **8 GiB**）。跑 AI / 大显存负载更划算，纯玩游戏影响不大。
-
-**只能在开机固件阶段开**（Windows 侧热改实测是死路），所以本包的做法是：把解锁固件换成**带 ReBAR 的版本**，并把它设为第一启动项。
-
-| 步骤 | 怎么做 |
+| 选项 | 做什么 |
 |---|---|
-| ① 装 | 双击 **`一键解锁40HX.bat`** → 选 **2**（算力 + Gen2 + ReBAR）。体检会**先读"这块卡在 4G 以上有没有 MMIO 窗口"来判断 Above 4G 有没有开**并给出证据；选 2 时体检没过要输入 `FORCE` 再确认一次；装完驱动就位后还会自动跑一次**只读 BAR 探测**留证据 |
-| ② 开机 | **完全关机再开机**。跑码界面里应出现 `[rebar] BAR1 8 GiB active` |
-| ③ 复核 | 开机 1~2 分钟后双击 `状态自检.bat`：`[1/5]` 区块里的 `ReBAR` 行显示 **已启用（BAR1 = 8192 MiB）**；或 `nvidia-smi -q` 看 `BAR1 Memory Usage → Total = 8192 MiB` |
-| ④ 不想留 | 双击 `一键解锁40HX.bat` 选 `u`（撤销：切回主线 EFI + 删 ReBAR 启动项与文件）；选 `1` 只切回主线 EFI（文件保留） |
+| **1** | 解锁算力 + PCIe Gen3（v3 EFI + Gen3 登录任务，不启用 ReBAR） |
+| **2** | 解锁算力 + PCIe Gen3 + ReBAR 8 GiB（安装 v3 后自动部署合并 EFI，修复官方 v3 在 Gen3 门外才执行 ReBAR、XVE 写入失败的问题） |
+| **3** | 只修复 Gen3 的 Windows 侧设置（`GEN3.CFG` + `RMPcieLinkSpeed=0x5` + 登录任务）；**要求 Gen3 EFI 已装**，不改算力 EFI/启动项/ReBAR |
+| **4** | 改用**旧 ReBAR EFI**（链式：v3 Gen3 → 旧 ReBAR → Windows）；**要求先装好 v3 Gen3**，详见下面“旧 ReBAR 链”（回退方案） |
+| **5** | **单 EFI 合并 Gen3 + ReBAR**（手动重新部署：先回滚旧链，再部署 `payload\gen3-custom\40HXUNLK.EFI`） |
+| **f** | 强行安装（跳过本脚本的体检劝退；由 v3 安装器执行） |
+| **r** | 只体检，什么都不改 |
+| **u** | 撤销 ReBAR（选项 2/3 关 v3 策略；选项 4 会先回滚旧 ReBAR 链；选项 5 仍是 v3 `-norebar`；算力和 Gen3 保留） |
+| **x** | 先去 BIOS 改设置，本次什么都不改 |
 
-**先试一次再决定（可选）**：双击 **`试跑REBAR.cmd`** —— 只对**下一次开机**生效一次（BootNext，不动启动顺序、不动 BIOS），
-开机后约 2 分钟自动在本目录生成 `验证报告-latest.txt`（算力 / Gen2 / ReBAR / 代码43 全量核对）；不想留就 `试跑REBAR.cmd undo`。
+也可以带参数直跑：
 
-**必须知道的三条**：
+```bat
+一键解锁40HX.bat 1
+一键解锁40HX.bat 2
+一键解锁40HX.bat 3
+一键解锁40HX.bat 4
+一键解锁40HX.bat 5
+一键解锁40HX.bat f
+一键解锁40HX.bat r
+一键解锁40HX.bat u
+```
 
-- 主板要 **Above 4G Decoding = Enabled**（这是 **ReBAR 这条路径**的前提；**纯算力解锁不要求**一定有这一项），并且有一块放得下 8 GiB 对齐空间的空闲 64 位 MMIO 窗口。**BIOS 里的 Re-Size Bar Support 开关在这条路径上不是必需的**。
-- 不满足时 **EFI 会整体回滚**：系统照常启动，只是 ReBAR 没开（不会黑屏、不会进不去系统），EFI 日志里有原因。
-- **大孔径平台（X99 / 双显卡，4 GB 以上的窗口被别的卡占着）**：固件会先按老办法找，找不到就把窗口放到「最低已用 4G+ 地址往下 4 GiB」再按 8 GiB 一块往下试；这条路复现了 X99 两台机器手工填进去的地址，一般不用你插手。实在不放心的可以在 `工具-测试与修复\` 里用 **`ReBAR-Window.cmd`** 手工指定窗口、**`ReBAR-Log.cmd`** 回读开机日志。
-- 目前只在作者本机（B560M + 1 张 40HX + 驱动 616.92）实测过，其它主板/驱动/多卡未验证 —— 所以建议先 `试跑REBAR.cmd` 试一次，或直接走选项 2，随时能退。
+### 安装后必须做
 
----
+1. **完全关机再开机**（开始菜单 → 关机，最好拔电 10 秒再开）。**不是“重启”**。
+   算力解锁和 Gen3 熔丝影子清除都在开机 EFI 阶段完成。
+2. 开机时若看到 `40HX Unlock` 跑码界面，属正常现象。
+3. 进入 Windows 后**等待约 15 秒**，让 `40HX PCIe Gen3 Bring-up` 任务把链路切到 Gen3 x16。
+4. 双击 `状态自检.bat`，或运行 `payload\gen3\40HXCheck.exe` 复核。
 
-## 正常现象（遇到别慌，不是坏了）
+> 安装后执行 `RMPcieLinkSpeed=0x5` 和 `40HX PCIe Gen3 Bring-up` 是 v3 的 Windows 侧 Gen3 激活方式；
+> 如果任务还没跑完，`nvidia-smi` 的 `pcie.link.gen.current` 可能仍显示 Gen1（省电降速），以 `40HXCheck.exe`
+> 或 `状态自检.bat` 读到的 Gen3 状态为准。
 
-- 火绒/360 弹一次 `Exploit/Vulndriver.ad`：**预期**（这几个驱动都是内核级 BYOVD 工具），弹窗里选"信任"即可；被删了开机任务也会自动补回来（信任区怎么加见 `文档\使用说明-详细.md` 第 1.1 节）
-- 安装时弹 UAC + 闪一个黑窗口：正常，装完按任意键关闭
-- 装完第一次开机比平时慢几秒：先跑解锁固件、再回到 Windows，正常
-- **开机后立刻双击 `状态自检.bat` 时 [5/5] 可能显示黄（未实测）**：开机自动重训那一轮要 1 到 3 分钟，脚本读日志时它还没跑完 ——
-  等 2 到 3 分钟再跑一次就好。**跑一次「一键修复Gen2」就变绿、重启后又变黄，也是同一件事，不是解锁坏了**（2026-10-08 起脚本会把这种情况说成"未实测"而不是红）。
-- **状态正常时不会再有"下一步-重启后看这里.txt"**（2026-10-02 起：只在"真有失败/还没验证过"时才生成，正常了自动清掉）
-- **日志不会无限长大**：包内 `logs\` 只保留最近 10 份；机器上 `C:\ProgramData\CMP40HXGen2\windows\logs\postbind.log` 超过 64 KB 自动裁剪，`retrain-last.log` 每次开机覆盖；**只有失败那次**会另存到 `logs\failures\`（留证据用）
-- **ACE 弹提示 / 游戏要"重启修复"**：本包不碰 ACE 的加载（不装 `ThrottleStop.sys`、不停 `ACE-BOOT`），正常装机不会出现；
-  真遇到（多半是老版本残留）就用 `工具-测试与修复\ACE修复.cmd`，详见下一节与 `docs/06-ace-boot.md`
+### 合并 Gen3 + ReBAR 单 EFI（选项 5，2026-12-22 新增，推荐）
 
----
+官方 v3.0.0 在 `app/src/unlock.rs` 先调用 `gen3::execute`，Gen3 内部的 `restore_gates` 关闭
+三个 PLM gate 之后才调用 `rebar::execute`；此时 ReBAR 对 XVE/BAR 的配置写入不再可靠，本机日志
+表现为 ReBAR 的 `RESULT XveRejected`，BAR1 仍是 64 MiB。旧链选项 4 又把旧完整 ReBAR EFI
+接在后面，旧算力/Gen2 预置会把 Gen3 覆盖，最终只能 BAR1 8192 但最大 Gen2。
 
-## 出问题怎么办（按现象找工具）
+选项 5 的合并 EFI 是在 v3.0.0 Rust EFI 源码上做的最小修改：
 
-- **Gen2 到不了（一键修复Gen2 最后是 [!!]）**：先看它打印的"体检缺口"。缺口不为"无" = 解锁固件的 Gen2 预埋没写进去 →
-  ① 重跑 `一键解锁40HX.bat`（选 `1`）→ **完全关机**再开机 → 再跑一次；② 还在 → 双击 `工具-测试与修复\补写Gen2预埋.cmd`（先试跑给你看，再补写，可回滚）。
-  **2026-10-05 起**：对"解锁固件的基线门禁把这批卡拦掉了"的机器（ESP 日志里 `[efi-b] abort: baseline mismatch`），
-  开机任务会**每次开机自动补写**（新路径带 `-AllowPrime`；实测 XVE_OVR 0→6 后 VSEC/LNKCAP/LNKCAP2/TLS 会自己到位，链路 Gen2 x16），
-  寄存器易失所以必须每开机一次；健康机器上**补写分支**不写任何字节（重训本身仍会写根端口的 LNKCTL 目标速率位，这是本包原本就有的行为）。关掉它：**以管理员身份**创建空文件 `C:\ProgramData\CMP40HXGen2\NO_PRIME`（那个目录有 ACL 加固，普通另存会失败）；关掉后那一次开机只做普通重训、不补写预埋（2026-10-10 起已移除"停 ACE"的老路径，新路径失败只记日志）。注意：**完全关机不会持久关掉补写**——寄存器只是复位，若没有 NO_PRIME，下次开机又会补写。
+- `core/src/gen3.rs`：新增 `run_with_hook`，在 Gen3 XVE 策略已经设置、PLM gate
+  **尚未关闭** 时调用 hook；
+- `app/src/gen3.rs`：hook 里执行 ReBAR relocation；
+- `app/src/unlock.rs`：Gen3 开启时 ReBAR 由 Gen3 内部完成，不再在关门后再跑一次。
 
-| 现象 | 去做 |
-|---|---|
-| 装完重启黑屏 1 到 2 分钟 / 设备管理器 40HX 代码 43 | **先试最快的一条（实测有效，客户自己就能做）**：设备管理器 → 显示适配器 → 右键 `CMP 40HX` → **禁用设备** → 等 3~5 秒 → 再右键 → **启用设备**，43 立刻消失、卡马上能用；做完**必须完全关机再开机**（禁用/启用等于把显卡复位一次，解锁态会被清；冷启动后开机解锁固件会重新写寄存器），然后跑 `状态自检.bat` 复核 [4/5] 算力。根因再按下面走：双击包根 `GSP体检.cmd`（**默认：体检 + 条件具备就自动把 GSP 开关写好**，写前备份；直接告诉你卡在哪一步。只想看就加 `/readonly`）；想知道**这张卡现在的设备管理器状态码**（43 / 12 / 31 …）直接双击 `状态自检.bat`，它会把码和含义打在 [1/5] 里（有码时后面的带宽/算力实测自动跳过，记"未实测"而不是判失败） |
-| ↑ 同上（自动的那一步） | 安装器（Install/Repair）**发现 GSP 没启用时会自动跑一次只读体检**，报告落桌面 `40HX-GSP体检-<机器名>-<时间戳>.txt`（包内 `logs\` 也留一份）；只读、不影响安装结论。已启用则跳过（保持安静） |
-| 出问题要发给技术排查（或远程协助采集） | 双击 `一键诊断.cmd`（只读，约 1-3 分钟）→ 桌面 `40HX诊断报告-*.txt` + 同名文件夹/zip 一起发回；报告末尾的 `CASE:` 指纹行也带上 |
-| 想知道"现在到底解锁没有" | 双击 `状态自检.bat`；或 `-Mode Verify` |
-| 手动再修一次 Gen2（不用重启） | 双击 `一键修复Gen2.cmd` |
-| ReBAR 没开成（`[1/5]` 还写未启用 / 跑码里 `[rebar] ... revert`） | 说明主板那块 8 GiB 对齐窗口放不下，或 Above 4G Decoding 没开（EFI 已整体回滚，系统安全）→ 先进 BIOS 开 Above 4G Decoding 再重跑 `一键解锁40HX.bat` 选 2；不想折腾就选 `u` 撤销。跑码与 ESP 上的 `40hx_log.txt` 里有具体原因 |
-| 登录后没有桌面 / explorer 不加载 | `工具-测试与修复\桌面恢复.cmd`（没桌面也能跑：任务管理器 → 运行新任务） |
-| 腾讯 ACE 报错 / 游戏要"重启修复" | `工具-测试与修复\ACE修复.cmd`（先只读体检，`/fix` 才动手）；注意 `修复ACE.cmd` = 带 `/fix`（**会改系统**），名字只差字序 |
-| 安装报 **退出码 -196608**（有人写成 196608 / 0xFFFD0000 / 4294770688） | 这**不是显卡问题、也不是安装脚本报的**：是 PowerShell 没读到同目录的 `.ps1`，安装其实没开始（什么都没改）。四种常见原因（压缩包里直接运行 / 杀软隔离了 `.ps1` / 只拷了 `.cmd` / 包放在映射网络盘上）+ 对号入座表见 **`排查指引.md` 第 1.1 节**；可直接把 `文档\给客户-安装退出码196608-怎么办.txt` 发给客户 |
-| 反复蓝屏 | `工具-测试与修复\收集蓝屏证据.cmd`、`安全模式-修复.cmd` |
-| 开机后算力又掉了 / ESP 里 `40hx_log.txt` **没有本次开机**的记录 | 说明这次开机**解锁固件没被执行**：进 BIOS 把启动顺序里的 `40HX Unlock` 排到**第一位**（NVRAM 里写对 ≠ BIOS 里选了它），并确认 Fast Boot 关、CSM 关；详见 `排查指引.md` 第 17 节 |
-| 重装/升级过显卡驱动后出现"黑屏一会儿 + 代码 43" | 重装驱动会重新枚举显卡，GSP 开关（`EnableGpuFirmware`）可能留在**旧子键**上不再生效 → 双击 `GSP体检.cmd`：显示 `N/A` 或开关是 0 时它**默认就会自动写好**（或手动 `查GSP.cmd /fix`），然后**完全关机**再开机（不是"重启"）；详见 `排查指引.md` 第 5.1 节 |
-| **任何报错** | 打开 **`排查指引.md`**，按日志里那句话 / 退出码搜索 —— 这是最常用的一页 |
+也就是实际的执行次序是：
 
-全部改动清单、每项风险、出事怎么退：**`文档\风险与恢复.md`**。
+```text
+v3 算力解锁 + Gen3 fuse shadow / XVE 策略
+  -> ReBAR（XVE size/BAR1/bridge window）
+  -> 关闭 PLM gate
+  -> Windows
+```
 
----
+这与题目要求的“先 Gen3、再 ReBAR”一致；ReBAR 不再需要旧完整 EFI，也不会再跑旧
+Gen2 预置。生成的单 EFI 在：
 
-## 解不开？（算力没解锁 / 每次开机代码 43）按这个顺序试 —— 别急着换硬件
+- `payload\gen3-custom\40HXUNLK.EFI`（sha256
+  `e80d4e9fdc3426c2bbf8ca14e3b1193f261f81a65b3b3709940d8bd2221bada5`）
 
-**1. 先确认"跑没跑起来"**：装到位 + BIOS 里把 `40HX Unlock` 排到第一位 + **完全关机**（不是重启）再开机，开机时应该看到 40HX 跑码界面。没看到跑码 = 解锁固件没被执行，后面都不用谈。
+部署入口：
 
-**2. BIOS 三项，一次只改一项，改完完全关机冷启动再复测**：`Above 4G Decoding`（铭瑄板上叫 `Above 4GB MMIO BIOS assignment`）= **建议 Enabled**、`CSM` = **建议 Disabled**、`Fast Boot` = **建议 Disabled**。（还想再试一项可选：`Control Iommu Pre-boot Behavior` = `Disable IOMMU`。）
+- 选项 **2** 安装 v3 后会自动调用本部署；也可以选 **5**，或双击 `启用合并Gen3-ReBAR.cmd`
+  手动重新部署。
+- 脚本会先把选项 4 的旧链回滚（恢复原生 Windows Boot Manager），备份当前
+  `40HXUNLK.EFI` / `bootx64.efi` 到 `.pre-merge.bak`，再替换成合并 EFI，并写
+  `GEN3.CFG=1`、`REBAR.CFG=1`，同时把 `40HX Unlock` 启动项的 loadoptions 设为
+  `40HXUNLK.EFI --experimental-rebar`（清掉选项 1 可能留下的 `norebar`）。
+- 不改 v3 的 Gen3/REBAR 任务和注册表；不改 `bootmgfw.efi`。
+- 回退：`恢复合并前EFI.cmd`（恢复部署前 v3 EFI；旧链可再选 4）。
 
-**3. 还不行**：扣电池 / 短接跳线**深度放电** + 载入 BIOS 默认设置，冷启动复测。（实测过：有客户就是靠这一步从"死活解不开"变成"解锁 + Gen2 + ReBAR 全部落地"。）
+注意：
 
-**4. 还不行**：**升级主板 BIOS**（尤其 2018–2022 年的版本）。升级会把 BIOS 设置复位 ⇒ **升完必须把第 2 步那几项重设一遍**再冷启动；能解开之后，再按"**负载下**复核链路"（Gen2 跑起来 ≠ 留得住：跑 20~30 分钟压力再看链路速率/温度）。
+- 若之前用选项 1 覆盖过合并 EFI，需要重新选 2/5 部署；选项 1 会覆盖合并 EFI。
+- 2026-12-22 16:25 的合并 EFI 已加入 down-search，处理 X99 上 `0xA00000000` 不被路由导致的
+  `ApertureRejected`：从当前桥窗口基址向下按 8 GiB 逐块尝试，每个候选都实际做 aperture 校验。
+  若日志里仍是其它失败原因（`XveRejected` / `NoWindow` / `NoBridge`），请运行
+  `收集EFI日志.cmd` 把 `logs\ESP-*.zip` 发回，根据日志继续调整。
+- 该合并 EFI 由 v3.0.0 源码（MIT，Cyridd/cmpunlocker）重新编译，采用其中的 C
+  ReBAR/BAR1 relocation 逻辑；不是旧 `40HXUNLK-REBAR.EFI` 的完整副本。
 
-**5. 还是不行 → 先定"是板的问题还是卡的问题"**（只有一台电脑也能做，任选一条）：
+### 旧 ReBAR 链（选项 4，2026-12-22 新增，回退方案）
 
-- 找一块**已知能解的主板**（H610 / B660 这一级，二手也行）换上跑一次 —— **只换主板，别动 CPU / 内存 / 电源**；
-- 或把这张卡拆下来，拿到 / 寄到一台**一定能解**的机器上跑一次；
-- 或拿一张**已知能解的 40HX**，插到你这台机上跑一次。
+本机 v3 EFI 自带的实验性 ReBAR 没有把 BAR1 拉到 8192 MiB，但旧包的 C 版
+`40HXUNLK-REBAR.EFI` 在这台机器上可以。**不能直接把启动项换成旧 ReBAR EFI**：
+那样会丢掉 v3 EFI 在开机阶段清除的 Gen3 fuse shadow，Gen3 会失效。
 
-　**能解 ⇒ 板 / 平台的问题；不能解 ⇒ 卡的问题**（这时候才谈换卡）。
+选项 4 的做法是把旧 ReBAR EFI **接在 v3 Gen3 EFI 后面**，链是：
 
-> ⚠ 手上有第二张普通显卡（1060 之类）插**同一插槽**只能证明"插槽 / 供电没坏"，**不能**代替这一步。
+```
+固件 40HX Unlock
+  -> \EFI\40HX\40HXUNLK.EFI          （v3：算力 + Gen3 shadow）
+  -> \EFI\Microsoft\Boot\bootmgfw.efi （旧 ReBAR EFI 的改写版：算力 + 旧 ReBAR）
+  -> \EFI\Microsoft\Boot\bootwin1.efi （真正的 Windows Boot Manager）
+  -> Windows
+```
 
-**❌ 别做的四件事**：
-① 降级 BIOS、来回刷；② 在同一块板上反复装 / 卸 / 刷 Gen2（症状会被搅乱，真实原因就看不出来了）；③ 一次改多项 BIOS 或同时换多个硬件（分不清是谁起的作用）；④ **没做第 5 步之前，别下"卡坏了"的结论** —— 我们实测过：同一套失败日志，换块板就解锁成功了。
+具体文件动作：
 
-**和显卡驱动 / Windows 版本有关吗？** 分工是这样：
+- 把 ESP 上真正的 Windows Boot Manager 备份为 `bootmgfw.efi.gen3-rebar.bak`，并复制为
+  `bootwin1.efi`；
+- 把 `payload\EFI\40HXUNLK-REBAR-CHAIN.EFI`（旧 ReBAR EFI，仅把内部链向
+  `bootmgfw.efi` 的文件名等长改成 `bootwin1.efi`）写到 `bootmgfw.efi`；
+- 新增固件启动项 **`Windows Direct (no Gen3/ReBAR)`**，指向 `bootwin1.efi`，放在
+  `40HX Unlock` 之后作为备用入口；
+- 不改 v3 EFI、算力、Gen3 设置；v3 ReBAR 策略保持原样，即使它先尝试失败，后续旧 ReBAR
+  仍会生效。
+- 旧 ReBAR 自带 Gen2 的 XVE/XP 预置，但它不写 v3 的 Gen3 fuse shadow 寄存器；最终的 Gen3
+  仍由登录后的 `40HX PCIe Gen3 Bring-up` 任务请求。冷启动后请等约 15 秒再看状态；如果仍是
+  Gen2，可再运行 `payload\gen3\40HXInstaller.exe -gen3 -lang zh` 手动请求一次。
 
-| 环节 | 和显卡驱动 | 和 Windows 版本 |
+**风险**：
+
+- 这会修改系统盘 ESP 的 Windows Boot Manager。链异常时可能进不了 Windows；先在 BIOS
+  启动菜单里选 **`Windows Direct (no Gen3/ReBAR)`**（只启动 Windows，不带 Gen3/ReBAR）。
+- 旧 ReBAR 的启动界面可能出现或短暂等待，这是旧程序行为。
+- Windows 更新可能重新覆盖 `bootmgfw.efi`，使旧 ReBAR 链失效（Gen3 通常仍在）；重跑
+  `一键解锁40HX.bat` 选 `4` 或 `启用旧ReBAR-Gen3.cmd` 即可恢复链。
+- 回滚：`恢复Gen3原引导.cmd`；`一键卸载.cmd` 也会在卸载前自动尝试回滚旧 ReBAR 链。
+- 不要把已归档的旧 `试跑REBAR.cmd` 当成这个链来用；它还是旧 Gen2 的直接部署工具。
+- **选项 4 已实测会把最大链路压回 Gen2（BAR1 8192 但 Gen3 失效）**；它只作为回退方案。
+  要真正的 Gen3 + ReBAR，请用选项 5 的单 EFI 合并版；选项 5 部署时会自动回滚掉旧链。
+
+## 怎么算成功
+
+| 检查 | 怎么查 | 期望 |
 |---|---|---|
-| **算力解锁本身**（在进 Windows 之前就完成了） | **无关** | 无关（但 Secure Boot 开着会拦掉未签名固件 = 没跑） |
-| 代码 **43** / 黑屏 | **强相关**：GSP 开关 `EnableGpuFirmware`（重装 / 升级驱动后会留在旧子键上失效）→ 跑 `GSP体检.cmd` 再**完全关机** | 间接：Windows"快速启动"开着时"关机"不是真冷启动，固件没重跑 |
-| **Gen2** 落没落地 | **强相关**：重训由 Windows 侧发起，驱动没起来工具会 `exit 12` | 无直接关系 |
-| 装不上 / BIOS 里看不到启动项 | 无关 | **相关**：分区表里没有 ESP、装机版把 Storage 模块精简导致误报 |
-| 安装 / 工具跑不动（`exit 3` / `1450`） | —— | **相关**：内核隔离、"易受攻击驱动"列表、杀软会拦 `WinRing0` / `inpoutx64` |
+| 快捷状态 | 双击 `状态自检.bat`（只读） | 末尾 `==== 结论 ====` 行：`全绿 -- 算力满血 + PCIe 最大 Gen3 x16 + ReBAR 8 GiB`（只选 1 没开 ReBAR 时为 `…（ReBAR 未开，属可选功能）`）；逐项见 算力 unlocked=true / PCIe 最大 Gen3 / Gen3 任务已注册 / BAR1 8192 MiB / RMPcieLinkSpeed 0x5 |
+| 官方图形自检 | 管理员运行 `payload\gen3\40HXCheck.exe` | dp4a / WMMA FP16 正常、PCIe Gen3 x16、GSP 正常、没有代码 43 |
+| 状态命令行 | `40HXInstaller.exe -status -lang zh` | `GPU ... PCIe Gen3 x16 (max Gen3)` + `unlocked=true` |
+| ReBAR（选了 2 / 4 / 5） | `状态自检.bat` 或 `40HXCheck.exe` | BAR1 从 64 MiB 变为 8192 MiB；选项 5 应同时保持 PCIe Gen3 x16 |
 
-我们已经跑通过的驱动不止一个版本（例如 `617.42`），**Win10 / Win11 上都有成功的机器**；关键是必须用**完整官方驱动包**（里面得有 `gsp_tu10x.bin`），`nvidia-smi` 里 GSP 显示 `N/A` 就是没开。
-⇒ **"换个 Windows 版本试试"基本没用**；标准收尾是"重装驱动 → `GSP体检.cmd` → **完全关机**"。
-
----
-
-## 想卸载 / 回到没解锁的样子
-
-双击 **一键卸载.cmd**（会弹 UAC 提权，确认后自动卸载）即可；或在管理员 PowerShell 里手动跑：
-
-```
-powershell -ExecutionPolicy Bypass -File "Install-40HXUnlock.ps1" -Mode Uninstall -Yes
-```
-
-卸载会删掉启动项、开机任务、驱动与服务；**算力在下一次开机就回到未解锁状态**（解锁本来就是每次开机临时写的）。
-有几项（GSP 开关、快速启动、目录权限）不会自动还原，卸载结束时会一条条列出来。
+> 选项 2 实际部署的是**合并 EFI**（选项 5 的同款），ReBAR 仍是**实验性**功能，需要平台支持；失败会回滚为 64 MiB，不会影响算力和 Gen3。
+> 选项 4 是旧完整 C 版 ReBAR EFI 的链式回退（见上），已知会让最大链路退回 Gen2。
+> 退回 ReBAR：选项 2/5 可在 `一键解锁40HX.bat` 里选 `u`；选项 4 用 `恢复Gen3原引导.cmd`（菜单选 `u` 也会先回滚旧链）。
+> 合并 EFI 回退用 `恢复合并前EFI.cmd`；这些退回都不会移除算力/Gen3。
 
 ---
 
-## 文件夹里都是什么（不用全看）
+## 文件说明
 
 ```
-40hx-oneclick\
-├─ 一键解锁40HX.bat                 ← ★唯一入口：先只读体检 → 给推荐 + "哪些设置项要先去改" → 再问你要做哪个
-│  └─ 一键解锁40HX.ps1              ←    上面那个入口的实现（体检/推荐/强制都在这里；也可命令行带 -Choice 调用）
-├─ 归档-旧版本\入口-合并前\一键安装.cmd ← 老入口（已并进本入口，留档，不参与运行）
-├─ 试跑REBAR.cmd                    ← ReBAR 一次性试跑（只影响下一次开机 + 自动出验证报告；undo 撤掉）
-├─ 验证REBAR.ps1                    ← 试跑后自动跑的核对脚本（也可手动以管理员身份运行）
-├─ 状态自检.bat                      ← ② 开机后双击这个看结论
-├─ 一键修复Gen2.cmd                  ← 手动重跑一次 PCIe Gen2（出问题时用）
-├─ 一键卸载.cmd                      ← 双击卸载（删启动项/任务/驱动，重启回原生）
-├─ 一键诊断.cmd                      ← 出问题/远程协助就双击这个：只读采集，报告和 CASE 指纹行落桌面，发回即可
-├─ README.md                        ← 本文（一眼上手）
-├─ THIRD_PARTY.md                   ← 第三方来源与许可（上游/固件都是 MIT）
-├─ LICENSE                          ← 授权说明（上游部分 MIT + 自写部分保留所有权利）
-├─ 排查指引.md                       ← 报错时按"日志原话 / 退出码"索引
-├─ Install-40HXUnlock.ps1            ← 主脚本（Check/Install/Repair/Verify/Uninstall…）
-├─ payload\                          ← 解锁固件（40HXUNLK.EFI / 带 ReBAR 的 40HXUNLK-REBAR.EFI）+ Windows 侧工具 + 驱动（base64）+ 哈希清单
-├─ GSP体检.cmd                        ← 包根快捷入口 → 工具-测试与修复\查GSP.cmd（默认：体检 + 条件具备自动修；`/readonly` 纯只读）
-├─ 工具-测试与修复\                   ← 取证/修复工具（存储体检 / 查GSP / 查ThrottleStop / 诊断包、ACE修复、桌面恢复、回滚…）
-├─ 文档\
-│    ├─ 使用说明-详细.md              ← 详细版说明（前提、模式、退出码、装了什么）
-│    ├─ 风险与恢复.md                 ← 改了什么 / 风险 / 出事怎么退 / 回滚速查
-│    ├─ 验证记录.md                   ← 交付前的本机实测记录（每条都有日志文件名+读数）
-│    └─ 给客户-操作指引-20261001.txt   ← 经销商可直接转微信的排查步骤
-├─ 归档-旧版本\                       ← 历史工具（ACE排查、hotfix、就地更新…），一般用不到
-├─ logs\  backup\  state\            ← 运行日志 / 备份 / 安装状态（自动生成，可随时删）
+一键解锁40HX.bat              唯一入口：提权、传参、结果文案
+一键解锁40HX.ps1              Gen3 主实现：体检、菜单、调用 v3 工具
+状态自检.bat                  只读体检（算力 / Gen3 / ReBAR / GSP / 设备状态码）
+一键修复Gen3.cmd              只修复 Windows 侧 Gen3 设置（需要已装 Gen3 EFI）
+一键卸载.cmd                  先回滚旧 ReBAR 链，再调用 v3 卸载器并清理旧 Gen2 遗留
+启用合并Gen3-ReBAR.cmd        部署选项 5 的单 EFI 合并版（先回滚旧链）
+恢复合并前EFI.cmd            恢复部署合并 EFI 之前的 v3 EFI
+收集EFI日志.cmd               收集 ESP 上的 v3/旧 ReBAR 日志（只读）
+启用旧ReBAR-Gen3.cmd          启用选项 4 的旧 ReBAR + Gen3 链（也可在菜单选 4）
+恢复Gen3原引导.cmd            回滚旧 ReBAR 链（不卸载 v3/算力/Gen3）
+GSP体检.cmd                   GSP 检查/修复入口（沿用）
+payload\gen3\                  v3.0.0 安装器、卸载器、官方图形自检、EFI、SHA256SUMS
+payload\EFI\40HXUNLK-REBAR-CHAIN.EFI  旧 ReBAR EFI 的链式改写版（选项 4 回退使用）
+payload\gen3-custom\40HXUNLK.EFI      单 EFI 合并 Gen3 + ReBAR（选项 5 使用）
+payload\EFI\                   旧 Gen2/ReBAR 固化文件与旧 ReBAR 原件（历史保留）
+工具-测试与修复\copy_efi_verified.ps1  v3 包原样复制的 EFI 替换校验器（选项 4 使用）
+payload\drivers\               旧 Gen2 WinRing0/inpoutx64 载荷（历史保留；新入口不部署）
+payload\windows\               旧 Gen2 helper（历史保留；新入口不部署）
+归档-旧版本\                   旧 Gen2 入口/文件/脚本副本
+文档\                          旧版详细说明、风险与恢复、Gen2 排查记录（部分仅适用于旧 Gen2）
+Install-40HXUnlock.ps1         旧 Gen2 主线安装器（保留作回滚/参考；新入口不调用）
 ```
+
+> `Install-40HXUnlock.ps1` 仍然能安装旧 Gen2 方案（包含 WinRing0/inpoutx64 和 Gen2 开机任务）。
+> **新 Gen3 入口不会调用它**。如果只是想回滚到 Gen2，请明确知道自己在做什么，并在操作前做好备份。
 
 ---
 
-## 原理（想搞明白再看）
+## 卸载
 
-- **算力**：ESP 上的解锁固件 `\EFI\40HX\40HXUNLK.EFI` 每次开机把 SS0/SS1 写回解锁值，并预埋 4 个 PCIe Gen2 策略寄存器 + 根端口 TLS。
-  它来自 **OnlyEFI v0.1.1**（`BardKing-CN/CMP40HX-Unlock-OnlyEFI`，MIT），特点：EFI 阶段**故意不重训链路**，所以不会复位显卡 → 算力与 Gen2 可以并存。
-  **正因为它在 UEFI 阶段完成，ACE 那一层根本参与不到** —— 这是本包"反作弊不用关"的机制来源（详见 `docs/06-ace-boot.md`）。
-- **PCIe Gen2**：Windows 侧工具 `payload\windows\40hx-retrain-inpout.ps1` 用 `inpoutx64.sys` 直写 GPU BAR0（MMIO）+ `WinRing0x64.sys` 写 PCI 配置空间，只修两个被驱动改写的寄存器再重训根端口 → **全程不停腾讯 ACE-BOOT、不复位显卡**。
-- **每次开机的自愈**：开机任务 `CMP40HX Gen2 PostBind`（SYSTEM）跑上面那套；成功率更高，驱动被杀软清了会自动从 ESP 兜底源补回；登录后 60 秒还有一次"补跑"。
-- **ReBAR（选做那件）**：换用 `payload\EFI\40HXUNLK-REBAR.EFI` —— 同样是未签名的解锁固件，额外在 EFI 阶段配 XVE + 桥窗口，把 BAR1 放到 8 GiB；由本包自写的 `一键解锁40HX.ps1` 写进 ESP 并设为第一启动项。任一步失败就整体回滚，只在开机时生效。**Windows 侧改不了**（实测驱动会把 XVE 钳回 64 MiB）。
+双击 `一键卸载.cmd` → 先确认 → UAC。它会先自动回滚选项 4 的旧 ReBAR 链（如果启用），
+再调用 `payload\gen3\40HXUninstaller.exe`，并清理旧的 `CMP40HX Gen2 PostBind` /
+`40HX PCIe Gen2 Bring-up` 任务和旧 Gen2 ReBAR 启动项。卸载后建议重启一次。
+如果部署过选项 5 的合并 EFI，建议先用 `恢复合并前EFI.cmd` 恢复原 v3 EFI，再卸载。
 
-**出处与致谢**：本项目基于开源项目 **CMP40HX-Unlock（https://github.com/PZH1gdmu/CMP40HX-Unlock）** 改进。
-上游提供了解锁原理、Gen2 研究结论与驱动思路（其 Windows 侧 helper 已全部被本包自写实现替代，包内无上游二进制）；本包把它做成"自含、可迁移、双击即装"的一键包，
-并解决了现场遇到的一堆坑：GSP（代码 43 根因）、快速启动、腾讯 ACE 预启动模式、杀软隔离驱动、目录 ACL 提权面、VBIOS 批次差异、显卡/根端口位置自动探测等。
-ReBAR 版固件以 **Cyridd/cmpunlocker**（MIT，https://github.com/Cyridd/cmpunlocker）的 `unlock40x_v70.c` 为基线自行编译（在其基础上追加 Gen2 预埋与 ReBAR 配置）；Windows 侧另有 4 处做法借鉴该项目，逐项记在 `THIRD_PARTY.md`。
-本包**不调用**上游安装器（它会覆盖 ESP 上的 OnlyEFI 固件 → Gen2 永远落不了地），固件/启动项/任务/驱动全部自己写。
+> 旧 Gen2 的静态文件（例如 ESP 上的 `\EFI\40HX\40HXUNLK-REBAR.EFI` 和 `\EFI\40HX\drv`）可能仍留在磁盘上；
+> 新入口已不再有启动项指向它们，也不加载它们，属无害残留。需要彻底清盘时请自行删除。
 
-**许可**：本包的授权**分两部分**，全文见包根 **`LICENSE`**（仓库根目录也有一份）。
-**上游部分**：`PZH1gdmu/CMP40HX-Unlock`、固件来源 `BardKing-CN/CMP40HX-Unlock-OnlyEFI`，以及 ReBAR 版固件的基线 `Cyridd/cmpunlocker`（https://github.com/Cyridd/cmpunlocker）**都是 MIT 许可**（2026-10-02 核对，OnlyEFI 于 2026-10-10 再次核对一致，cmpunlocker 于 2026-10-14 核对：`MIT License` + `Copyright (c) 2026 Cyridd`）；
-上游仓库虽已不可访问，但其 MIT 授权永久有效，**原始版权声明与许可全文已完整保留在 `LICENSE`** —— 那部分可继续使用 / 再分发。
-**本包自己写的脚本与文档**（`Copyright (c) 2026 nie2100`）**保留所有权利**：可自用、备份、修改；**未经作者书面许可不得再分发、二次打包或转卖**。逐项来源与衍生边界见 **`THIRD_PARTY.md`**。
-
-第三方驱动：`WinRing0x64.sys`、`inpoutx64.sys`（均自带数字签名，属 BYOVD 类工具 —— 所有 PCIe 解锁方案都依赖它，杀软报警属预期）。老版本（2026-10-12 之前）装过的机器上还可能有 `ThrottleStop.sys`：已退役，新包不再部署，开机脚本保持它停用，卸载时清除。
+如果只想关掉 ReBAR 但保留算力和 Gen3：双击 `一键解锁40HX.bat` 选 `u`（选项 4 的旧链会先被回滚到原生 Windows 启动）。选项 5 的合并 EFI 会继续保留，只是 v3 ReBAR 策略被关。
 
 ---
 
-## 免责声明
+## 常见问题
 
-- 解锁会改引导链、注册内核驱动、写固件启动项 —— **有变砖风险**（本包已尽力做备份与回滚，见 `文档\风险与恢复.md`）。
-- 只对 **CMP 40HX（`10DE:1F0B`）** 做过实测；其它卡请自担风险。
-- 矿卡本身可能有暗病（PCIe 延长线场景实测出现过 `0x124` WHEA 硬件错误），那与解锁无关。
-- 解锁行为可能违反 NVIDIA/游戏厂商的服务条款，**请自行判断用途**（例如别拿它跑被明确禁止的场景）。
+**Secure Boot 开着**
 
-## 发布 / 分发注意（重要）
+v3 EFI 没有签名，固件不会执行它，所以必须先在 BIOS 里关闭 Secure Boot（老华硕选 `Other OS`）。
 
-分发包请**只取清单内的文件**（`INVENTORY.txt` / 出包脚本 `make-inventory.sh` 生成的那份，或直接用仓库里的 zip）。
-包根的这三个目录是**本机运行产物**，不要随包分发（内含开发机的机器名与本地路径）：
+**Gen3 任务已注册，但还是 Gen2/Gen1**
 
-- `logs/` —— 运行日志（含本机路径）
-- `state/` —— 安装状态（`installed.json` 里有机器名与包路径）
-- `backup/` —— 本机 NVRAM/引导备份
+1. 确认已经**完全关机**再开机（不是重启）；
+2. 登录后等待至少 15 秒，任务要等 `nvlddmkm` 就绪；
+3. 检查 BIOS：该 x16 槽 PCIe 速率不要锁 Gen1，Above 4G 建议开，CSM/Fast Boot 关闭；
+4. 运行 `40HXInstaller.exe -gen3-status -lang zh` 看 RM 报的当前/最大链路；
+5. 如果最大链路都不是 Gen3，说明这次开机没有执行 v3 EFI：检查启动顺序里的 `40HX Unlock`、
+   Secure Boot、CSM，以及是否真的冷启动了；
+6. **部分微星主板固件不显示/不执行自定义 UEFI 启动项**（`{fwbootmgr} displayorder` 每次被重写回 `{bootmgr}`）：
+   在管理员命令行执行 `bcdedit /set {bootmgr} path \EFI\40HX\40HXUNLK.EFI`，让固件只认的 Windows Boot Manager 入口
+   直接加载 40HX EFI（它跑完自己 chainload `\EFI\Microsoft\Boot\bootmgfw.efi` 进 Windows）。
+   回滚：`bcdedit /set {bootmgr} path \EFI\Microsoft\Boot\bootmgfw.efi`。实测板：MSI Z370-A PRO（BIOS 2.D3）。
+7. 仍不行时，在管理员命令行运行：
 
-打包/压缩时排除它们；客户机自己运行时会在自己机器上重新生成。
+```bat
+payload\gen3\40HXInstaller.exe -gen3-enable -lang zh
+payload\gen3\40HXInstaller.exe -gen3 -lang zh
+```
+
+然后看 `状态自检.bat`。`-gen3-enable` 不会改 EFI。
+
+**设备管理器代码 43 / 开机黑屏一阵**
+
+先查 GSP：双击 `GSP体检.cmd`，然后**完全关机**再开机。如果 GSP 正常还是 43，按旧文档的
+“禁用设备→启用设备”后再次完全关机；必要时用旧版 `Install-40HXUnlock.ps1` 回滚 Gen2 环境。
+
+**算力没解锁 / dp4a 很低**
+
+先确认 `40HXCheck.exe` 的 `unlocked`，再看 GSP 和 GSP 相关设置。v3 EFI 每次开机都会重新写
+`SS0/SS1`；如果 EFI 没执行，算力也不会解锁。请按上面的启动顺序/Above 4G 检查。
+
+**ReBAR 没到 8192 MiB**
+
+先确认 BIOS：`Above 4G memory/Crypto Currency mining` 与 **`Re-Size BAR Support` 都开了**（见「前提」与 2026-12-24 更新）——
+只开 Above 4G 时微星 Z370 这类板子只给约 2 GiB 的 64 位 MMIO 窗口，EFI 会自证失败并回滚（BAR1 仍 64 MiB，日志 `RESULT ApertureRejected/NoWindow`）。
+其次：
+官方 v3.0.0 的 ReBAR 在 `gen3::execute` 返回后才调用，此时 Gen3 的 `restore_gates` 已关闭
+三个 PLM gate，ReBAR 的 XVE/BAR 配置写入失败（本机日志为 `RESULT XveRejected`），BAR1 仍是
+64 MiB；这不是 BAR1 窗口不够。请用选项 **2**（安装后自动部署合并 EFI）或选项 **5** 手动重新部署，
+并检查 BIOS Above 4G Decoding、CSM 是否关闭、有没有空闲的 64 位 MMIO 窗口。
+仍失败时运行 `收集EFI日志.cmd`，合并 EFI 的日志里会有 ReBAR 的 BEGIN/RESULT 和具体失败原因。
+不要用旧 `试跑REBAR.cmd` 或 `验证REBAR.ps1` 去测试新 v3 Gen3 方案——它们是旧 Gen2/ReBAR 架构；
+选项 4 已经封装好链式流程，但会让最大链路回到 Gen2，只作为回退。
+
+---
+
+## 来源与许可
+
+- **Gen3 安装器 / EFI / ReBAR**：`CMP40HX-Windows-v3.0.0`（Cyridd/cmpunlocker fork；MIT 源码，
+  见 `payload\gen3\README.md`、`payload\gen3\FORK_CHANGES.md` 与 `THIRD_PARTY.md`）。
+- **合并版单 EFI**：`payload\gen3-custom\40HXUNLK.EFI` 由 v3.0.0 Rust 源码重新编译，修改了
+  `app/src/gen3.rs`、`app/src/unlock.rs`、`core/src/gen3.rs`，使 ReBAR 在 Gen3 XVE 策略后、
+  PLM gate 关闭前执行；源码为 MIT，见 `THIRD_PARTY.md`。
+- **旧 Gen2 方案与早期 OnlyEFI**：`PZH1gdmu/CMP40HX-Unlock`、`BardKing-CN/CMP40HX-Unlock-OnlyEFI`
+  （MIT；历史保留，新入口不再使用）。
+- **旧 ReBAR 链**：`payload\EFI\40HXUNLK-REBAR-CHAIN.EFI` 由旧
+  `40HXUNLK-REBAR.EFI` 派生（MIT；只做了文件名等长替换），`启用旧ReBAR-Gen3.ps1` 是链式切换工具。
+- 本包自己的菜单/体检/备份/日志/清理脚本：见 `LICENSE` 与 `THIRD_PARTY.md`。
+
+---
+
+## 版本记录
+
+- **2026-12-22**：用 v3.0.0 的 Gen3 方案替换 Gen2；保留算力/ReBAR 功能与菜单；新增
+  `一键修复Gen3.cmd`；更新 `状态自检.bat` 与 `一键卸载.cmd`；旧 Gen2 入口/文档归档。
+- **2026-12-22 晚**：新增选项 4 / `启用旧ReBAR-Gen3.cmd`：保留 v3 Gen3，同时把旧的
+  C 版 ReBAR EFI 接在 v3 后面（`v3 Gen3 -> 旧 ReBAR -> bootwin1.efi -> Windows`），
+  以解决本机 v3 自带 ReBAR 不生效的问题；新增 Windows Direct 备用启动项和
+  `恢复Gen3原引导.cmd`。安装/卸载入口已同步更新。
+- **2026-12-22 深夜**：新增选项 5 / `启用合并Gen3-ReBAR.cmd`：重新编译 v3.0.0 Rust EFI，
+  把 ReBAR 放进 Gen3 XVE 策略后、PLM gate 关闭前的窗口，生成单 EFI
+  `payload\gen3-custom\40HXUNLK.EFI`；新增 `恢复合并前EFI.cmd`、`收集EFI日志.cmd`；
+  选项 4 保留为回退（已知会让最大链路回到 Gen2）。
+- **2026-12-22 15:45**：定位官方 v3.0.0 的 ReBAR 在 Gen3 的 PLM gate 关闭之后才执行，导致 XVE 配置
+  写入失败；选项 2 现在安装 v3 后自动部署合并 EFI；修复旧 ReBAR 链回滚未加载 `FwVarChain` 导致的
+  `找不到类型 [FwVarChain]`；合并部署显式设置 `40HX Unlock` 的 ReBAR loadoptions 并回读校验。
+- **2026-12-24**：第二台实机（MSI Z370-A PRO，BIOS 2.D3 dsanke，Xeon E-2186G，驱动 621.72，VBIOS .04）验证
+  **算力 + PCIe Gen3 x16 + ReBAR 8 GiB 三全**：EFI 日志 `CMPUNLOCKER-REBAR: RESULT Active BAR1=0000000400000000 …
+  attempt=0`、`CMPUNLOCKER-GEN3: RESULT Ok(())`、`SS0=88888888`；`40HXInstaller -status` 读到
+  `PCIe Gen3 x16 (max Gen3) | BAR1 8192 MiB | dp4a=24.7 TOPS WMMA_FP16=50.0 TFLOPS unlocked=true`。
+  同轮更正/补充：① BIOS 必须同时开 `Above 4G` 与 `Re-Size BAR Support`（只开前者窗口 ~2 GiB 放不下 8 GiB）；
+  ② 微星固件不认自定义启动项时用 `bcdedit /set {bootmgr} path` 方案；③ `状态自检.bat` 结尾新增「结论」行 +
+  体检增加 Re-Size BAR / 启动项提示；④ 文档新增 `文档\Gen3+ReBAR-实机验证-20261224.md`。
+- **2026-12-22 16:25**：首次冷启动日志显示合并 EFI 已执行 ReBAR，但在 `0xA00000000`（40 GiB）
+  做 VRAM 校验时读回全 FF（`ApertureRejected`）。这是 v3.0.0 的 memory-map-top 选址在 X99
+  布局上的缺陷。合并 EFI 现在保留老路径后增加 down-search 回退（当前桥窗口基址 − 4 GiB − need，
+  8 GiB 对齐向下逐块重试，每个候选都实际读 VRAM 校验）；新 sha256 `e80d4e9f…`。

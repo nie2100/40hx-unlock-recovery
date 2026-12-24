@@ -1,0 +1,32 @@
+@echo off
+rem 收集 ESP 上的 v3 Rust EFI 日志 / 旧 ReBAR 日志（只读，不改 ESP）
+chcp 936 >nul 2>&1
+setlocal
+cd /d "%~dp0"
+title 收集 EFI 启动日志
+if not exist "%~dp0收集EFI日志.ps1" goto nops1
+if /i "%~1"=="elevated" shift
+fltmc >nul 2>&1
+if errorlevel 1 net session >nul 2>&1
+if errorlevel 1 goto elevate
+goto run
+
+:elevate
+set "HXSELF=%~f0"
+powershell -NoProfile -Command "Start-Process -FilePath $env:HXSELF -ArgumentList elevated -Verb RunAs"
+exit /b 0
+
+:run
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0收集EFI日志.ps1"
+set "RC=%ERRORLEVEL%"
+echo.
+echo 退出码 = %RC%
+if %RC% NEQ 0 echo [X] 收集失败，请截图。
+echo.
+if not "%NO_PAUSE%"=="1" pause
+exit /b %RC%
+
+:nops1
+echo [注意] 找不到 收集EFI日志.ps1，请先完整解压本包。
+if not "%NO_PAUSE%"=="1" pause
+exit /b 1

@@ -2,12 +2,17 @@
 setlocal EnableExtensions
 chcp 936 >nul
 cd /d "%~dp0"
-title CMP 40HX 一键解锁（算力 + Gen2 + ReBAR）
+title CMP 40HX 一键解锁（算力 + PCIe Gen3 + ReBAR）
 rem ============================================================================
-rem 一键解锁40HX.bat —— 本包**唯一入口**（2026-10-14：原 一键安装.cmd 已并进这里）
-rem   双击它 = 先只读体检 → 打印推荐项 + 要先去改的设置项 → 再问你要做哪个
-rem   也可带参直跑（跳过菜单）：一键解锁40HX.bat 1（或 2 / 3 / f / r / u，末尾可加 force）
+rem 一键解锁40HX.bat —— 本包唯一入口（算力 + PCIe Gen3 + ReBAR）
+rem   双击它 = 先只读体检 -> 打印推荐项 -> 再问你要做哪个
+rem   也可带参直跑（跳过菜单）：一键解锁40HX.bat 1（或 2 / 3 / 4 / 5 / f / r / u，末尾可加 force）
 rem   实现脚本：同目录 一键解锁40HX.ps1（本 .bat 只负责提权、参数透传与结果文案）
+rem
+rem 2026-12-22：Gen2 方案（WinRing0/inpoutx64 + Gen2 开机任务）已替换为
+rem   CMP40HX-Windows-v3.0.0 的 Gen3 方案：
+rem   v3 EFI 清 Gen3 熔丝影子 + RMPcieLinkSpeed=0x5 + 40HX PCIe Gen3 Bring-up 登录任务
+rem   算力与 ReBAR 仍是菜单选项（选项 2 用 v3 自带策略；选项 4 旧 ReBAR 链；选项 5 单 EFI 合并 Gen3+ReBAR）
 rem ============================================================================
 
 rem ---- 前置检查：单行 + 末尾标号，避免括号块在「目录名含 ) 或 &」时炸掉 ----
@@ -23,11 +28,11 @@ goto run
 
 :elevate
 echo ============================================================
-echo   CMP 40HX 一键解锁（算力 + Gen2 + ReBAR 8 GiB 可选）
+echo   CMP 40HX 一键解锁（算力 + PCIe Gen3 + ReBAR 8 GiB 可选）
 echo ============================================================
 echo   [*] 正在申请管理员权限：会弹 UAC，然后在新的窗口里继续（先体检、再给推荐、最后问你）
-rem 2026-10-12（参考 Cyridd/cmpunlocker FORK_CHANGES #2）：提权命令不把路径嵌进命令串——路径含单引号会截断；
-rem   改走环境变量 HXSELF：由**未提权**的 powershell 展开成字面量路径再交给 ShellExecuteEx（真机 UAC 通过）。
+rem 2026-10-12：提权命令不把路径嵌进命令串（路径含单引号会截断）；
+rem   改走环境变量 HXSELF：由未提权的 powershell 展开成字面量路径再交给 ShellExecuteEx。
 set "HXSELF=%~f0"
 powershell -NoProfile -Command "Start-Process -FilePath $env:HXSELF -ArgumentList elevated %* -Verb RunAs"
 exit /b 0
@@ -37,18 +42,19 @@ set "ARG="
 if /i "%~1"=="1" set "ARG=-Choice 1"
 if /i "%~1"=="2" set "ARG=-Choice 2"
 if /i "%~1"=="3" set "ARG=-Choice 3"
-if /i "%~1"=="f" set "ARG=-Choice force"
-if /i "%~1"=="force" set "ARG=-Choice force"
+if /i "%~1"=="4" set "ARG=-Choice 4"
+if /i "%~1"=="5" set "ARG=-Choice 5"
+if /i "%~1"=="f" set "ARG=-Choice 1 -Force"
+if /i "%~1"=="force" set "ARG=-Choice 1 -Force"
 if /i "%~1"=="r" set "ARG=-Choice check"
 if /i "%~1"=="check" set "ARG=-Choice check"
 if /i "%~1"=="u" set "ARG=-Choice undo"
 if /i "%~1"=="undo" set "ARG=-Choice undo"
-if /i "%~1"=="force" set "ARG=%ARG% -Force"
 if /i "%~2"=="force" set "ARG=%ARG% -Force"
 echo ============================================================
 echo   一键解锁 40HX —— 先只读体检（不碰硬件），再给推荐与菜单
 echo ============================================================
-echo   [*] 开始（首次约 1 分钟；中途请别关窗口）
+echo   [*] 开始（首次约 1 分钟；进 Windows 后还要等约 15 秒让 Gen3 任务切换）
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0一键解锁40HX.ps1" %ARG%
 set "RC=%ERRORLEVEL%"
 echo.
@@ -61,7 +67,7 @@ goto runfail
 
 :ok
 echo.
-rem 本次做了什么 → 看 ps1 落的 一键解锁40HX-上次退出码.txt 里的 state=
+rem 本次做了什么 -> 看 ps1 落的 一键解锁40HX-上次退出码.txt 里的 state=
 rem   判不出来（文件缺失 / 没有 exit=0 行）一律按"装过"处理 -> 宁可多提示一次【完全关机】，也不能把装过的当只读放过
 set "SF=%~dp0一键解锁40HX-上次退出码.txt"
 set "ST="
@@ -70,9 +76,9 @@ for /f "tokens=2 delims= " %%s in ('findstr /b /c:"exit=0" "%SF%" 2^>nul') do se
 if not defined ST goto ok-install
 echo %ST%| findstr /i /c:"state=check-only" >nul 2>&1
 if not errorlevel 1 goto ok-readonly
-echo %ST%| findstr /i /c:"user-go-bios" >nul 2>&1
+echo %ST%| findstr /i /c:"state=user-go-bios" >nul 2>&1
 if not errorlevel 1 goto ok-readonly
-echo %ST%| findstr /i /c:"user-abort" >nul 2>&1
+echo %ST%| findstr /i /c:"state=user-abort" >nul 2>&1
 if not errorlevel 1 goto ok-readonly
 echo %ST%| findstr /i /c:"state=undo" >nul 2>&1
 if not errorlevel 1 goto ok-undo
@@ -81,10 +87,13 @@ goto ok-install
 :ok-install
 echo ============================================================
 echo   安装类选项做完后：请【完全关机】再开机（必须，不是重启）
-echo   算力解锁靠每次开机的解锁固件生效；重启清不掉显卡残留状态，
-echo   残留状态不对 = 开机黑屏一段时间 + 设备管理器 代码 43。
+echo   算力解锁和 Gen3 熔丝影子清除都在开机 EFI 阶段完成；
+echo   进 Windows 后约 15 秒，任务 40HX PCIe Gen3 Bring-up 会把链路切到 Gen3 x16。
+echo   若本次选了 ReBAR，冷启动后状态自检里 BAR1 应显示 8192 MiB。
 echo   做法：开始菜单-关机，最好拔电 10 秒再开机；开机后双击 状态自检.bat 看结论。
-echo   上面若列了"重启前请先处理"的事项，请先处理再重启；回滚见 文档\使用说明-详细.md。
+echo   上面若列了"重启前请先处理"的事项，请先处理再重启。
+echo   回退：选项 1/2/3 用 一键卸载.cmd；选项 4 用 恢复Gen3原引导.cmd；选项 5 用 恢复合并前EFI.cmd。
+echo   选了 4 时若链失败，进 BIOS 选 Windows Direct；选了 5 时若 ReBAR 仍失败，运行 收集EFI日志.cmd 发回日志。
 echo ============================================================
 echo.
 goto runend
@@ -97,15 +106,16 @@ echo.
 goto runend
 :ok-undo
 echo ============================================================
-echo   本次做的是撤销：已切回主线 EFI，并删掉 ReBAR 启动项与文件。
-echo   按上面提示重启一次即可（这次重启不需要"完全关机"）。
+echo   本次做的是撤销 ReBAR：已关闭 v3 ReBAR 策略，旧 ReBAR 链（选项 4）会回滚到原生 Windows 启动。
+echo   算力解锁和 PCIe Gen3 的设置没有动。
+echo   完全关机再开机后，BAR1 应回到 64 MiB。
 echo ============================================================
 echo.
 goto runend
 :userquit
 echo.
 echo ============================================================
-echo   已按你的选择退出（批次预检：锁死批次）—— 没有安装 EFI/启动项/开机任务，
+echo   已按你的选择退出（没有安装任何东西）—— 没装 EFI/启动项/任务，
 echo   开机时不会有任何本包动作，机器保持原样可用。详见上方说明。
 echo ============================================================
 echo.
@@ -113,7 +123,8 @@ goto runend
 :runfail
 echo.
 echo [X] 没有全部成功（退出码 %RC%）—— 别急着关机，先看上面 [失败] 行
-echo     把本窗口截图和 logs 目录里最新的文件发给技术；自查：打开 排查指引.md 按退出码/日志原话索引
+echo     把本窗口截图和 logs 目录里最新的 Gen3-*.log 或 ReBAR-Chain-*.log 发给技术；
+echo     自查：打开 README.md（Gen3 说明）或 排查指引.md（旧 Gen2 记录）按退出码/日志索引。
 echo.
 goto runend
 
@@ -138,7 +149,7 @@ echo     3. 只把 一键解锁40HX.bat 拷了出来 —— 请整包拷贝
 echo     4. 包放在映射的网络盘或共享目录上，提权后读不到 —— 请拷到本机硬盘
 echo.
 echo   正确解压后，本目录里应当能看到：
-echo     一键解锁40HX.bat   一键解锁40HX.ps1   Install-40HXUnlock.ps1   payload   文档
+echo     一键解锁40HX.bat   一键解锁40HX.ps1   payload\gen3\40HXInstaller.exe   文档
 echo   当前目录（可截图发回）
 echo      "%~dp0"
 echo.

@@ -1,0 +1,11 @@
+这里是 2026-12-22 Gen3 改造前的旧 Gen2 入口/脚本副本。
+
+当前入口（一键解锁40HX.bat / 一键解锁40HX.ps1）已改用 CMP40HX-Windows-v3.0.0 的 Gen3 方案，
+不会再调用本目录里的这些脚本。请不要拿它们去改已经装了 Gen3 的机器：
+  - 旧 试跑REBAR.ps1 会把 ESP 上的 v3 EFI 换成旧 Gen2/ReBAR EFI；
+  - 旧 一键修复Gen2.ps1 依赖旧 Gen2 任务/驱动/主线安装器。
+
+旧 Gen2 引擎本身仍保留在包根：Install-40HXUnlock.ps1。
+旧 EFI/驱动仍在：payload\EFI\、payload\drivers\、payload\windows\。
+真的需要回滚到 Gen2 时，请先完整备份 ESP 和固件启动项，再使用旧引擎/旧 EFI，
+并明确知道回滚会覆盖当前的 Gen3 EFI。Gen3 与 Gen2 不能由同一个启动项同时提供。

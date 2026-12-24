@@ -1198,7 +1198,7 @@ if($env:HX_NO_STAGE2 -ne '1'){
       }
       W("  Stage2 结果(Link Disable 后): st2ok=$st2ok")
       # ===== 2026-10-16 追加：Stage2 PnP 复位前置门（防卡死） =====
-      # 现场（2026-10-16 客户机 DESKTOP-P8TOT3J，Z790M AORUS ELITE + RainCandy 40HX 90.06.67.00.06）：
+      # 现场（2026-10-16 客户机 DESKTOP-XXXXXXX，Z790M AORUS ELITE + RainCandy 40HX 90.06.67.00.06）：
       #   日志停在 "Stage2 PnP 重载（恢复驱动；链路会再瞬断一次）..." 之后、没有 "PnP 重载已下发"
       #   ⇒ 卡在 Disable-PnpDevice 的「禁用显卡」调用里：窗口关不掉、鼠标能动，只能强断电。
       #   该机当时 GPU LNKCAP=0x00453D01（低 4 位=1，端点只声明 2.5GT/s）。

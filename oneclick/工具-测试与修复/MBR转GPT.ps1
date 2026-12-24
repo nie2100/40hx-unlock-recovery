@@ -54,7 +54,7 @@ try { $build = [int](Get-CimInstance Win32_OperatingSystem -ErrorAction Stop).Bu
 if ($build -ge 15063) { Ok ('Windows build ' + $build + '（支持 /allowFullOS 在线转换）') } else { Bad ('Windows build ' + $build + ' 太老（< 15063），不支持在线转换') }
 
 $bl = ''
-try { $bl = [string](Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop).ProtectionStatus } catch { $bl = '读不到' }
+try { $bl = [string](Get-BitLockerVolume -MountPoint ($env:SystemDrive + '\') -ErrorAction Stop).ProtectionStatus } catch { $bl = '读不到' }
 if ($bl -match 'On|1') { Bad 'BitLocker 开着 —— 先暂停/解密再转换（否则改引导会索要恢复密钥）' } else { Ok ('BitLocker: ' + $bl) }
 
 $parts = @()

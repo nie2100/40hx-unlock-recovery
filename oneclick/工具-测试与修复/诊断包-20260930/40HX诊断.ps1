@@ -402,7 +402,7 @@ Sec '1. 机器 / 固件 / 系统' {
   try { KV '固件类型' ([string](Get-ComputerInfo -Property BiosFirmwareType).BiosFirmwareType) } catch { }
   try { KV 'Secure Boot' ([string](Confirm-SecureBootUEFI)) } catch { KV 'Secure Boot' '读不到' }
   try { KV '系统盘分区' ([string](Get-Disk -Number (Get-Partition -DriveLetter ($env:SystemDrive.TrimEnd(':'))).DiskNumber).PartitionStyle) } catch { }
-  try { KV 'BitLocker' ([string](Get-BitLockerVolume -MountPoint $env:SystemDrive -ErrorAction Stop).ProtectionStatus) } catch { KV 'BitLocker' '未知/无' }
+  try { KV 'BitLocker' ([string](Get-BitLockerVolume -MountPoint ($env:SystemDrive + '\') -ErrorAction Stop).ProtectionStatus) } catch { KV 'BitLocker' '未知/无' }
   try { KV '启动模式记录' ((bcdedit /enum '{current}' 2>&1 | Select-String 'path|device' | ForEach-Object { $_.Line.Trim() }) -join ' | ') } catch { }
   try {
     $hb = [string](Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Power' -Name 'HiberbootEnabled' -ErrorAction SilentlyContinue).HiberbootEnabled
