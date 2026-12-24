@@ -40,9 +40,7 @@ $ErrorActionPreference = 'Continue'
 $script:Here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 $script:Payload = Join-Path $script:Here 'payload'
 $script:ChainFile = Join-Path $script:Payload 'EFI\40HXUNLK-REBAR-CHAIN.EFI'
-$script:OldReBarFile = Join-Path $script:Payload 'EFI\40HXUNLK-REBAR.EFI'
-$script:V3File = Join-Path $script:Payload 'gen3\EFI\40HXUNLK.EFI'
-$script:CopyHelper = Join-Path $script:Here '工具-测试与修复\copy_efi_verified.ps1'
+$script:CopyHelper = Join-Path $script:Here 'payload\gen3-custom\copy_efi_verified.ps1'
 $script:V3Sha = 'ae14253106c704a6f467ed147aafd52da20021b42defdab4f10704c90362f055'
 $script:ChainSha = '21db64564bf37adc84205a3d9ef870187893c6a73030942af1561c439f56c4d8'
 $script:OldSha = 'db28d8035b21dd6560201bdc2df42fa44fada2d8e590296c8a60d6639821f44f'
@@ -610,7 +608,7 @@ if ($Rollback) {
   Ln '==== 完成：现在请【完全关机】再开机（不是重启）====' 'Cyan'
   Ln '  正常链：40HX Unlock（v3 Gen3） -> 旧 ReBAR EFI -> bootwin1.efi（Windows）'
   Ln '  开机时旧 ReBAR 界面可能出现或短暂等待，按任意键/等待均可。'
-  Ln '  进 Windows 后等约 15 秒，再双击 状态自检.bat 或 40HXCheck.exe 复核 BAR1 = 8192 MiB。'
+  Ln '  进 Windows 后等约 15 秒，再双击 解锁状态检查.bat 或 40HXCheck.exe 复核 BAR1 = 8192 MiB。'
   if ($script:RecoveryReady) {
     Ln '  如果链启动失败：进 BIOS 启动菜单选择 "Windows Direct (no Gen3/ReBAR)"。'
   } else {

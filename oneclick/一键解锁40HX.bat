@@ -89,8 +89,8 @@ echo ============================================================
 echo   安装类选项做完后：请【完全关机】再开机（必须，不是重启）
 echo   算力解锁和 Gen3 熔丝影子清除都在开机 EFI 阶段完成；
 echo   进 Windows 后约 15 秒，任务 40HX PCIe Gen3 Bring-up 会把链路切到 Gen3 x16。
-echo   若本次选了 ReBAR，冷启动后状态自检里 BAR1 应显示 8192 MiB。
-echo   做法：开始菜单-关机，最好拔电 10 秒再开机；开机后双击 状态自检.bat 看结论。
+echo   若本次选了 ReBAR，冷启动后解锁状态检查里 BAR1 应显示 8192 MiB。
+echo   做法：开始菜单-关机，最好拔电 10 秒再开机；开机后双击 解锁状态检查.bat 看结论。
 echo   上面若列了"重启前请先处理"的事项，请先处理再重启。
 echo   回退：选项 1/2/3 用 一键卸载.cmd；选项 4 用 恢复Gen3原引导.cmd；选项 5 用 恢复合并前EFI.cmd。
 echo   选了 4 时若链失败，进 BIOS 选 Windows Direct；选了 5 时若 ReBAR 仍失败，运行 收集EFI日志.cmd 发回日志。
@@ -124,7 +124,7 @@ goto runend
 echo.
 echo [X] 没有全部成功（退出码 %RC%）—— 别急着关机，先看上面 [失败] 行
 echo     把本窗口截图和 logs 目录里最新的 Gen3-*.log 或 ReBAR-Chain-*.log 发给技术；
-echo     自查：打开 README.md（Gen3 说明）或 排查指引.md（旧 Gen2 记录）按退出码/日志索引。
+echo     自查：打开 README.md（Gen3 说明）或 排查指引.md按退出码/日志索引。
 echo.
 goto runend
 
@@ -149,11 +149,11 @@ echo     3. 只把 一键解锁40HX.bat 拷了出来 —— 请整包拷贝
 echo     4. 包放在映射的网络盘或共享目录上，提权后读不到 —— 请拷到本机硬盘
 echo.
 echo   正确解压后，本目录里应当能看到：
-echo     一键解锁40HX.bat   一键解锁40HX.ps1   payload\gen3\40HXInstaller.exe   文档
+echo     一键解锁40HX.bat   一键解锁40HX.ps1   解锁状态检查.bat   payload\gen3\40HXInstaller.exe
 echo   当前目录（可截图发回）
 echo      "%~dp0"
 echo.
-echo   详细处置见 文档\给客户-安装退出码196608-怎么办.txt
+echo   详细处置见 排查指引.md 第 5 节
 echo ============================================================
 if not "%NO_PAUSE%"=="1" pause >nul
 exit /b 1

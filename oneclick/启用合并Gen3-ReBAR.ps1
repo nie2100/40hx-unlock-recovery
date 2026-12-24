@@ -9,7 +9,7 @@ param([switch]$Restore, [switch]$Yes)
 $ErrorActionPreference = 'Continue'
 $script:Here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 $script:CustomEfi = Join-Path $script:Here 'payload\gen3-custom\40HXUNLK.EFI'
-$script:CopyHelper = Join-Path $script:Here '工具-测试与修复\copy_efi_verified.ps1'
+$script:CopyHelper = Join-Path $script:Here 'payload\gen3-custom\copy_efi_verified.ps1'
 $script:ChainScript = Join-Path $script:Here '启用旧ReBAR-Gen3.ps1'
 $script:CustomSha = 'e80d4e9fdc3426c2bbf8ca14e3b1193f261f81a65b3b3709940d8bd2221bada5'
 $script:LocalChain = Join-Path $script:Here 'state\rebar-chain.applied'
@@ -280,7 +280,7 @@ try {
 if ($failed) { Say '[失败] 部署未完成（见上面）。' Red; exit 1 }
 Say ''
 Say '现在请【完全关机】再开机，不是重启。' Cyan
-Say '开机跑码完后进 Windows，等约 15 秒，再运行 状态自检.bat。' Cyan
+Say '开机跑码完后进 Windows，等约 15 秒，再运行 解锁状态检查.bat。' Cyan
 Say '期望：PCIe Gen3 x16 + BAR1 8192 MiB。' Cyan
 Say '如果 ReBAR 仍失败，请运行 收集EFI日志.cmd 并把新日志发回。' Yellow
 Say '回退：恢复合并前EFI.cmd；旧链可再运行一键解锁40HX.bat 选项 4。' Yellow

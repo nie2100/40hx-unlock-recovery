@@ -1,7 +1,7 @@
 # CMP 40HX 一键解锁 —— 算力满血 + PCIe Gen3 x16 + ReBAR 8 GiB（三合一）
 
 > **三步**：解压 → 双击 `一键解锁40HX.bat`（先只读体检，再让你选）→ **完全关机**再开机
-> → 登录后等约 15 秒 → 双击 `状态自检.bat` 看结论。
+> → 登录后等约 15 秒 → 双击 `解锁状态检查.bat` 看结论。
 >
 > **2026-12-24 起本仓库只维护新方案（Gen3）**：老的 PCIe Gen2 包（WinRing0x64 / inpoutx64 / PostBind 任务）
 > 已整套挪进 `archive/`（见文末「归档」）。新方案全程**不加载第三方内核驱动**，不用停腾讯 ACE、
@@ -13,7 +13,7 @@
 
 | 你要什么 | 怎么拿 |
 |---|---|
-| **一键包（推荐；装机器只用它）** | [点此直接下载 `40hx-oneclick.zip`](https://github.com/nie2100/40hx-unlock-recovery/releases/latest/download/40hx-oneclick.zip)（约 8 MB）→ 解压 → 双击 **`一键解锁40HX.bat`** |
+| **一键包（推荐；装机器只用它）** | [点此直接下载 `40hx-oneclick.zip`](https://github.com/nie2100/40hx-unlock-recovery/releases/latest/download/40hx-oneclick.zip)（约 6 MB）→ 解压 → 双击 **`一键解锁40HX.bat`** |
 | 整个仓库（原理文档 + 实测证据 + 旧方案归档） | 在 GitHub 首页绿色 **`Code`** → **`Download ZIP`**。这是**整个仓库**，装机器时只用里面 **`oneclick/`** 那一层目录 |
 | 国内下载慢 / 超时 / 打不开 | 在链接前面加镜像前缀 `https://ghfast.top/`，例：`https://ghfast.top/https://github.com/nie2100/40hx-unlock-recovery/releases/latest/download/40hx-oneclick.zip` |
 
@@ -74,7 +74,7 @@ NVIDIA 驱动装好（完整官方驱动包）。**杀软不用加信任区**（
    - `f` 强行安装 ｜ `r` 只体检 ｜ `u` 撤销 ReBAR（算力/Gen3 保留）｜ `x` 先去 BIOS 改设置
    → 直接回车 = 采纳推荐项；首次约 1 分钟，会自己弹管理员授权。
 3. **完全关机再开机**（开始菜单 → 关机，**不是"重启"**，最好拔掉电源线等 10 秒）；开机会先闪一段
-   40HX 解锁固件的跑码界面 → 进 Windows **等约 15 秒** → 双击 **`状态自检.bat`** → 看到
+   40HX 解锁固件的跑码界面 → 进 Windows **等约 15 秒** → 双击 **`解锁状态检查.bat`** → 看到
    `==== 结论 ====` 下 `全绿 -- 算力满血 + PCIe 最大 Gen3 x16 + ReBAR 8 GiB` 就是成功。
 
 ---
@@ -83,13 +83,13 @@ NVIDIA 驱动装好（完整官方驱动包）。**杀软不用加信任区**（
 
 | 方法 | 怎么操作 | 看到什么算成功 |
 |---|---|---|
-| ① 状态自检（最省事） | 双击 `状态自检.bat`（能管理员更好） | 末尾 `==== 结论 ====` 行：`全绿 -- 算力满血 + PCIe 最大 Gen3 x16 + ReBAR 8 GiB`（只选 1 没开 ReBAR 时写 `…（ReBAR 未开，属可选功能）`） |
+| ① 解锁状态检查（最省事） | 双击 `解锁状态检查.bat`（只读；能管理员更好） | **绿 = 解锁成功项 / 红 = 未解锁未达标项 / 黄 = 未开启未实测项**；含 算力解锁 / PCIe 最大 Gen3 且宽度 x16 / ReBAR / Gen3 任务 / RMPcieLinkSpeed / 设备状态码 + **算力实测**（FP32≥7.0、FP16≥13、Tensor≥40、显存≥330）+ **PCIe 速度实测**（H2D/D2H ≥9 GB/s = Gen3 x16）；末尾 `==== 结论 ====` 行 `全绿 -- 算力满血 + PCIe Gen3 x16 + ReBAR 8 GiB`（只选 1 没开 ReBAR 时写 `…（ReBAR 未开，属可选功能）`） |
 | ② 官方 v3 状态 | 管理员：`payload\gen3\40HXInstaller.exe -status -lang zh` | `GPU 01:00.0: PCIe Gen3 x16 (max Gen3) | BAR1 8192 MiB | dp4a=… TOPS WMMA_FP16=… TFLOPS unlocked=true` |
 | ③ nvidia-smi | `nvidia-smi -q -d MEMORY` | `BAR1 Memory Usage → Total = 8192 MiB`（未开 ReBAR 是 64 MiB） |
 | ④ 开机 EFI 日志 | 管理员：`收集EFI日志.cmd` 或看 ESP `\EFI\40HX\LOGS\L<最新>.LOG` | `CMPUNLOCKER-GEN3: RESULT Ok(())`、`CMPUNLOCKER-REBAR: RESULT Active BAR1=… attempt=N`、`SS0=Some(88888888)` |
 
 小提示：`nvidia-smi` 的 `pcie.link.gen.current` 空闲时可能显示 1（省电降速）——**别被它吓到**，
-看 `max`、`状态自检.bat` 的结论或 `40HXInstaller -status`。
+看 `max`、`解锁状态检查.bat` 的结论或 `40HXInstaller -status`。
 
 ---
 
@@ -101,7 +101,7 @@ NVIDIA 驱动装好（完整官方驱动包）。**杀软不用加信任区**（
 | **MSI Z370-A PRO (MS-7B48)**（2026-12-24） | BIOS `2.D3 Modified by dsanke`，Xeon E-2186G，PEG x16 槽，驱动 621.72，VBIOS `90.06.67.00.04` | `EFI`: `CMPUNLOCKER-REBAR: RESULT Active BAR1=0000000400000000 … attempt=0`、`CMPUNLOCKER-GEN3: RESULT Ok(())`；`40HXInstaller -status`：`PCIe Gen3 x16 (max Gen3) | BAR1 8192 MiB | dp4a=24.7 TOPS WMMA_FP16=50.0 TFLOPS unlocked=true`；ECAM `LnkSta 0x1103`/`0xD103` |
 
 > 合并 EFI 在 Z370 这台是**首次选址就成功**（`attempt=0`），down-search 回退路径在 X99 那台才用到。
-> 详细记录：`oneclick/文档/Gen3+ReBAR-实机验证-20261224.md`。
+> 详细记录：`archive/移出一键包-20261224/文档/Gen3+ReBAR-实机验证-20261224.md`（2026-12-24 精简时从包内移出）。
 
 ---
 
@@ -111,12 +111,12 @@ NVIDIA 驱动装好（完整官方驱动包）。**杀软不用加信任区**（
 |---|---|
 | **ReBAR 没到 8192 MiB（BAR1 仍 64）** | ① 先查 BIOS：`Above 4G memory/Crypto Currency mining` 与 **`Re-Size BAR Support`** 都开了、CSM 关；改完**完全关机**再开（只开 Above 4G 时窗口常只有 ~2 GiB，放不下 8 GiB）；② 仍不行：`收集EFI日志.cmd` 把 ESP 日志发回，看合并 EFI 的 `CMPUNLOCKER-REBAR: RESULT <原因>`（`ApertureRejected`/`NoWindow`/`XveRejected`） |
 | **Gen3 任务已注册但最大链路还是 Gen2/Gen1；BIOS 里看不到 `40HX Unlock`** | 部分微星板固件不认自定义 UEFI 启动项（`{fwbootmgr} displayorder` 每次被重写回 `{bootmgr}`）。管理员执行 `bcdedit /set {bootmgr} path \EFI\40HX\40HXUNLK.EFI`（EFI 跑完自己 chainload `\EFI\Microsoft\Boot\bootmgfw.efi` 进 Windows）；回滚 `…path \EFI\Microsoft\Boot\bootmgfw.efi`。实测板：MSI Z370-A PRO |
-| **装完黑屏 1~2 分钟 / 设备管理器 40HX 代码 43** | 先双击 `GSP体检.cmd`（会体检并按需修）；再 `设备管理器 → 显示适配器 → 右键 40HX 禁用设备 → 停 3~5 秒 → 启用设备`（43 立刻消失）→ **完全关机再开机** 复算力 |
+| **装完黑屏 1~2 分钟 / 设备管理器 40HX 代码 43** | `设备管理器 → 显示适配器 → 右键 40HX → 禁用设备 → 停 3~5 秒 → 启用设备`（43 立刻消失）→ **完全关机再开机** → 跑 `解锁状态检查.bat` 复算力 |
 | **开机后算力又掉了 / ESP 没有本次开机的日志** | 这次开机解锁固件**没被执行**：确认启动顺序里 `40HX Unlock` 第一（微星板见上一行 `bcdedit` 方案）、Fast Boot 关、CSM 关、**完全关机**（不是重启） |
 | **显示类键换了（换主板/换槽后 max 只有 Gen2、任务 exit 1）** | Windows 会给新实例建新的显示类键；往**当前实例键**写 `RMPcieLinkSpeed=5`（DWORD）后重启即可。`EnableGpuFirmware=0` 在本方案里也能正常解锁+Gen3+ReBAR，别反复改 |
-| **ACE 提示 / 游戏要"重启修复"** | 新方案不加载第三方驱动、不碰 ACE；老方案残留才需要 `工具-测试与修复\ACE修复.cmd` |
-| **要远程排查/出报告** | 双击 `一键诊断.cmd`（只读）→ 桌面出报告和 zip，发回即可；或 `收集EFI日志.cmd` 收 ESP 日志 |
-| **任何报错** | 打开 `oneclick/排查指引.md`，按日志原话 / 退出码搜索（末节 §21 是 Gen3+ReBAR 专节） |
+| **ACE 提示 / 游戏要"重启修复"** | 新方案不加载第三方驱动、不碰 ACE（老 Gen2 方案残留才需要 ACE 修复，工具已移出到仓库 archive/） |
+| **要远程排查/出报告** | 双击 `收集EFI日志.cmd`（只读，收 ESP 固件日志出 zip）+ 截图 `解锁状态检查.bat` 输出发回（旧 `一键诊断.cmd` 已移出本包，在仓库 archive/ 里） |
+| **任何报错** | 打开 `oneclick/排查指引.md`（Gen3 专版，按现象/退出码查） |
 
 ---
 
@@ -137,21 +137,24 @@ NVIDIA 驱动装好（完整官方驱动包）。**杀软不用加信任区**（
 README.md                       ← 本文
 oneclick/                       ← ★ 一键包（装机器只用这里）
    一键解锁40HX.bat             ←   唯一入口：只读体检 → 推荐 → 选 1/2/3/4/5/f/r/u/x
-   状态自检.bat                 ←   开机后双击：算力 / PCIe Gen3 / ReBAR / Gen3 任务 / GSP / 设备码 → 末尾「结论」
+   解锁状态检查.bat / .ps1      ←   只读状态检查：绿=解锁成功项 / 红=未解锁未达标项 / 黄=未开启未实测项；
+                                   含 算力解锁 / PCIe Gen3 / ReBAR / Gen3 任务 / 算力实测（CUDA）/ PCIe 带宽实测
    一键修复Gen3.cmd             ←   只修 Windows 侧 Gen3 设置
-   一键卸载.cmd                 ←   卸载（先回滚旧链，再调 v3 卸载器，清 Gen2 残留）
-   启用合并Gen3-ReBAR.cmd       ←   手动重新部署合并 Gen3+ReBAR EFI（选项 5）
-   启用旧ReBAR-Gen3.cmd         ←   旧 ReBAR 链（选项 4，回退用）
+   一键卸载.cmd                 ←   卸载（先回滚旧链/合并 EFI，再调 v3 卸载器，清 Gen2 残留）
+   启用合并Gen3-ReBAR.cmd/.ps1  ←   手动重新部署合并 Gen3+ReBAR EFI（选项 5）
+   启用旧ReBAR-Gen3.cmd/.ps1    ←   旧 ReBAR 链（选项 4，回退用）
    恢复合并前EFI.cmd / 恢复Gen3原引导.cmd
-   收集EFI日志.cmd              ←   收 ESP 上 v3/合并 EFI 的日志（只读）
-   一键诊断.cmd / GSP体检.cmd
-   payload\gen3\                ←   v3.0.0 工具：40HXInstaller/40HXCheck/40HXUninstaller + EFI + SHA256SUMS
-   payload\gen3-custom\         ←   ★ 合并 Gen3+ReBAR EFI（459,776 B，sha256 e80d4e9f…）+ 改后源码（5 个 .rs）
-   payload\EFI\ / drivers\ / windows\  ← 旧 Gen2/OnlyEFI 遗留（历史回滚参考，新入口不部署）
-   工具-测试与修复\ / 文档\ / 归档-旧版本\ / 排查指引.md
-archive/                        ← 归档（旧解锁方法，仅留档，见 archive/README.md）
+   收集EFI日志.cmd/.ps1         ←   收 ESP 上 v3/合并 EFI 的日志（只读）
+   payload\gen3\               ←   v3.0.0 工具：40HXInstaller/40HXCheck/40HXUninstaller + EFI + SHA256SUMS
+   payload\gen3-custom\        ←   ★ 合并 Gen3+ReBAR EFI（459,776 B，sha256 e80d4e9f…）+ 改后源码 + copy_efi_verified.ps1
+   payload\EFI\40HXUNLK-REBAR-CHAIN.EFI ← 旧 ReBAR EFI 链式改写版（仅选项 4 回退用）
+   README.md / 排查指引.md / LICENSE / THIRD_PARTY.md
+archive/                        ← 归档（旧解锁方法与旧工具，仅留档，见 archive/README.md）
    oneclick-旧Gen2-20261219a/   ←   2026-12-19 的 Gen2 一键包（WinRing0/inpoutx64 + PostBind）
    onlyefi-era-2026/            ←   2026-09~10 OnlyEFI 时代的 docs/evidence/payload/scripts
+   移出一键包-20261224/         ←   2026-12-24 精简时移出包的文件：旧工具-测试与修复/、文档/、归档-旧版本/、
+                                   Install-40HXUnlock.ps1（旧 Gen2 引擎）、GSP体检.cmd、一键诊断.cmd、
+                                   payload/{drivers,windows,旧 EFI}、旧 排查指引.md、旧 状态自检.bat
 scripts/make-inventory.sh       ← 重新生成 INVENTORY.txt（md5 + 字节数 + 相对路径）
 INVENTORY.txt / LICENSE / THIRD_PARTY.md
 ```
@@ -194,7 +197,7 @@ https://github.com/Cyridd/cmpunlocker ，其 `FORK_CHANGES.md` 说明源自 PZH1
 
 ## 免责声明
 
-- 解锁会改引导链 / ESP / 固件启动项 —— **有变砖风险**（包内做了备份与回滚，见 `oneclick/文档/风险与恢复.md`）。
+- 解锁会改引导链 / ESP / 固件启动项 —— **有变砖风险**（包内做了备份与回滚，详见 `oneclick/排查指引.md`）。
 - 只对 **CMP 40HX（`10DE:1F0B`）** 做过实测；其它卡请自担风险。
 - 矿卡可能有暗病（PCIe 延长线场景实测出现过 `0x124` WHEA 硬件错误），与解锁无关。
 - 解锁行为可能违反 NVIDIA/游戏厂商的服务条款，请自行判断用途。

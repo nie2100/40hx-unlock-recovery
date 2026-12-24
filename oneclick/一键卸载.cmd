@@ -1,6 +1,6 @@
 @echo off
 rem 40HX 卸载入口（v3 Gen3）
-rem 2026-12-22：改为调用 v3 卸载器；旧的 Gen2 卸载脚本留在归档-旧版本。
+rem 2026-12-22：改为调用 v3 卸载器；旧的 Gen2 卸载脚本已移出本包（见仓库 archive/）。
 chcp 936 >nul 2>&1
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"

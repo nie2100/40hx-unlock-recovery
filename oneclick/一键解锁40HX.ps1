@@ -599,37 +599,6 @@ function Install-StableTools {
   }
 }
 
-function Ensure-GspEnabled {
-  param($H)
-  if ($H -and ($H.Gsp -match '(?i)\benabled\b') -and $H.GspActual -and ($H.GspActual -match '^\d+\.')) {
-    Info ('GSP 已启用且实际固件正常 (' + $H.GspActual + ')，保持不动')
-    return $true
-  }
-  if ($DryRun) { Info '[DryRun] GSP 未启用时会写 EnableGpuFirmware=1（显示类子键 + 兼容位置）'; return $true }
-  $wrote = 0
-  try {
-    $keys = @(Get-40HXClassKeys)
-    foreach ($k in $keys) {
-      New-ItemProperty -Path $k.Path -Name 'EnableGpuFirmware' -PropertyType DWord -Value 1 -Force -ErrorAction Stop | Out-Null
-      $after = (Get-ItemProperty -Path $k.Path -Name 'EnableGpuFirmware' -ErrorAction SilentlyContinue).EnableGpuFirmware
-      if ($after -eq 1) { Ok ('GSP 开关已写: ' + $k.Name + ' [' + $k.Desc + '] EnableGpuFirmware -> 1'); $wrote++ }
-      else { Wr ('写 GSP 开关失败: ' + $k.Name) }
-    }
-    if ($keys.Count -eq 0) { Wr '没找到 CMP 40HX 的显示类子键（驱动没装好？）→ 只写兼容位置' }
-  } catch { Wr ('写显示类子键 GSP 开关失败: ' + $_.Exception.Message) }
-  try {
-    $legacy = 'HKLM:\SYSTEM\CurrentControlSet\Services\nvlddmkm\Parameters'
-    if (-not (Test-Path $legacy)) { New-Item -Path $legacy -Force | Out-Null }
-    New-ItemProperty -Path $legacy -Name 'EnableGpuFirmware' -PropertyType DWord -Value 1 -Force -ErrorAction Stop | Out-Null
-    $wrote++
-  } catch { Wr ('写兼容位置 GSP 开关失败: ' + $_.Exception.Message) }
-  if ($wrote -gt 0) {
-    Wr 'GSP 本次写入了 EnableGpuFirmware=1 —— 必须【完全关机再开机】才生效'
-    return $true
-  }
-  return $false
-}
-
 function Ensure-FastStartupOff {
   if ($DryRun) { Info '[DryRun] 将关闭快速启动 (HiberbootEnabled=0)'; return $true }
   try {
@@ -729,10 +698,7 @@ function Get-Health {
   if (-not $H.InstallerOk) { [void]$H.Blockers.Add('包内 payload\gen3\40HXInstaller.exe 缺失或哈希不符 → 重新解压完整包') }
   if (-not $H.CheckerOk) { [void]$H.Warnings.Add('payload\gen3\40HXCheck.exe 缺失或哈希不符 → 图形自检不可用，可重新解压完整包') }
   if (-not $H.UninstallerOk) { [void]$H.Warnings.Add('payload\gen3\40HXUninstaller.exe 缺失或哈希不符 → 一键卸载可能失败') }
-  if ($H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') { [void]$H.Warnings.Add('设备管理器状态码 = ' + $H.DevCode + '（43 = 驱动没起来；先修 GSP / 完全关机再开机）') }
-  if ($H.Gsp -and $H.Gsp -notmatch '(?i)enabled') { [void]$H.Warnings.Add('GSP 当前不是 enabled（' + $H.Gsp + '）→ 本次安装会写 EnableGpuFirmware=1，必须冷启动') }
-  if (-not $H.GspActual) { [void]$H.Warnings.Add('读不到 GSP 实际固件版本（nvidia-smi -q 没有 GSP 行）；装完请冷启动并用 GSP体检.cmd 复核') }
-  elseif ($H.GspActual -notmatch '^\d+\.') { [void]$H.Warnings.Add('GSP 实际固件是 ' + $H.GspActual + '（不是版本号）→ 装完必须冷启动；仍如此就先双击 GSP体检.cmd') }
+  if ($H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') { [void]$H.Warnings.Add('设备管理器状态码 = ' + $H.DevCode + '（43 = 驱动没起来；设备管理器「禁用设备→启用设备」，再【完全关机】再开机）') }
   if ($H.Fw.Available -and @($H.Fw.OldReBar).Count -gt 0) { [void]$H.Warnings.Add('发现旧 Gen2 ReBAR 启动项（' + @($H.Fw.OldReBar).Count + ' 个）→ 安装/卸载时会清理') }
   if ($H.Fw.Available -and $H.Fw.Main -and @($H.Fw.Order).Count -gt 0 -and [int]$H.Fw.Order[0] -ne [int]$H.Fw.Main.Index) {
     [void]$H.Warnings.Add('当前第一启动项不是 40HX Unlock（' + $H.Fw.FirstDesc + '）→ 安装后脚本会把它排第一；若失败请进 BIOS 手动设置')
@@ -756,7 +722,6 @@ function Show-Health {
   } elseif ($H.PcieMax -ge 0) {
     Ln ('  PCIe: 当前 Gen' + $H.PcieCur + ' x' + $H.LinkWidth + ' / 最大 Gen' + $H.PcieMax)
   }
-  Ln ('  GSP: ' + $(if ($H.Gsp) { $H.Gsp } else { '读不到' }) + '   实际固件: ' + $(if ($H.GspActual) { $H.GspActual } else { '读不到' }))
   Ln ('  Gen3 任务: ' + $(if ($H.TaskRegistered) { '[OK] 已注册' } else { '[注意] 未注册' }) + '   RMPcieLinkSpeed: ' + $H.RMPcie)
   if ($H.Status.Available) {
     Ln ('  算力解锁: ' + $(if ($H.Unlocked -eq $true) { '[OK] unlocked=true' } elseif ($H.Unlocked -eq $false) { '[注意] unlocked=false' } else { '读不到' }) + $(if ($H.Dp4a -ge 0) { '   dp4a=' + $H.Dp4a + ' TOPS / WMMA=' + $H.Wmma + ' TFLOPS' } else { '' }))
@@ -812,7 +777,7 @@ function Show-SetupHints {
   if ($H.BitLocker -match '(?i)^(on|1)$') { [void]$must.Add('BitLocker = 开着 → 先在 Windows 里暂停/关闭 BitLocker，避免改启动项后索要恢复密钥') }
   if ($H.FwType -notmatch '(?i)UEFI') { [void]$must.Add('固件不是 UEFI 模式 → BIOS 里关 CSM，系统盘必须是 GPT') }
   if (-not $H.GpuDetected) { [void]$must.Add('没检测到 CMP 40HX → 插紧/换槽；NVIDIA 驱动没装也要先装') }
-  if ($H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') { [void]$must.Add('设备状态码 = ' + $H.DevCode + '（43 = 驱动没起来）→ 先双击 GSP体检.cmd，再【完全关机】再开机') }
+  if ($H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') { [void]$must.Add('设备状态码 = ' + $H.DevCode + '（43 = 驱动没起来）→ 设备管理器里「禁用设备→启用设备」，再【完全关机】再开机') }
   if ($H.Above4G.State -eq 'no') { [void]$nice.Add('Above 4G Decoding 无证据 → 想开 ReBAR 就先在 BIOS 打开 Above 4G memory/Crypto Currency mining（必要时关 CSM）') }
   if ($H.Above4G.State -eq 'unknown') { [void]$nice.Add('Above 4G Decoding 读不到 → 不确定时先别选 ReBAR；选 1 更稳，想试就选 2') }
   if ($H.Above4G.State -eq 'yes' -and $H.Bar1 -ne 8192) { [void]$nice.Add('（只在想开 ReBAR 8 GiB 时需要）BIOS 里除了 Above 4G Decoding，还要打开 Re-Size BAR Support（微星 Z370-A PRO 实测：只开 Above 4G 时 64 位 MMIO 窗口只有约 2 GiB，放不下 8 GiB BAR1，EFI 会回滚）；只想用算力+Gen3 可以忽略这条') }
@@ -830,7 +795,7 @@ function Get-Advice {
   param($H)
   if (-not $H.Admin) { return @{ Recommended = 'r'; Why = '当前不是管理员：先体检可以，安装请双击 一键解锁40HX.bat 自动提权。' } }
   if ($H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') {
-    return @{ Recommended = 'r'; Why = '设备管理器状态码 = ' + $H.DevCode + '（43 = 驱动没起来）→ 先按上面提示修好（GSP / 完全关机再开机）再装。' }
+    return @{ Recommended = 'r'; Why = '设备管理器状态码 = ' + $H.DevCode + '（43 = 驱动没起来）→ 先按上面提示修好（设备管理器禁用→启用设备 / 完全关机再开机）再装。' }
   }
   if ($H.Blockers.Count -gt 0) {
     return @{ Recommended = 'r'; Why = '体检有阻塞项（见上面红字）→ 先处理干净再装；最常见是 Secure Boot 没关。' }
@@ -863,7 +828,7 @@ function Invoke-Install {
     return $true
   }
   if (-not (Install-StableTools)) { return $false }
-  if (-not (Ensure-GspEnabled $H)) { Wr 'GSP 开关未能写入，继续安装（开机后如代码 43，先查 GSP）' }
+  Info '本方案不检查/不改 GSP（GSP 体检已移出本包；GSP 开关保持驱动默认）'
   [void](Ensure-FastStartupOff)
   $legacyClean = Remove-LegacyReBarEntries
 
@@ -1153,24 +1118,24 @@ function Show-NextSteps {
   Ln '==== 下一步 ====' 'Cyan'
   if ($Pick -eq '5') {
     Ln '1. 必须【完全关机】再开机（不是重启）'
-    Ln '2. 进入 Windows 后等待约 15 秒，再双击 状态自检.bat'
+    Ln '2. 进入 Windows 后等待约 15 秒，再双击 解锁状态检查.bat'
     Ln '3. 期望：PCIe Gen3 x16 且 BAR1 8192 MiB（单 EFI，不再有旧 ReBAR 链）'
     Ln '4. 若 ReBAR 仍未生效：运行 收集EFI日志.cmd，把新日志发回'
     Ln '5. 要回退：双击 恢复合并前EFI.cmd；旧链可重跑 一键解锁40HX.bat 选 4'
   } elseif ($Pick -eq '4') {
     Ln '1. 必须【完全关机】再开机（不是重启）'
     Ln '2. 开机时旧 ReBAR EFI 界面可能出现或短暂等待；按任意键或等待即可'
-    Ln '3. 进入 Windows 后等待约 15 秒，再双击 状态自检.bat；BAR1 应变为 8192 MiB'
+    Ln '3. 进入 Windows 后等待约 15 秒，再双击 解锁状态检查.bat；BAR1 应变为 8192 MiB'
     Ln '4. 若链启动失败：进 BIOS 启动菜单选 Windows Direct (no Gen3/ReBAR)'
     Ln '5. Windows 更新后若 ReBAR 消失，重新运行 一键解锁40HX.bat 选 4'
   } elseif ($Pick -eq '3') {
     Ln '1. 若刚才没有立即切到 Gen3，完全关机再开机一次'
-    Ln '2. 登录后等待约 15 秒，再双击 状态自检.bat'
+    Ln '2. 登录后等待约 15 秒，再双击 解锁状态检查.bat'
   } else {
     Ln '1. 必须【完全关机】再开机（不是重启）；最好拔电 10 秒再开'
     Ln '2. 开机时若看到 40HX Unlock 跑码界面，属正常现象'
     Ln '3. 进入 Windows 后等待约 15 秒，让 40HX PCIe Gen3 Bring-up 把链路切到 Gen3 x16'
-    Ln '4. 双击 状态自检.bat，或运行 payload\gen3\40HXCheck.exe 复核'
+    Ln '4. 双击 解锁状态检查.bat，或运行 payload\gen3\40HXCheck.exe 复核'
     if ($Pick -eq '2') { Ln '5. 本次选了 ReBAR：冷启动后看 BAR1 是否变为 8192 MiB；失败会自动回滚' }
   }
 }
@@ -1190,7 +1155,7 @@ function Write-NextStepsFile {
       '  做法：开始菜单→关机，最好拔电 10 秒再开机。',
       '',
       '开机后确认：',
-      '  a) 双击本目录 状态自检.bat',
+      '  a) 双击本目录 解锁状态检查.bat',
       ('  b) ' + $check),
       '  c) 登录后等待约 15 秒，让计划任务 40HX PCIe Gen3 Bring-up 切换链路',
       '',

@@ -9,7 +9,7 @@
 | 发布包 | `CMP40HX-Windows-v3.0.0`（本地提供；包内只放运行所需文件） |
 | 上游 | https://github.com/Cyridd/cmpunlocker （MIT；`FORK_CHANGES.md` 说明该 Windows/UEFI 树源自 PZH1gdmu/CMP40HX-Unlock，并加入 Rust FULL EFI、Gen3 fuse shadow、policy-aware ReBAR 等改动） |
 | 许可 | **MIT**（Cyridd/cmpunlocker 及上游 PZH1gdmu/CMP40HX-Unlock 的 MIT 声明；本包原样保留其 `README.md`、`FORK_CHANGES.md`、`SHA256SUMS.txt`） |
-| 本包使用方式 | **运行** `40HXInstaller.exe` 安装 EFI + Gen3 策略/任务；**运行** `40HXUninstaller.exe` 卸载；可选运行 `40HXCheck.exe` 图形自检。v3.0.0 原二进制未修改，只原样复制到 `payload\gen3\`。另原样复制其 `copy_efi_verified.ps1` 到 `工具-测试与修复\`，供旧 ReBAR 链脚本做带校验的 EFI 替换 |
+| 本包使用方式 | **运行** `40HXInstaller.exe` 安装 EFI + Gen3 策略/任务；**运行** `40HXUninstaller.exe` 卸载；可选运行 `40HXCheck.exe` 图形自检。v3.0.0 原二进制未修改，只原样复制到 `payload\gen3\`。另原样复制其 `copy_efi_verified.ps1` 到 `payload\gen3-custom\`，供旧 ReBAR 链脚本做带校验的 EFI 替换 |
 | 合并版单 EFI | `payload\gen3-custom\40HXUNLK.EFI`：用 v3.0.0 Rust EFI 源码重新编译（MIT），在 `core/src/gen3.rs` 增加 `run_with_hook` 并在 `app/src/gen3.rs` 的 Gen3 XVE 策略后、PLM gate 关闭前执行 ReBAR；`app/src/unlock.rs` 去掉关门后的重复 ReBAR。修改后的三个源文件放在 `payload\gen3-custom\source\` |
 | 包内文件与冻结 sha256 | `40HXInstaller.exe` `c5d9eef1…2bb1`；`40HXUninstaller.exe` `521c97b7…8429`（见 `payload\gen3\SHA256SUMS.txt`）；`40HXCheck.exe` `22ca6b7d…a21cf`；`EFI\40HXUNLK.EFI` `ae142531…2f055` |
 | 与旧 Gen2 的关系 | 2026-12-22 起，`一键解锁40HX.bat` / `.ps1` **改为调用 v3 Gen3 方案**。旧 Gen2 的 WinRing0/inpoutx64 路线不再被主入口使用；旧 OnlyEFI 仍留在 `payload\EFI\` 供历史/回滚参考 |
@@ -72,10 +72,10 @@
 ## 4. 本仓库自己写的东西（保留所有权利，禁止转售）
 
 `Install-40HXUnlock.ps1`（旧 Gen2 主线）、`一键解锁40HX.bat` / `一键解锁40HX.ps1`（唯一入口：只读体检 → 推荐 → 菜单；2026-12-22 起调用 v3 Gen3 方案）、
-`一键修复Gen3.cmd`、`一键卸载.cmd`、`状态自检.bat`（2026-12-22 起调用 v3 状态接口）、
+`一键修复Gen3.cmd`、`一键卸载.cmd`、`解锁状态检查.bat`/`.ps1`（2026-12-24 起：彩色状态检查 + CUDA 算力/带宽实测）、
 `启用旧ReBAR-Gen3.ps1` / `启用旧ReBAR-Gen3.cmd` / `恢复Gen3原引导.cmd`（旧 ReBAR 链式切换，2026-12-22 新增）、
 `payload\windows\40hx-retrain-inpout.ps1`（旧 Gen2 Stage2 与 PASS/FAIL 判定）、`RunPostBind.cmd`、`ACE-Toggle.ps1`、`Unpack-Drivers.ps1`、
-`一键修复Gen2.*`、`试跑REBAR.*`、`验证REBAR.ps1`（旧 Gen2 工具）、`工具-测试与修复\**`、`文档\**`、`排查指引.md`（部分为旧 Gen2 说明） ——
+`一键修复Gen2.*`、`试跑REBAR.*`、`验证REBAR.ps1`（旧 Gen2 工具）、`工具-测试与修复\**`、`文档\**` 等 —— 2026-12-24 精简后这些已移出本包，存入仓库 `archive/移出一键包-20261224/`；
 `Copyright (c) 2026 nie2100`，**保留所有权利（All rights reserved）**，**不在 MIT 授权范围内**（见 `LICENSE` 第一部分）：
 
 - 允许：在你**自有的** CMP 40HX 设备上按文档安装、使用、备份、修改（自用）。

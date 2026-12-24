@@ -5,6 +5,7 @@
 | 目录 | 是什么 | 替代它的 |
 |---|---|---|
 | `oneclick-旧Gen2-20261219a/` | 2026-12-19 的一键包（**PCIe Gen2 方案**：OnlyEFI 解锁固件 + 自写 ReBAR r11 EFI + WinRing0x64 / inpoutx64 在 Windows 侧重训链路 + 开机任务 `CMP40HX Gen2 PostBind`） | 现在 `oneclick/` 是 **Gen3 方案**（v3.0.0 Rust EFI + 登录任务 `40HX PCIe Gen3 Bring-up`） |
+| `移出一键包-20261224/` | 2026-12-24 给一键包瘦身时移出的文件：`工具-测试与修复/`（老修复工具）、`文档/`（旧版详细说明与验证记录）、`归档-旧版本/`、`Install-40HXUnlock.ps1`（旧 Gen2 引擎）、`GSP体检.cmd`、`一键诊断.cmd`、`payload/{drivers,windows,旧 EFI}`、旧 `排查指引.md`、旧 `状态自检.bat` | 新包里只留 Gen3 方案真正用到的脚本与 `payload/gen3` + `payload/gen3-custom`；新状态检查是 `oneclick/解锁状态检查.bat` |
 | `onlyefi-era-2026/` | 2026-09 ~ 10 的早期资料：`docs/`（OnlyEFI 原理 / ACE-BOOT / 恢复手册 / 踩坑记录）、`evidence/`（当时开机日志与取证）、`payload/`（OnlyEFI 固件 / NVRAM 备份 / 驱动）、`scripts/`（NVRAM 读写、ESP 快照等工具） | 新增说明都并入现在的 `oneclick/文档/` 与 `oneclick/排查指引.md` |
 
 ## 为什么归档
