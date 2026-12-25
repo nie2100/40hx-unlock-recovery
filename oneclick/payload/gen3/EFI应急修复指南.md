@@ -101,7 +101,7 @@ exit
 
 ### 1.6 进系统后的最后清理
 
-以管理员运行发布包里的 **`40HXUninstaller.exe`**：
+以管理员运行发布包里的 **`一键卸载.cmd`**（内部调用 `40HXInstaller.exe -uninstall`）：
 它会删除剩余的计划任务 / 固件启动项 / 驱动与服务。
 
 > 用 **EasyUEFI 或 BIOS 启动菜单**检查一下：确认启动顺序里 Windows Boot Manager 在第一位，没有 40HX Unlock 残留项。
@@ -167,7 +167,7 @@ sudo efibootmgr -b 0001 -B  # 删除它（0001 换成实际编号）
 ## 5. 怎么避免再次发生
 
 1. **别在解锁固件工作时断电/强制重启**——固件写入 ESP 中途断电是损坏主因；
-2. 升级系统/驱动前建议先卸载解锁（`40HXUninstaller.exe`），完事再装回来；
+2. 升级系统/驱动前建议先卸载解锁（`一键卸载.cmd` 或 `40HXInstaller.exe -uninstall`），完事再装回来；
 3. 有条件的话，用 DiskGenius / Macrium Reflect 定期备份 ESP 分区（很小，几百 KB）；
 4. 本次修复的完整复盘与命令备份见本目录 README 第 5 节"失败排查"与第 8 节——遇到同款报错直接按本文件第 1 节走即可。
 

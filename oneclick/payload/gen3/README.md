@@ -1,3 +1,5 @@
+﻿> **本一键包裁剪说明**：本包只带 `40HXInstaller.exe`。上游的 `40HXCheck.exe` 与 `40HXUninstaller.exe` 已移除（自检请用一键包的 `解锁状态检查.bat`，卸载请用 `一键卸载.cmd`，内部调用 `40HXInstaller.exe -uninstall`）。下文源自上游说明，当前操作步骤中指向已移除工具的引用已替换为本包入口；历史变更见 `FORK_CHANGES.md`。
+
 # CMP 40HX Windows Unlock - Release Package
 
 This package is for NVIDIA CMP 40HX (TU106, PCI ID `10de:1f0b`). It restores
@@ -13,7 +15,7 @@ loads the NVIDIA driver. It contains no third-party kernel driver.
    want to switch the driver to GSP OFF.
 3. Reboot and allow the `40HXUNLK.EFI` entry to run before Windows.
 4. After login, give the Gen3 task about 15 seconds to run, then run
-   `40HXCheck.exe` as Administrator.
+   `解锁状态检查.bat` (in this one-click package; run it as Administrator for full info).
 
 The installer GUI and logs support `-lang en`, `-lang ru`, and `-lang zh`.
 English is the default. The same choice can be made with
@@ -27,8 +29,8 @@ any WinRing0 or ThrottleStop leftovers.
 ## Files
 
 - `40HXInstaller.exe` - install and configure the components.
-- `40HXUninstaller.exe` - remove the components and restore the boot entry.
-- `40HXCheck.exe` - verify compute throughput, GSP, ReBAR, and PCIe status.
+- `40HXUninstaller.exe` - not included in this one-click package; use `一键卸载.cmd` (calls `40HXInstaller.exe -uninstall`).
+- `40HXCheck.exe` - not included in this one-click package; use `解锁状态检查.bat`.
 - `files/40HXUNLK.EFI` - UEFI unlock application.
 - `make_usb_efi.bat` and `copy_efi_verified.ps1` - prepare a FAT32 USB fallback.
 
@@ -47,7 +49,7 @@ The optional swap changes the PCI Device ID (36 SM: `1f07`, RTX 2070; 34 SM: `1f
 2. Remove the NVIDIA driver with DDU.
 3. Install the official, unmodified NVIDIA driver. With the DEVID swap enabled, the card identifies itself as an RTX 2070 (`1f07`) or RTX 2060 SUPER (`1f06`), so the standard NVIDIA driver can recognize it. RainCandy/dartraiden-modified drivers, previously used for CMP 40HX (`1f0b`), are no longer required.
 4. Run `40HXInstaller.exe` as Administrator and press **Activate PCIe Gen3 now**. This adds `RMPcieLinkSpeed=0x5` for the new device; an error on this first attempt is expected.
-5. Reboot. The logon task then switches the link to Gen3. Check with `40HXCheck.exe` or GPU-Z.
+5. Reboot. The logon task then switches the link to Gen3. Check with `解锁状态检查.bat` or GPU-Z.
 
 If you skip step 4, the logon task adds the value itself and one more reboot is needed. If you had selected **Disable GSP**, apply it again after the driver install.
 
@@ -74,7 +76,7 @@ actual Windows BAR1 size after a cold boot.
 The experimental allocator's memory-map, bridge and VRAM checks do not prove
 that every chosen address is routable or granted by ACPI `_CRS`. It remains
 platform-dependent and requires separate hardware testing. Verify Windows'
-actual BAR1 size using `40HXCheck.exe` or GPU-Z.
+actual BAR1 size using `解锁状态检查.bat` or GPU-Z.
 
 ## Verification and Logs
 

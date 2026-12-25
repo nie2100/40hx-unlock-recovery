@@ -8,7 +8,8 @@
 # 退出码：0 = 核心项全绿（算力 + PCIe Gen3）；2 = 有未解锁/未达标项；3 = 只读到部分信息
 # =============================================================================
 $ErrorActionPreference = 'Continue'
-$script:Here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+$script:ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+$script:Here = Split-Path -Parent $script:ScriptDir
 $script:Green = 0; $script:Red = 0; $script:Yellow = 0
 $script:RedList = New-Object System.Collections.ArrayList
 $script:Res = @{}
@@ -49,8 +50,6 @@ if (Test-Path -LiteralPath $inst) {
       $t = [IO.File]::ReadAllText($tmp, [Text.Encoding]::UTF8)
       $m = [regex]::Match($t, '(?im)^\s*GPU 40HX detected:\s*(true|false)\s*$')
       if ($m.Success) { $st.Gpu = ($m.Groups[1].Value -eq 'true'); $st.Available = $true }
-      $m = [regex]::Match($t, '(?im)^\s*GSP \(EnableGpuFirmware\):\s*(.+?)\s*$')
-      if ($m.Success) { $st.Gsp = $m.Groups[1].Value.Trim() }
       $m = [regex]::Match($t, '(?im)^\s*RMPcieLinkSpeed:\s*(.+?)\s*$')
       if ($m.Success) { $st.RmPcie = $m.Groups[1].Value.Trim() }
       $m = [regex]::Match($t, '(?im)^\s*Gen3 task \(40HX PCIe Gen3 Bring-up\):\s*registered=(true|false)')

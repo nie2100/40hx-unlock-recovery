@@ -6,20 +6,20 @@ chcp 936 >nul 2>&1
 setlocal
 cd /d "%~dp0"
 title 40HX 解锁状态检查
-if not exist "%~dp0解锁状态检查.ps1" goto nops
+if not exist "%~dp0scripts\解锁状态检查.ps1" goto nops
 fltmc >nul 2>&1
 if errorlevel 1 echo     [提示] 当前不是管理员：本检查照常跑；只有个别项（需管理员的）会显示未实测。
 echo ============================================================
 echo             40HX 解锁状态检查
 echo ============================================================
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0解锁状态检查.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\解锁状态检查.ps1"
 set "RC=%ERRORLEVEL%"
 echo.
 if not "%NO_PAUSE%"=="1" pause
 exit /b %RC%
 
 :nops
-echo [注意] 找不到 解锁状态检查.ps1，请先把 zip 完整解压到一个文件夹。
+echo [注意] 找不到 scripts\解锁状态检查.ps1，请先把 zip 完整解压到一个文件夹。
 echo 当前目录: "%~dp0"
 if not "%NO_PAUSE%"=="1" pause >nul
 exit /b 1

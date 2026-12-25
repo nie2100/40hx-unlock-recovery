@@ -5,7 +5,7 @@ chcp 936 >nul 2>&1
 setlocal
 cd /d "%~dp0"
 title 40HX 一键修复 PCIe Gen3
-if not exist "%~dp0一键解锁40HX.ps1" goto nops1
+if not exist "%~dp0scripts\一键解锁40HX.ps1" goto nops1
 if /i "%~1"=="elevated" shift
 fltmc >nul 2>&1
 if errorlevel 1 net session >nul 2>&1
@@ -22,7 +22,7 @@ powershell -NoProfile -Command "Start-Process -FilePath $env:HXSELF -ArgumentLis
 exit /b 0
 
 :run
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0一键解锁40HX.ps1" -Choice 3
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\一键解锁40HX.ps1" -Choice 3
 set "RC=%ERRORLEVEL%"
 echo.
 if %RC% NEQ 0 (
@@ -34,7 +34,7 @@ if not "%NO_PAUSE%"=="1" pause
 exit /b %RC%
 
 :nops1
-echo [注意] 找不到 一键解锁40HX.ps1，请先完整解压本包。
+echo [注意] 找不到 scripts\一键解锁40HX.ps1，请先完整解压本包。
 echo 当前目录: "%~dp0"
 if not "%NO_PAUSE%"=="1" pause >nul
 exit /b 1

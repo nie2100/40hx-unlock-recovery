@@ -9,7 +9,7 @@
 #     登录后 15 秒由 nvlddmkm RM 把链路切到 Gen3 x16；不加载任何第三方内核驱动
 #   · ReBAR：v3 EFI 自带实验性 8 GiB BAR1 重定位，通过 REBAR.CFG 开关
 #
-# 当前菜单（2026-12-25d）：
+# 当前菜单（2026-12-25f）：
 #   1 = 原生 1F0B + ReBAR 8 GiB（需已装 1F0B 魔改驱动）
 #   2 = DEVID 换 ID（官方驱动）+ ReBAR 8 GiB
 #   3 = 只修复 PCIe Gen3 的 Windows 侧设置（不改 EFI/ID/ReBAR）
@@ -17,8 +17,9 @@
 #   5 = DEVID 换 ID（官方驱动），不启用 ReBAR
 #   1/2/4/5 共同：算力 + Gen3 + RT/光追（DX12 Feature Level 12_2）+ +2 SM（仅非缺陷芯片）+ 7-Gate 显示探针
 #     显示输出仍需 V17/V19 显示补丁；2/5 冷启动换 ID 后先用 DDU 卸载旧驱动，再装官方驱动。
-#   u = 撤销 ReBAR（算力/Gen3 保留）；uninstall = v3 卸载器 + Gen2 清理
+#   u = 撤销 ReBAR（算力/Gen3 保留）；uninstall = 40HXInstaller.exe -uninstall + Gen2 清理
 #   旧 ReBAR 链/手动合并 EFI 已移出菜单，应急时直接运行对应 .cmd。
+# 2026-12-25f：包内移除 40HXCheck.exe / 40HXUninstaller.exe；自检改用 解锁状态检查.bat，卸载改用 40HXInstaller.exe -uninstall。
 # 2026-12-25d：安装菜单精简为 5 项；原生选项显式 -nodevid-swap，DEVID 选项显式 -devid-swap。
 # 2026-12-25c：更正 J1 DP 说明——本机实测支持热插拔。
 # 2026-12-25b：工具 v3.1.5 + 自定义 EFI v317；所有安装/修复命令显式传 -efi。
@@ -39,18 +40,15 @@ param(
 
 $ErrorActionPreference = 'Continue'
 
-$script:Here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+$script:ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+$script:Here = Split-Path -Parent $script:ScriptDir
 $script:Gen3Dir = Join-Path $script:Here 'payload\gen3'
 $script:InstallerSrc = Join-Path $script:Gen3Dir '40HXInstaller.exe'
-$script:CheckerSrc = Join-Path $script:Gen3Dir '40HXCheck.exe'
-$script:UninstallerSrc = Join-Path $script:Gen3Dir '40HXUninstaller.exe'
 $script:EfiSrc = Join-Path $script:Gen3Dir 'EFI\40HXUNLK.EFI'
 $script:CustomEfi = Join-Path $script:Here 'payload\gen3-custom\40HXUNLK.EFI'
 $script:EfiArg = '"' + $script:CustomEfi + '"'
 $script:StableDir = Join-Path $env:ProgramData 'CMP40HXGen3\app'
 $script:StableInstaller = Join-Path $script:StableDir '40HXInstaller.exe'
-$script:StableChecker = Join-Path $script:StableDir '40HXCheck.exe'
-$script:StableUninstaller = Join-Path $script:StableDir '40HXUninstaller.exe'
 $script:StableEfi = Join-Path $script:StableDir '40HXUNLK.EFI'
 $script:TaskName = '40HX PCIe Gen3 Bring-up'
 $script:MainDesc = '40HX Unlock'
@@ -66,8 +64,6 @@ $script:FwGuid = '{8be4df61-93ca-11d2-aa0d-00e098032b8c}'
 $script:FwTypeLoaded = $false
 $script:Expected = @{
   Installer   = '7c60592101659e61aa369ee7c28b744a6e2c61f689dd78d1a09a21fd4aef1254'
-  Checker     = '8370d6a060e5c6672156a1037e0dc83ec5ac20fe8ccdf9a2ca4734d3f3bb0d6c'
-  Uninstaller = '100c51c3e998bfaa1e01fc76a1a09f1e071a9fca8819e63d870563a4b268f835'
   Efi         = '43fd27228f94fc9df801730d9c917971c0555f442c88df6aa86025c09695c89f'
   CustomEfi   = 'eb73d5ddcbb48e4f0b9f9e72e8f1f4269864340378491848dea2d16bc6b2652b'
 }
@@ -132,11 +128,6 @@ function Get-BestInstaller {
   if (Test-Hash $script:StableInstaller $script:Expected.Installer) { return $script:StableInstaller }
   return ''
 }
-function Get-BestUninstaller {
-  if (Test-Hash $script:UninstallerSrc $script:Expected.Uninstaller) { return $script:UninstallerSrc }
-  if (Test-Hash $script:StableUninstaller $script:Expected.Uninstaller) { return $script:StableUninstaller }
-  return ''
-}
 
 # ---------------------------------------------------------------------------
 # v3 工具调用：GUI 子系统没有控制台输出，官方把最近一次结果写到
@@ -195,7 +186,7 @@ function Invoke-Vendor {
 
 function Get-VendorStatus {
   $st = @{
-    Available = $false; Raw = ''; GpuDetected = $null; SecureBoot = $null; Gsp = ''
+    Available = $false; Raw = ''; GpuDetected = $null; SecureBoot = $null
     Reg = ''; TaskRegistered = $null; PcieCur = -1; PcieMax = -1; LinkWidth = -1
     Bar1 = -1; Dp4a = -1.0; Wmma = -1.0; Unlocked = $null; Error = ''
   }
@@ -212,8 +203,6 @@ function Get-VendorStatus {
   if ($m.Success) { $st.GpuDetected = ($m.Groups[1].Value -eq 'true') }
   $m = [regex]::Match($t, '(?im)^\s*Secure Boot:\s*(true|false)\s*$')
   if ($m.Success) { $st.SecureBoot = ($m.Groups[1].Value -eq 'true') }
-  $m = [regex]::Match($t, '(?im)^\s*GSP \(EnableGpuFirmware\):\s*(.+?)\s*$')
-  if ($m.Success) { $st.Gsp = $m.Groups[1].Value.Trim() }
   $m = [regex]::Match($t, '(?im)^\s*RMPcieLinkSpeed:\s*(.+?)\s*$')
   if ($m.Success) { $st.Reg = $m.Groups[1].Value.Trim() }
   $m = [regex]::Match($t, '(?im)^\s*Gen3 task \(40HX PCIe Gen3 Bring-up\):\s*registered=(true|false)')
@@ -239,7 +228,7 @@ function Get-VendorStatus {
 # 只读系统读数
 # ---------------------------------------------------------------------------
 function Get-SmiState {
-  $s = @{ Present = $false; Name = ''; Driver = ''; PcieCur = -1; PcieMax = -1; WidthCur = -1; WidthMax = -1; Bar1 = -1; GspActual = '' }
+  $s = @{ Present = $false; Name = ''; Driver = ''; PcieCur = -1; PcieMax = -1; WidthCur = -1; WidthMax = -1; Bar1 = -1 }
   $smi = Join-Path $env:SystemRoot 'System32\nvidia-smi.exe'
   if (-not (Test-Path -LiteralPath $smi)) { return $s }
   $s.Present = $true
@@ -260,8 +249,6 @@ function Get-SmiState {
     $q = (& $smi -q 2>$null | Out-String)
     $m = [regex]::Match($q, '(?s)BAR1 Memory Usage.*?Total\s*:\s*(\d+)\s*MiB')
     if ($m.Success) { $s.Bar1 = [int]$m.Groups[1].Value }
-    $m = [regex]::Match($q, '(?im)^\s*GSP Firmware Version\s*:\s*(.+?)\s*$')
-    if ($m.Success) { $s.GspActual = $m.Groups[1].Value.Trim() }
   } catch { }
   return $s
 }
@@ -300,7 +287,6 @@ function Get-40HXClassKeys {
       $out += [pscustomobject]@{
         Name = (($rel -split '\\')[-1]); Path = $regPath
         Desc = [string]$p.DriverDesc
-        EnableGpuFirmware = $p.EnableGpuFirmware
         RMPcieLinkSpeed = $p.RMPcieLinkSpeed
       }
     } catch { }
@@ -309,12 +295,11 @@ function Get-40HXClassKeys {
 }
 
 function Get-RegState {
-  $r = @{ RMPcie = ''; RMPcieValue = -1 }
+  $r = @{ RMPcie = '' }
   try {
     $keys = @(Get-40HXClassKeys)
     foreach ($k in $keys) {
       if ($null -ne $k.RMPcieLinkSpeed) {
-        $r.RMPcieValue = [int]$k.RMPcieLinkSpeed
         $r.RMPcie = '0x' + ('{0:X}' -f [int]$k.RMPcieLinkSpeed)
         break
       }
@@ -599,7 +584,7 @@ function Ensure-MainEntryFirst {
 }
 
 # ---------------------------------------------------------------------------
-# 安装前准备：稳定的工具副本、GSP、快速启动
+# 安装前准备：稳定的工具副本、快速启动
 # ---------------------------------------------------------------------------
 function Install-StableTools {
   if ($DryRun) { Info ('[DryRun] 将把 v3 工具复制到 ' + $script:StableDir); return $true }
@@ -614,8 +599,6 @@ function Install-StableTools {
     } catch { Wr ('收紧目录权限失败（不影响使用）: ' + $_.Exception.Message) }
     $pairs = @(
       @($script:InstallerSrc, $script:StableInstaller, $script:Expected.Installer, '40HXInstaller.exe'),
-      @($script:CheckerSrc, $script:StableChecker, $script:Expected.Checker, '40HXCheck.exe'),
-      @($script:UninstallerSrc, $script:StableUninstaller, $script:Expected.Uninstaller, '40HXUninstaller.exe'),
       @($script:EfiSrc, $script:StableEfi, $script:Expected.Efi, '40HXUNLK.EFI'),
       @($script:EfiSrc, (Join-Path $script:StableDir ('files\' + '40HXUNLK.EFI')), $script:Expected.Efi, 'files\40HXUNLK.EFI')
     )
@@ -679,6 +662,47 @@ function Remove-LegacyTasks {
   return $true
 }
 
+function Get-SystemDiskInfo {
+  $info = @{ Style = 'Unknown'; Number = -1; Name = '' }
+  $sys = $env:SystemDrive
+  if ($sys) { $sys = $sys.TrimEnd(':') }
+  try {
+    $part = Get-Partition -DriveLetter $sys -ErrorAction Stop | Select-Object -First 1
+    if ($part) {
+      $disk = Get-Disk -Number $part.DiskNumber -ErrorAction Stop
+      if ($disk) {
+        if ($disk.PartitionStyle) { $info.Style = [string]$disk.PartitionStyle }
+        $info.Number = [int]$disk.Number
+        $info.Name = [string]$disk.FriendlyName
+        return $info
+      }
+    }
+  } catch { }
+  try {
+    $p = Get-CimInstance -Namespace 'root\Microsoft\Windows\Storage' -ClassName MSFT_Partition -ErrorAction Stop | Where-Object { [string]$_.DriveLetter -eq $sys } | Select-Object -First 1
+    if ($p) {
+      $d = Get-CimInstance -Namespace 'root\Microsoft\Windows\Storage' -ClassName MSFT_Disk -ErrorAction Stop | Where-Object { [int]$_.Number -eq [int]$p.DiskNumber } | Select-Object -First 1
+      if ($d) {
+        $st = [string]$d.PartitionStyle
+        if ($st -eq '1') { $st = 'MBR' } elseif ($st -eq '2') { $st = 'GPT' } elseif ($st -eq '0') { $st = 'Unknown' }
+        if ($st) { $info.Style = $st }
+        $info.Number = [int]$d.Number
+        $info.Name = [string]$d.FriendlyName
+        return $info
+      }
+    }
+  } catch { }
+  try {
+    $d = Get-Disk -ErrorAction Stop | Where-Object { $_.IsBoot } | Select-Object -First 1
+    if ($d) {
+      if ($d.PartitionStyle) { $info.Style = [string]$d.PartitionStyle }
+      $info.Number = [int]$d.Number
+      $info.Name = [string]$d.FriendlyName
+    }
+  } catch { }
+  return $info
+}
+
 # ---------------------------------------------------------------------------
 # 体检
 # ---------------------------------------------------------------------------
@@ -686,9 +710,13 @@ function Get-Health {
   $H = [ordered]@{}
   $H.Admin = Test-Admin
   $H.FwType = if ($env:firmware_type) { [string]$env:firmware_type } else { 'unknown' }
+  $H.SystemDisk = Get-SystemDiskInfo
+  $H.DiskStyle = [string]$H.SystemDisk.Style
+  $H.DiskLabel = if ($H.SystemDisk.Number -ge 0) { '（磁盘 ' + $H.SystemDisk.Number + $(if ($H.SystemDisk.Name) { '：' + $H.SystemDisk.Name } else { '' }) + '）' } else { '' }
   $H.Blockers = New-Object System.Collections.ArrayList
   $H.Warnings = New-Object System.Collections.ArrayList
   $H.InstallerOk = (Test-Hash $script:InstallerSrc $script:Expected.Installer)
+  $H.MbrToolOk = (Test-Path -LiteralPath (Join-Path $script:Here 'MBR转GPT.cmd') -PathType Leaf)
   $H.Status = Get-VendorStatus
   $H.Smi = Get-SmiState
   $H.Pnp = Get-PnpState
@@ -704,8 +732,6 @@ function Get-Health {
   $H.GpuDetected = $false
   if ($H.Status.GpuDetected -eq $true -or $H.Pnp.Found) { $H.GpuDetected = $true }
   $H.GpuName = if ($H.Pnp.Found -and $H.Pnp.FriendlyName) { $H.Pnp.FriendlyName } elseif ($H.Smi.Name) { $H.Smi.Name } elseif ($H.Pnp.Found) { 'CMP 40HX' } else { '' }
-  $H.Gsp = if ($H.Status.Gsp) { [string]$H.Status.Gsp } else { '' }
-  $H.GspActual = [string]$H.Smi.GspActual
   $H.RMPcie = if ($H.Status.Reg) { [string]$H.Status.Reg } elseif ($H.Reg.RMPcie) { $H.Reg.RMPcie } else { 'absent' }
   $H.TaskRegistered = if ($null -ne $H.Status.TaskRegistered) { [bool]$H.Status.TaskRegistered } else { $false }
   if (-not $H.Status.Available) {
@@ -732,18 +758,20 @@ function Get-Health {
   $H.DevId = ''
   if ($H.Pnp.Found -and $H.Pnp.InstanceId -match 'DEV_([0-9A-Fa-f]{4})') { $H.DevId = $Matches[1].ToUpperInvariant() }
   $H.IsSwapped = ($H.DevId -in @('1F06','1F07'))
-  $H.CheckerOk = (Test-Hash $script:CheckerSrc $script:Expected.Checker)
-  $H.UninstallerOk = (Test-Hash $script:UninstallerSrc $script:Expected.Uninstaller)
   $H.CustomEfiOk = (Test-Hash $script:CustomEfi $script:Expected.CustomEfi)
 
   if (-not $H.Admin) { [void]$H.Warnings.Add('非管理员：读不到固件启动项/BootOrder，也不能执行安装') }
   if ($H.FwType -notmatch '(?i)UEFI') { [void]$H.Blockers.Add('固件不是 UEFI 模式（当前 ' + $H.FwType + '）：Gen3 解锁 EFI 只能在 UEFI+GPT 下运行') }
+  if ($H.DiskStyle -eq 'MBR') {
+    [void]$H.Blockers.Add('系统盘是 MBR' + $H.DiskLabel + '：本方案要求 GPT + UEFI → 先用根目录 MBR转GPT.cmd 转 GPT；先备份/暂停 BitLocker，转换后重启进 BIOS 关闭 CSM/改 UEFI，否则可能无法启动')
+    if (-not $H.MbrToolOk) { [void]$H.Blockers.Add('包内根目录 MBR转GPT.cmd 缺失 → 重新解压完整包；不要直接安装') }
+  } elseif ($H.DiskStyle -ne 'GPT') {
+    [void]$H.Warnings.Add('读不到系统盘分区样式（需要管理员 / Storage 接口）；请自行确认是 GPT。若为 MBR，先用 MBR转GPT.cmd 转换（见 README）')
+  }
   if ($H.SecureBoot -eq $true) { [void]$H.Blockers.Add('Secure Boot 开着：v3 解锁 EFI 未签名，固件会拒绝执行 → 进 BIOS 关 Secure Boot') }
   if ($H.BitLocker -match '(?i)^(on|1)$') { [void]$H.Blockers.Add('BitLocker 开着：写 ESP/启动项可能触发恢复密钥 → 先暂停或关闭 BitLocker') }
   if (-not $H.GpuDetected) { [void]$H.Blockers.Add('没检测到 CMP 40HX（DEV_1F0B/1F06/1F07）：请确认卡在位（官方驱动模式需先安装官方 NVIDIA 驱动）') }
   if (-not $H.InstallerOk) { [void]$H.Blockers.Add('包内 payload\gen3\40HXInstaller.exe 缺失或哈希不符 → 重新解压完整包') }
-  if (-not $H.CheckerOk) { [void]$H.Warnings.Add('payload\gen3\40HXCheck.exe 缺失或哈希不符 → 图形自检不可用，可重新解压完整包') }
-  if (-not $H.UninstallerOk) { [void]$H.Warnings.Add('payload\gen3\40HXUninstaller.exe 缺失或哈希不符 → 一键卸载可能失败') }
   if (-not $H.CustomEfiOk) { [void]$H.Blockers.Add('包内 payload\gen3-custom\40HXUNLK.EFI 缺失或哈希不符 → 重新解压完整包') }
   if ($H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') {
     if ($H.DevCode -eq '28') { [void]$H.Warnings.Add('设备管理器状态码 = 28（还没有匹配驱动）：' + $(if ($H.IsSwapped) { 'DEVID 模式请安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）' } else { '请装回 1F0B 驱动' })) }
@@ -763,6 +791,7 @@ function Show-Health {
   Ln '==== 体检（只读）====' 'Cyan'
   Ln ('  管理员: ' + $(if ($H.Admin) { '[OK] 是' } else { '[注意] 否（只读体检可跑，安装请用 一键解锁40HX.bat）' }))
   Ln ('  固件: ' + $(if ($H.FwType -match '(?i)UEFI') { '[OK] UEFI' } else { '[注意] ' + $H.FwType + '（本方案要求 UEFI）' }))
+  Ln ('  系统盘: ' + $(if ($H.DiskStyle -eq 'GPT') { '[OK] GPT' + $H.DiskLabel } elseif ($H.DiskStyle -eq 'MBR') { '[失败] MBR' + $H.DiskLabel + ' → 必须先转 GPT（见下方指引）' } else { '[注意] 读不到分区样式' }))
   Ln ('  Secure Boot: ' + $(if ($H.SecureBoot -eq $true) { '[失败] 开着（必须先关）' } elseif ($H.SecureBoot -eq $false) { '[OK] 关着' } else { '[注意] 读不到' }))
   Ln ('  BitLocker: ' + $(if ($H.BitLocker -match '(?i)^(on|1)$') { '[失败] 开着（先暂停/关闭）' } elseif ($H.BitLocker -eq 'unknown') { '[注意] 读不到' } else { '[OK] ' + $H.BitLocker }))
   Ln ('  40HX 设备: ' + $(if ($H.GpuDetected) { '[OK] ' + $H.GpuName + $(if ($H.DevCode -and $H.DevCode -ne '0') { '，设备状态码 ' + $H.DevCode } else { '' }) } else { '[失败] 没检测到' }))
@@ -793,6 +822,15 @@ function Show-Health {
   }
   foreach ($b in $H.Blockers) { Ln ('  [阻塞] ' + $b) 'Red' }
   foreach ($w in $H.Warnings) { Ln ('  [注意] ' + $w) 'Yellow' }
+  if ($H.DiskStyle -eq 'MBR') {
+    Ln ''
+    Ln '  ---- MBR 系统盘：先转 GPT（本方案硬门槛）----' 'Yellow'
+    Ln '  1) 先备份重要数据；暂停/关闭 BitLocker（记下恢复密钥）——改引导可能索要恢复密钥。' 'Yellow'
+    Ln '  2) 运行本包根目录的 MBR转GPT.cmd（封装微软 mbr2gpt）：先预检 + /validate；校验不过不改盘。不要直接在磁盘管理里强删分区。' 'Yellow'
+    Ln '  3) 若系统盘 >3 个分区、C: 剩余空间不足或 BitLocker 开着，预检会拒绝；先按提示处理，别强行转换。' 'Yellow'
+    Ln '  4) 转换完成后重启进 BIOS：关闭 CSM/Legacy，引导模式改 UEFI，Secure Boot 保持关闭；否则可能起不来。' 'Yellow'
+    Ln '  5) 回到 Windows 后重跑 一键解锁40HX.bat；体检会确认系统盘已 GPT。' 'Yellow'
+  }
 }
 
 function Get-Verdict {
@@ -806,12 +844,13 @@ function Get-Verdict {
   if ($rebarOn) { [void]$parts.Add('ReBAR 8 GiB 已开') } elseif ($H.Bar1 -eq 64) { [void]$parts.Add('ReBAR 未开（BAR1 64 MiB，可选功能）') } elseif ($H.Bar1 -gt 0) { [void]$parts.Add('BAR1 ' + $H.Bar1 + ' MiB') } else { [void]$parts.Add('BAR1 读不到') }
   if ($H.TaskRegistered) { [void]$parts.Add('Gen3 任务 已注册') } else { $ok = $false; [void]$parts.Add('Gen3 任务 未注册') }
   if ($H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') { $ok = $false; [void]$parts.Add('设备状态码 ' + $H.DevCode) }
+  if (@($H.Blockers).Count -gt 0) { $ok = $false; [void]$parts.Add('体检阻塞 ' + @($H.Blockers).Count + ' 项') }
   $sum = ($parts -join ' ／ ')
   if ($ok) {
     $linkTxt = 'PCIe 最大 Gen' + $H.PcieMax + $(if ($H.LinkWidth -gt 0) { ' x' + $H.LinkWidth } else { '' })
     if ($rebarOn) { $head = '全绿 -- 算力满血 + ' + $linkTxt + ' + ReBAR 8 GiB' }
     else { $head = '全绿 -- 算力满血 + ' + $linkTxt + '（ReBAR 未开，属可选功能）' }
-  } else { $head = '存在异常或未测全（按上面体检里的红字/黄字处理）' }
+  } else { $head = if (@($H.Blockers).Count -gt 0) { '存在体检阻塞项（按上面红字处理）' } else { '存在异常或未测全（按上面体检里的红字/黄字处理）' } }
   return @{ Ok = $ok; Text = ($head + '  [' + $sum + ']') }
 }
 function Show-Verdict {
@@ -828,6 +867,8 @@ function Show-SetupHints {
   if ($H.SecureBoot -eq $true) { [void]$must.Add('Secure Boot = 开着 → v3 解锁 EFI 未签名，固件不会执行：BIOS 里 Security → Secure Boot = Disabled') }
   if ($H.BitLocker -match '(?i)^(on|1)$') { [void]$must.Add('BitLocker = 开着 → 先在 Windows 里暂停/关闭 BitLocker，避免改启动项后索要恢复密钥') }
   if ($H.FwType -notmatch '(?i)UEFI') { [void]$must.Add('固件不是 UEFI 模式 → BIOS 里关 CSM，系统盘必须是 GPT') }
+  if ($H.DiskStyle -eq 'MBR') { [void]$must.Add('系统盘是 MBR' + $H.DiskLabel + ' → 先用根目录 MBR转GPT.cmd 转 GPT（先备份/暂停 BitLocker；转换后重启进 BIOS 关闭 CSM/改 UEFI；否则可能无法启动）') }
+  elseif ($H.DiskStyle -ne 'GPT') { [void]$nice.Add('读不到系统盘分区样式 → 请自行确认是 GPT；MBR 必须先转 GPT') }
   if (-not $H.GpuDetected) { [void]$must.Add('没检测到 CMP 40HX → 插紧/换槽；NVIDIA 驱动没装也要先装') }
   if ($H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') {
     if ($H.DevCode -eq '28') { [void]$must.Add('设备状态码 = 28（没有匹配驱动）' + $(if ($H.IsSwapped) { ' → 用 DDU 卸载旧 NVIDIA/魔改驱动，再安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）；装好后重跑本入口选 3 修复 Gen3' } else { ' → 装回 1F0B 魔改驱动' })) }
@@ -869,6 +910,8 @@ function Test-NativeOption {
 function Get-Advice {
   param($H)
   if (-not $H.Admin) { return @{ Recommended = 'r'; Why = '当前不是管理员：先体检可以，安装请双击 一键解锁40HX.bat 自动提权。' } }
+  if ($H.DiskStyle -eq 'MBR') { return @{ Recommended = 'r'; Why = '系统盘是 MBR' + $H.DiskLabel + ' → 先用根目录 MBR转GPT.cmd 转 GPT（先备份/暂停 BitLocker；转换后重启进 BIOS 关闭 CSM/改 UEFI），再回来重跑本入口。' } }
+  if ($H.DiskStyle -ne 'GPT') { return @{ Recommended = 'r'; Why = '读不到系统盘分区样式 → 请先确认是 GPT；如果是 MBR，先跑 MBR转GPT.cmd（见 README/排查指引）。' } }
   if ($H.IsSwapped -and $H.DevOk -and $H.DevCode -eq '28') {
     return @{ Recommended = 'r'; Why = 'DEVID 已换 ID（' + $H.DevId + '）但还没有匹配驱动 → 用 DDU 卸载旧 NVIDIA/魔改驱动，再安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）；装好后重跑本入口选 3 修复 Gen3。' }
   }
@@ -900,6 +943,10 @@ function Get-Advice {
 # ---------------------------------------------------------------------------
 function Invoke-Install {
   param($H, [string]$Pick)
+  if ($H.DiskStyle -eq 'MBR') {
+    Bad ('系统盘是 MBR' + $H.DiskLabel + '：本方案要求 GPT + UEFI，不能直接安装（-Force 也不会绕过）→ 先用根目录 MBR转GPT.cmd 转 GPT')
+    return $false
+  }
   if (-not (Test-Hash $script:CustomEfi $script:Expected.CustomEfi)) {
     Bad 'payload\gen3-custom\40HXUNLK.EFI 缺失或哈希不符 → 不能安装（-Force 也不会绕过）'
     return $false
@@ -1009,6 +1056,10 @@ function Invoke-Install {
 
 function Invoke-RepairGen3 {
   param($H)
+  if ($H.DiskStyle -eq 'MBR') {
+    Bad ('系统盘是 MBR' + $H.DiskLabel + '：本方案要求 GPT + UEFI，不能只修 Windows 侧 Gen3（-Force 也不会绕过）→ 先用根目录 MBR转GPT.cmd 转 GPT')
+    return $false
+  }
   if (-not (Test-Hash $script:CustomEfi $script:Expected.CustomEfi)) {
     Bad 'payload\gen3-custom\40HXUNLK.EFI 缺失或哈希不符 → 不能修复（-Force 也不会绕过）'
     return $false
@@ -1052,7 +1103,7 @@ function Invoke-RepairGen3 {
 }
 
 function Invoke-ChainRollbackIfApplied {
-  $chainScript = Join-Path $script:Here '启用旧ReBAR-Gen3.ps1'
+  $chainScript = Join-Path $script:ScriptDir '启用旧ReBAR-Gen3.ps1'
   $localMarker = Join-Path $script:Here 'state\rebar-chain.applied'
   if (-not (Test-Path -LiteralPath $localMarker)) { return $true }
   if (-not (Test-Path -LiteralPath $chainScript)) { Bad ('发现旧 ReBAR 链标记，但缺少 ' + $chainScript + ' → 无法回滚'); return $false }
@@ -1094,15 +1145,15 @@ function Invoke-Uninstall {
     $ans = Read-Host '这会移除解锁 EFI、算力/Gen3 设置、ReBAR、旧 Gen2 任务和驱动。输入 YES 继续'
     if ($ans -ne 'YES') { Ln '已取消，什么都没改。' 'Yellow'; $script:UninstallAborted = $true; return $false }
   }
-  if ($DryRun) { Info '[DryRun] 将调用 40HXUninstaller.exe -y -lang zh 并清理旧 Gen2 任务'; return $true }
+  if ($DryRun) { Info '[DryRun] 将调用 40HXInstaller.exe -uninstall -y -lang zh 并清理旧 Gen2 任务'; return $true }
   if (-not (Invoke-ChainRollbackIfApplied)) { return $false }
   $legacyOk = Remove-LegacyReBarEntries
   $unOk = $true
-  $u = Get-BestUninstaller
+  $u = Get-BestInstaller
   if ($u) {
-    $r = Invoke-Vendor -Exe $u -Arguments @('-y', '-lang', 'zh') -TimeoutSec 1200 -Tag '卸载'
-    if ($r.Code -ne 0) { Wr ('v3 卸载器返回 ' + $r.Code + '；下面继续清理已知遗留'); $unOk = $false } else { Ok 'v3 卸载器已完成' }
-  } else { Wr '找不到有效的 v3 卸载器，跳过官方卸载步骤'; $unOk = $false }
+    $r = Invoke-Vendor -Exe $u -Arguments @('-uninstall', '-y', '-lang', 'zh') -TimeoutSec 1200 -Tag '卸载'
+    if ($r.Code -ne 0) { Wr ('v3 安装器内置卸载返回 ' + $r.Code + '；下面继续清理已知遗留'); $unOk = $false } else { Ok 'v3 安装器内置卸载已完成' }
+  } else { Wr '找不到有效的 40HXInstaller.exe，无法执行内置卸载'; $unOk = $false }
   [void](Remove-LegacyTasks)
   $legacyOk2 = Remove-LegacyReBarEntries
   $unOk = $unOk -and $legacyOk -and $legacyOk2
@@ -1117,7 +1168,7 @@ function Invoke-Uninstall {
   } catch { }
   $fwAfter = Get-FirmwareState
   if ($fwAfter.Available -and $fwAfter.Main) {
-    Wr ('卸载后仍存在 40HX Unlock 固件启动项 ' + $fwAfter.Main.Name + ' —— 建议再跑一次卸载器，或进 BIOS 手动删除')
+    Wr ('卸载后仍存在 40HX Unlock 固件启动项 ' + $fwAfter.Main.Name + ' —— 建议再跑一次一键卸载，或进 BIOS 手动删除')
     $unOk = $false
   }
   if ($unOk) {
@@ -1171,7 +1222,7 @@ function Write-NextStepsFile {
   param([string]$Pick, [string]$Text, $H)
   try {
     $p = Join-Path $script:Here '下一步-重启后看这里.txt'
-    $check = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $script:Here + '\一键解锁40HX.ps1" -Choice check'
+    $check = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $script:ScriptDir + '\一键解锁40HX.ps1" -Choice check'
     if (Test-DevidOption $Pick) {
       $linesDev = @(
         ('CMP 40HX 官方驱动 + DEVID 换 ID 已部署 —— 下一步（模式 ' + $Pick + '，' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '）'),
@@ -1247,7 +1298,7 @@ Set-Rc 999 'RUNNING'
 Ln '============================================================' 'Cyan'
 Ln ' 一键解锁 40HX（算力 + PCIe Gen3 + ReBAR）—— v3 Gen3 引擎' 'Cyan'
 Ln '============================================================' 'Cyan'
-Info ('本脚本目录: ' + $script:Here)
+Info ('本包目录: ' + $script:Here)
 Info ('v3 工具目录: ' + $script:Gen3Dir)
 if ($MainDir) { Info ('MainDir 参数: ' + $MainDir + '（Gen3 模式不依赖旧主线安装器）') }
 Info ('本次日志: ' + $script:LogPath)
@@ -1403,7 +1454,7 @@ if (Test-DevidOption $Choice) {
 if ((Test-NativeOption $Choice) -and $H.IsSwapped) {
   Ln ''
   Ln '---- 选项 1/4（切回原生 1F0B）必须知情的事 ----' 'Yellow'
-  Ln '  当前已经是 DEVID 官方驱动模式（' + $H.DevId + '）；切换到 1F0B 通常没有正向收益，反而要重装魔改驱动并重新迁移显示覆盖。'
+  Ln ('  当前已经是 DEVID 官方驱动模式（' + $H.DevId + '）；切换到 1F0B 通常没有正向收益，反而要重装魔改驱动并重新迁移显示覆盖。')
   Ln '  仅在你有明确理由（例如特意要回到 1F0B 魔改驱动）时才继续。'
   Ln '  1) 希望确认切回时，选 1/4 会关闭 DEVID（-nodevid-swap）；下次完全关机再开机后设备回到原生 1F0B。'
   Ln '  2) 旧官方驱动不再绑定，装回 1F0B 魔改驱动前 40HX 会变状态码 28，不能出图/跑算力。'
@@ -1431,6 +1482,7 @@ if ($Force) {
   Ln '==== 强制模式 ====' 'Yellow'
   Ln '  · 本脚本会跳过体检劝退；实际安装由 v3 安装器执行。'
   Ln '  · 前提硬门槛（Secure Boot / UEFI）仍可能让安装器失败。'
+  Ln '  · 系统盘 MBR 不因 -Force 放行；请先用根目录 MBR转GPT.cmd 转 GPT。'
 }
 
 Ln ''

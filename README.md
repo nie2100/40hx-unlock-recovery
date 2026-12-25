@@ -3,7 +3,9 @@
 > **三步**：解压 → 双击 `一键解锁40HX.bat`（先只读体检，再让你选）→ **完全关机**再开机
 > → 登录后等约 15 秒 → 双击 `解锁状态检查.bat` 看结论（绿=解锁成功 / 红=未解锁未达标 / 黄=未开启未实测）。
 >
-> **2026-12-25e（当前版本）**：更正 J1 显示说明——**J1 原生 DP 直连 4K60（594 MHz）已验证**；当前实时拓扑为 J1→HD TO USB DP 4K60 + J5 HDMI→TCL 4K60。菜单、脚本、工具与 v317 EFI 与 v20261225d 相同。
+> **2026-12-25f（当前版本）**：发布包精简——移除 `40HXCheck.exe`（自检改用 `解锁状态检查.bat`）与 `40HXUninstaller.exe`（卸载改用 `40HXInstaller.exe -uninstall`，主入口仍是 `一键卸载.cmd`）；6 个根目录 `.ps1` 收进 `scripts\`（`.bat`/`.cmd` 入口留在根）；**恢复 `MBR转GPT.cmd`**（封装微软 `mbr2gpt`，脚本在 `scripts\`），并在体检中增加系统盘 MBR/GPT 检测与转换风险提示；同时清理未使用的 GSP 残留字段。菜单、EFI 与 `40HXInstaller.exe` 未变，zip 约 3.9 MB。
+>
+> **2026-12-25e**：更正 J1 显示说明——**J1 原生 DP 直连 4K60（594 MHz）已验证**；当前实时拓扑为 J1→HD TO USB DP 4K60 + J5 HDMI→TCL 4K60。菜单、脚本、工具与 v317 EFI 与 v20261225d 相同。
 >
 > **2026-12-25d**：安装菜单已精简为 5 项（1 原生+ReBAR、2 DEVID+ReBAR、3 只修 Gen3、4 原生无 ReBAR、5 DEVID 无 ReBAR）；旧编号映射和 DDU 流程见“安装”。
 >
@@ -18,7 +20,7 @@
 
 | 你要什么 | 怎么拿 |
 |---|---|
-| **一键包（装机器只用它）** | [点此下载 `40hx-oneclick.zip`](https://github.com/nie2100/40hx-unlock-recovery/releases/latest/download/40hx-oneclick.zip)（约 7 MB）→ 解压 → 双击 `一键解锁40HX.bat` |
+| **一键包（装机器只用它）** | [点此下载 `40hx-oneclick.zip`](https://github.com/nie2100/40hx-unlock-recovery/releases/latest/download/40hx-oneclick.zip)（约 3.9 MB）→ 解压 → 双击 `一键解锁40HX.bat` |
 | 整个仓库（原理、证据、旧方案归档） | GitHub 首页绿色 `Code` → `Download ZIP`；装机器只用其中 `oneclick/` 这一层 |
 | 国内下载慢 | 链接前加镜像前缀 `https://ghfast.top/`，如 `https://ghfast.top/https://github.com/nie2100/40hx-unlock-recovery/releases/latest/download/40hx-oneclick.zip` |
 
@@ -57,7 +59,7 @@
 
 | 项 | 要求 |
 |---|---|
-| 系统 | 真机 Windows，UEFI + GPT；不支持 Legacy BIOS / MBR |
+| 系统 | 真机 Windows，UEFI + GPT；**系统盘若为 MBR，先用根目录 `MBR转GPT.cmd` 转 GPT**（见下） |
 | Secure Boot | **必须关闭**（EFI 未签名；开着会静默不执行） |
 | BIOS | **Above 4G Decoding = Enabled**；要 ReBAR 还要 **Re-Size BAR Support = Enabled**；CSM / Fast Boot 建议 Disabled；x16 槽 PCIe 速率设 Auto |
 | BitLocker | 关闭或暂停（改 ESP/启动项时避免恢复密钥） |
@@ -66,6 +68,8 @@
 | GSP | 驱动默认即可（`EnableGpuFirmware=1/0` 都实测可用；本包不再强制改它） |
 | 快速启动 | 安装时会自动关闭 |
 | 安全软件 | 允许写 ESP/固件启动项；如被拦截，把本包目录与 `payload\gen3` 加进信任区 |
+
+> **MBR 系统盘怎么办？** 当前解锁要求系统盘 GPT + UEFI 引导。**一键脚本体检会检测系统盘分区样式；发现 MBR 会阻塞安装，并在体检末尾显示 `MBR转GPT.cmd` 的使用指引和风险提示。** MBR 盘用根目录 **`MBR转GPT.cmd`**（封装微软官方 `mbr2gpt`）：先预检 + `/validate`，校验不过不改盘；转换完成后重启进 BIOS，把引导模式从 Legacy/CSM 改成 UEFI、Secure Boot 保持关闭，能进 Windows 后再跑 `一键解锁40HX.bat`。转换通常保留数据，但仍有风险：**先备份重要数据，暂停/关闭 BitLocker**；系统盘 >3 个分区或 C: 空间不足时工具会在预检拒绝，别强行转换。
 
 > BIOS 里没有 Above 4G Decoding 的板子可跳过该项，但 ReBAR 8 GiB 需要它。**实测（MSI Z370-A PRO + BIOS 2.D3）：
 > 只开 Above 4G 时 64 位 MMIO 窗口只有约 2 GiB，放不下 8 GiB BAR1；把 `Re-Size BAR Support` 也设为
@@ -108,6 +112,8 @@
 > 选项 2/5 的官方驱动流程详见 [`oneclick/README.md`](oneclick/README.md#官方驱动--devid-换-id选项-25)：换 ID（完全关机）→ DDU 卸载旧驱动 → 装官方驱动 →
 > 重跑选项 3 修 Gen3（再完全关机）→ 使用 V17/V19 显示覆盖的运行 `显示补丁迁移.cmd` → 解锁状态检查。
 
+> **为什么仍保留 `40HXInstaller.exe`？** `40HXUNLK.EFI` 只是开机阶段执行的 v317 EFI；Windows 侧写 ESP、更新 `bootx64.efi`、注册并置首固件启动项、注册 Gen3 登录任务、写注册表/RM 配置、切换 DEVID/ReBAR 与内置 `-uninstall`，都由这个安装引擎完成。彻底移除它需要重写整套部署/卸载逻辑，本版不移除。
+
 ---
 
 ## 怎么确认成功
@@ -127,7 +133,7 @@
 > 用选项 1/2/4/5 重新部署。
 >
 > **实测前请最小化 Chrome/浏览器，关闭视频、直播、游戏、渲染等 GPU 占用程序**：Chrome 开着实测会被拖低（本机曾占 GPU 33–36%）。
-> v317 的 `解锁状态检查.ps1` 会检测 GPU 占用并自动等待最多 20 秒；最小化 Chrome 后本机实测 FP32 8.93 / FP16 17.18 / Tensor 71.28 TFLOPS、
+> v317 的 `scripts\解锁状态检查.ps1` 会检测 GPU 占用并自动等待最多 20 秒；最小化 Chrome 后本机实测 FP32 8.93 / FP16 17.18 / Tensor 71.28 TFLOPS、
 > 显存 376.1 GB/s、H2D 12.29 / D2H 13.04 GB/s，全部达标。
 
 ---
@@ -167,8 +173,8 @@
 
 ## 卸载 / 回退
 
-双击 **`一键卸载.cmd`**（先回滚旧 ReBAR 链 / 合并 EFI，再调用 v3.1.5 卸载器并清理旧 Gen2 残留）；算力在下一次开机恢复
-未解锁状态（本来每次开机临时写）。**官方驱动 + DEVID 模式下，卸载器会删除 `\EFI\40HX\DEVID.CFG`**；下次开机 ID 回到 1F0B，
+双击 **`一键卸载.cmd`**（先回滚旧 ReBAR 链 / 合并 EFI，再用 `40HXInstaller.exe -uninstall` 并清理旧 Gen2 残留）；算力在下一次开机恢复
+未解锁状态（本来每次开机临时写）。**官方驱动 + DEVID 模式下，卸载流程会删除 `\EFI\40HX\DEVID.CFG`**；下次开机 ID 回到 1F0B，
 官方驱动不再绑定，需要重新安装 1F0B 驱动（并重新迁移显示覆盖）才能恢复显示/算力。
 
 - 只关 ReBAR、保留算力与 Gen3：`一键解锁40HX.bat` 选 `u`。
@@ -188,15 +194,24 @@
 README.md                       本文（项目总览）
 oneclick/                       ★ 一键包（装机器只用这里）
    一键解锁40HX.bat            唯一入口：体检 + 菜单（1/2/3/4/5/r/u/x）
-   显示补丁迁移.ps1 / .cmd      把 V17/V19 VBIOS + 16 个 RM 键迁到当前 40HX 显示类键
-   解锁状态检查.bat / .ps1     只读状态检查（彩色 + CUDA 实测算力/带宽）
+   解锁状态检查.bat            只读状态检查（彩色 + CUDA 实测算力/带宽）
    一键修复Gen3.cmd            只修 Windows 侧 Gen3 设置
-   一键卸载.cmd                卸载（先回滚链/合并 EFI，再调 v3 卸载器）
-   启用合并Gen3-ReBAR.cmd/.ps1 旧版手动入口：部署 v317 合并 EFI（已不在菜单；当前 1/2 已内置 ReBAR）
-   启用旧ReBAR-Gen3.cmd/.ps1   旧版 ReBAR 链（已不在菜单；仅旧 v3.0.0 EFI 用，遇到 v317 会拒绝）
+   一键卸载.cmd                卸载（先回滚链/合并 EFI，再用 40HXInstaller -uninstall 清理）
+   启用合并Gen3-ReBAR.cmd      旧版手动入口：部署 v317 合并 EFI（已不在菜单）
+   启用旧ReBAR-Gen3.cmd        旧版 ReBAR 链（已不在菜单；仅旧 v3.0.0 EFI 用）
+   显示补丁迁移.cmd            把 V17/V19 VBIOS + 16 个 RM 键迁到当前 40HX 显示类键
    恢复合并前EFI.cmd / 恢复Gen3原引导.cmd
-   收集EFI日志.cmd/.ps1        收 ESP 的 EFI 日志（只读）
-   payload\gen3\               v3.1.5 官方工具：40HXInstaller/40HXCheck/40HXUninstaller + EFI + SHA256SUMS（SHA 校验）
+   收集EFI日志.cmd             收 ESP 的 EFI 日志（只读）
+   MBR转GPT.cmd                MBR 系统盘转 GPT（mbr2gpt 官方工具的安全包装）
+   scripts\
+      一键解锁40HX.ps1        主实现：体检/菜单/安装/修复/DEVID/撤销/卸载
+      解锁状态检查.ps1        只读状态检查实现
+      显示补丁迁移.ps1        显示覆盖迁移实现
+      启用合并Gen3-ReBAR.ps1  旧手动入口实现
+      启用旧ReBAR-Gen3.ps1    旧 ReBAR 链实现
+      收集EFI日志.ps1         收 ESP 日志实现
+      MBR转GPT.ps1            MBR→GPT 转换实现
+   payload\gen3\               v3.1.5 官方工具：40HXInstaller.exe + EFI + SHA256SUMS（SHA 校验；Check/Uninstaller 已移除）
    payload\gen3-custom\        ★ v317 自定义 EFI（eb73d5dd…，513,024 B）+ 改后源码 + copy_efi_verified.ps1
    payload\EFI\40HXUNLK-REBAR-CHAIN.EFI   旧 ReBAR EFI 链式改写版（旧版选项 4/独立旧链回退）
    README.md / 排查指引.md / LICENSE / THIRD_PARTY.md
@@ -209,7 +224,7 @@ scripts/make-inventory.sh       重新生成 INVENTORY.txt（md5 + 大小 + 相�
 INVENTORY.txt / LICENSE / THIRD_PARTY.md
 ```
 
-> **发布包不包含 `archive/`**：上面的 `archive/`、`scripts/`、根 `README.md` 和 `INVENTORY.txt` 只存在于源码仓库；正式发布的 `40hx-oneclick-*.zip` 只打包 `oneclick/` 下的运行时文件。正常安装请下载 Releases 里的 `40hx-oneclick.zip`，不要用仓库页的 `Code → Download ZIP` 当一键包。
+> **发布包不包含 `archive/`**：上面的 `archive/`、**仓库根目录**的 `scripts/`、根 `README.md` 和 `INVENTORY.txt` 只存在于源码仓库；正式发布的 `40hx-oneclick-*.zip` 只打包 `oneclick/` 下的运行时文件（包括 `oneclick/scripts/` 里的 `.ps1`）。正常安装请下载 Releases 里的 `40hx-oneclick.zip`，不要用仓库页的 `Code → Download ZIP` 当一键包。
 
 ---
 
@@ -247,7 +262,7 @@ INVENTORY.txt / LICENSE / THIRD_PARTY.md
   TPC/TTU/speed-select/DEVID 改动；https://github.com/Cyridd/cmpunlocker ，源码源自 `PZH1gdmu/CMP40HX-Unlock`）。
   本仓库的 port_tls 修复（v317）与 ReBAR 顺序修复也在 `payload\gen3-custom\source\` 中。
 - **7-Gate 显示解锁补丁与 V17/V19 参数**：`cat3399/cmp40hx-display-unlock`（MIT；
-  https://github.com/cat3399/cmp40hx-display-unlock）。本包不内置 VBIOS，`显示补丁迁移.ps1` 只把用户提供的
+  https://github.com/cat3399/cmp40hx-display-unlock）。本包不内置 VBIOS，`scripts\显示补丁迁移.ps1` 只把用户提供的
   V17/V19 镜像与上游 16 个 RM 键迁移到当前类键；V19 参考 SHA256 等见上游项目。
 - **旧 Gen2 方案与早期 OnlyEFI**：`PZH1gdmu/CMP40HX-Unlock`、`BardKing-CN/CMP40HX-Unlock-OnlyEFI`（MIT；已归档）。
 - 本仓库自己写的脚本与文档（`Copyright (c) 2026 nie2100`）：**保留所有权利**（可自用、备份、修改；未经作者书面许可

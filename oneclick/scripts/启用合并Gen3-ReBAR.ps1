@@ -7,10 +7,11 @@
 param([switch]$Restore, [switch]$Yes)
 
 $ErrorActionPreference = 'Continue'
-$script:Here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+$script:ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+$script:Here = Split-Path -Parent $script:ScriptDir
 $script:CustomEfi = Join-Path $script:Here 'payload\gen3-custom\40HXUNLK.EFI'
 $script:CopyHelper = Join-Path $script:Here 'payload\gen3-custom\copy_efi_verified.ps1'
-$script:ChainScript = Join-Path $script:Here '启用旧ReBAR-Gen3.ps1'
+$script:ChainScript = Join-Path $script:ScriptDir '启用旧ReBAR-Gen3.ps1'
 $script:CustomSha = 'eb73d5ddcbb48e4f0b9f9e72e8f1f4269864340378491848dea2d16bc6b2652b'
 $script:LocalChain = Join-Path $script:Here 'state\rebar-chain.applied'
 $script:LocalMerged = Join-Path $script:Here 'state\merged-efi.applied'

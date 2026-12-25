@@ -4,7 +4,8 @@
 param([switch]$NoZip)
 
 $ErrorActionPreference = 'Continue'
-$script:Here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+$script:ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+$script:Here = Split-Path -Parent $script:ScriptDir
 $script:EspRoot = $null
 $script:EspPart = $null
 $script:EspPreMounted = $false

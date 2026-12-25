@@ -13,7 +13,8 @@ param(
   [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
-$script:Here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+$script:ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
+$script:Here = Split-Path -Parent $script:ScriptDir
 $logDir = Join-Path $script:Here 'logs'
 if (-not (Test-Path -LiteralPath $logDir)) { New-Item -ItemType Directory -Force -Path $logDir | Out-Null }
 $script:Log = Join-Path $logDir ('显示补丁迁移-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')

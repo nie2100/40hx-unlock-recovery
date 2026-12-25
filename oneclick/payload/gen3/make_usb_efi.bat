@@ -273,7 +273,7 @@ echo      (华硕/技嘉 F8, 微星 F11, 联想 F12)
 echo      选择名称以 UEFI: 开头的 U 盘项
 echo   2. 出现 40HX 解锁文字约 10~30 秒 = 解锁注入成功
 echo   3. 若没自动进 Windows: 重启, 启动菜单选 Windows 硬盘项
-echo   4. 进系统后运行 40HXCheck.exe 验证(SS0=0x88888888 即成功)
+echo   4. 进系统后运行 解锁状态检查.bat（主包）验证(SS0=0x88888888 即成功)
 echo.
 echo   注意: 主板开了 Secure Boot 的话, 未签名 EFI 不会被执行,
 echo         需先在 BIOS 里关闭 Secure Boot, 否则 U 盘会被跳过。

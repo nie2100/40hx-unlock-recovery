@@ -5,7 +5,7 @@ chcp 936 >nul 2>&1
 setlocal
 cd /d "%~dp0"
 title 40HX ÏÔÊ¾²¹¶¡Ç¨ÒÆ
-if not exist "%~dp0ÏÔÊ¾²¹¶¡Ç¨ÒÆ.ps1" goto nops1
+if not exist "%~dp0scripts\ÏÔÊ¾²¹¶¡Ç¨ÒÆ.ps1" goto nops1
 fltmc >nul 2>&1
 if errorlevel 1 net session >nul 2>&1
 if errorlevel 1 goto elevate
@@ -22,7 +22,7 @@ powershell -NoProfile -Command "Start-Process -FilePath $env:HXSELF -Verb RunAs"
 exit /b 0
 
 :run
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0ÏÔÊ¾²¹¶¡Ç¨ÒÆ.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\ÏÔÊ¾²¹¶¡Ç¨ÒÆ.ps1"
 set "RC=%ERRORLEVEL%"
 echo.
 if %RC% NEQ 0 (
@@ -34,7 +34,7 @@ if not "%NO_PAUSE%"=="1" pause
 exit /b %RC%
 
 :nops1
-echo [×¢Òâ] ÕÒ²»µ½ ÏÔÊ¾²¹¶¡Ç¨ÒÆ.ps1£¬ÇëÏÈÍêÕû½âÑ¹±¾°ü¡£
+echo [×¢Òâ] ÕÒ²»µ½ scripts\ÏÔÊ¾²¹¶¡Ç¨ÒÆ.ps1£¬ÇëÏÈÍêÕû½âÑ¹±¾°ü¡£
 echo µ±Ç°Ä¿Â¼: "%~dp0"
 if not "%NO_PAUSE%"=="1" pause >nul
 exit /b 1

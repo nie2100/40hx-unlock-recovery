@@ -4,7 +4,7 @@ chcp 936 >nul 2>&1
 setlocal
 cd /d "%~dp0"
 title 启用合并 Gen3 + ReBAR EFI
-if not exist "%~dp0启用合并Gen3-ReBAR.ps1" goto nops1
+if not exist "%~dp0scripts\启用合并Gen3-ReBAR.ps1" goto nops1
 if /i "%~1"=="elevated" shift
 fltmc >nul 2>&1
 if errorlevel 1 net session >nul 2>&1
@@ -17,7 +17,7 @@ powershell -NoProfile -Command "Start-Process -FilePath $env:HXSELF -ArgumentLis
 exit /b 0
 
 :run
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0启用合并Gen3-ReBAR.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\启用合并Gen3-ReBAR.ps1"
 set "RC=%ERRORLEVEL%"
 echo.
 echo 退出码 = %RC%
@@ -28,6 +28,6 @@ if not "%NO_PAUSE%"=="1" pause
 exit /b %RC%
 
 :nops1
-echo [注意] 找不到 启用合并Gen3-ReBAR.ps1，请先完整解压本包。
+echo [注意] 找不到 scripts\启用合并Gen3-ReBAR.ps1，请先完整解压本包。
 if not "%NO_PAUSE%"=="1" pause
 exit /b 1

@@ -7,7 +7,7 @@ rem ============================================================================
 rem 一键解锁40HX.bat —— 本包唯一入口（算力 + PCIe Gen3 + ReBAR）
 rem   双击它 = 先只读体检 -> 打印推荐项 -> 再问你要做哪个
 rem   也可带参直跑（跳过菜单）：一键解锁40HX.bat 1（或 2 / 3 / 4 / 5 / r / u，末尾可加 force；2/5 仍需确认 DEVID）
-rem   实现脚本：同目录 一键解锁40HX.ps1（本 .bat 只负责提权、参数透传与结果文案）
+rem   实现脚本：scripts\一键解锁40HX.ps1（本 .bat 只负责提权、参数透传与结果文案）
 rem
 rem 2026-12-22：Gen2 方案（WinRing0/inpoutx64 + Gen2 开机任务）已替换为
 rem   CMP40HX-Windows-v3.0.0 的 Gen3 方案：
@@ -16,7 +16,7 @@ rem   算力/Gen3 由 v3 EFI 提供；1 原生+ReBAR，2 官方+DEVID+ReBAR，3 只修Gen3，4 
 rem ============================================================================
 
 rem ---- 前置检查：单行 + 末尾标号，避免括号块在「目录名含 ) 或 &」时炸掉 ----
-if not exist "%~dp0一键解锁40HX.ps1" goto nops1
+if not exist "%~dp0scripts\一键解锁40HX.ps1" goto nops1
 
 rem 已提权的那一份带 elevated 标记：先把标记吃掉，后面参数解析才能拿到用户原本的参数
 if /i "%~1"=="elevated" shift
@@ -57,7 +57,7 @@ echo ============================================================
 echo   一键解锁 40HX —— 先只读体检（不碰硬件），再给推荐与菜单
 echo ============================================================
 echo   [*] 开始（首次约 1 分钟；进 Windows 后还要等约 15 秒让 Gen3 任务切换）
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0一键解锁40HX.ps1" %ARG%
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\一键解锁40HX.ps1" %ARG%
 set "RC=%ERRORLEVEL%"
 echo.
 echo 退出码 = %RC%   (0 = 步骤全部成功)
@@ -148,7 +148,7 @@ exit /b 2
 
 :nops1
 echo ============================================================
-echo   [注意] 没能开始：PowerShell 没有读到 一键解锁40HX.ps1
+echo   [注意] 没能开始：PowerShell 没有读到 scripts\一键解锁40HX.ps1
 echo.
 echo   退出码 -196608 就是十六进制 0xFFFD0000 —— 这是 PowerShell 自己
 echo   "脚本没能跑起来"的错误码，不是安装脚本报的错。也就是说下面这些
@@ -156,12 +156,12 @@ echo   一件都还没做：没改注册表、没写驱动、没动启动项、没改引导。
 echo.
 echo   常见原因，按可能性排序：
 echo     1. 直接从压缩包里双击运行 —— 请先把 zip 完整解压到一个文件夹再运行
-echo     2. 杀软把 一键解锁40HX.ps1 删了或隔离了（请到隔离区恢复，并把本目录加进信任区）
+echo     2. 杀软把 scripts\一键解锁40HX.ps1 删了或隔离了（请到隔离区恢复，并把本目录加进信任区）
 echo     3. 只把 一键解锁40HX.bat 拷了出来 —— 请整包拷贝
 echo     4. 包放在映射的网络盘或共享目录上，提权后读不到 —— 请拷到本机硬盘
 echo.
 echo   正确解压后，本目录里应当能看到：
-echo     一键解锁40HX.bat   一键解锁40HX.ps1   解锁状态检查.bat   payload\gen3\40HXInstaller.exe
+echo     一键解锁40HX.bat   scripts\一键解锁40HX.ps1   解锁状态检查.bat   payload\gen3\40HXInstaller.exe
 echo   当前目录（可截图发回）
 echo      "%~dp0"
 echo.
