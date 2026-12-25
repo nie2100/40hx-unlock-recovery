@@ -39,6 +39,18 @@ tool such as [clpeak](https://github.com/krrishnarraj/clpeak) (CUDA backend) or
 The unlock is volatile. POST, a driver reset, FLR, or a power cycle can clear
 it. No VBIOS flash is required or recommended.
 
+## After enabling DEVID swap
+
+The optional swap changes the PCI Device ID (36 SM: `1f07`, RTX 2070; 34 SM: `1f06`, RTX 2060 SUPER). The driver installed for CMP 40HX (`1f0b`) does not attach to the new ID, and the card shows up as "3D Video Controller".
+
+1. Enable the swap in `40HXInstaller.exe` and cold-reboot through `40HX Unlock`.
+2. Remove the NVIDIA driver with DDU.
+3. Install the official, unmodified NVIDIA driver. With the DEVID swap enabled, the card identifies itself as an RTX 2070 (`1f07`) or RTX 2060 SUPER (`1f06`), so the standard NVIDIA driver can recognize it. RainCandy/dartraiden-modified drivers, previously used for CMP 40HX (`1f0b`), are no longer required.
+4. Run `40HXInstaller.exe` as Administrator and press **Activate PCIe Gen3 now**. This adds `RMPcieLinkSpeed=0x5` for the new device; an error on this first attempt is expected.
+5. Reboot. The logon task then switches the link to Gen3. Check with `40HXCheck.exe` or GPU-Z.
+
+If you skip step 4, the logon task adds the value itself and one more reboot is needed. If you had selected **Disable GSP**, apply it again after the driver install.
+
 ## ReBAR
 
 ReBAR relocation is **experimental and disabled by default**. Compute unlock
@@ -89,6 +101,6 @@ For full BIOS, recovery, boot-manager handoff, build, and limitation
 documentation, see the
 [Windows guide](https://github.com/Cyridd/cmpunlocker/blob/main/windows/README.md).
 
-The PCIe Gen3 unlock depends on the platform and the NVIDIA driver. The
-RT-core unlock is not implemented. Do not use this package on another GPU
+The PCIe Gen3 unlock depends on the platform and the NVIDIA driver. RT cores
+are enabled by the same EFI step, so turning Gen3 off also turns RT off. Do not use this package on another GPU
 family without independent hardware validation.

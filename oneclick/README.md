@@ -1,4 +1,4 @@
-# CMP 40HX 一键解锁（算力 + PCIe Gen3 + ReBAR 8 GiB + RT core + +2 SM）
+﻿# CMP 40HX 一键解锁（算力 + PCIe Gen3 + ReBAR 8 GiB + RT core + +2 SM + 官方驱动 DEVID）
 
 > **三步**：解压 → 双击 `一键解锁40HX.bat`（先只读体检，再让你选）→ **完全关机**再开机
 > → 登录后等约 15 秒 → 双击 `解锁状态检查.bat` 看结论（绿=解锁成功 / 红=未解锁未达标 / 黄=未开启未实测）。
@@ -11,15 +11,15 @@
 >    （登录后 15 秒由 `nvlddmkm` RM 把链路切到 Gen3 x16）
 > 3. **ReBAR**：官方 v3.0.0 的 `app/src/unlock.rs` 在 Gen3 完成、`restore_gates` 关闭三个 PLM gate
 >    之后才调用 ReBAR；此时 ReBAR 的 XVE 配置写入会失败（`XveRejected`），BAR1 保持 64 MiB。
->    本包选项 2 在安装 v3 后自动部署**单 EFI 合并版**，在 Gen3 XVE 策略后、PLM 关门之前执行
->    ReBAR，并带 down-search 选址回退（处理 X99 上 0xA00000000 不被路由的 `ApertureRejected`）；
->    选项 5 可手动重新部署。选项 4 是旧完整 EFI 链的回退方案（会覆盖 Gen3，不建议作为最终方案）。
+>    v317 EFI 内置该 ReBAR hook，在 Gen3 XVE 策略后、PLM 关门之前执行 ReBAR，并带 down-search 选址回退
+>    （处理 X99 上 0xA00000000 不被路由的 `ApertureRejected`）；选项 2/7 通过 v3.1.5 `-rebar` 启用，
+>    选项 5 可手动重部署同一 v317 EFI。选项 4 是旧完整 EFI 链的回退方案（仅旧 v3.0.0 EFI 需要，v317 会拒绝；不建议作为最终方案）。
 >
 > 全程**不加载第三方内核驱动**，不再需要停 ACE、不再部署 WinRing0/ThrottleStop/inpoutx64。
 >
-> **算力解锁**和 **ReBAR 8 GiB** 两个功能仍然保留（菜单里的选项 1 / 2 / 4 / 5），
-> Gen3 解锁必须用带 Gen3 熔丝影子的 v3 EFI，原来的 OnlyEFI 没有这个能力；选项 2 会自动部署
-> 合并版，选项 5 可手动重新部署；合并版是把 ReBAR 合进 v3 EFI 本体，不是把启动项换回旧 EFI。
+> **算力解锁**和 **ReBAR 8 GiB** 两个功能仍然保留（菜单 1/2/6/7；4/5 为旧回退/手动入口），
+> Gen3 解锁必须用带 Gen3 熔丝影子的 v3 EFI，原来的 OnlyEFI 没有这个能力；v317 把 ReBAR 合进 EFI 本体，
+> 选项 2/7 用 v3.1.5 `-rebar` 启用，选项 5 可手动重部署同一 v317 EFI（不是把启动项换回旧 EFI）。
 > 旧 Gen2 / OnlyEFI 的入口、工具、文档、旧驱动载荷已**移出本包**（放仓库 `archive/`：`oneclick-旧Gen2-20261219a/`、
 > `onlyefi-era-2026/`、`移出一键包-20261224/`）；本包根目录只留新方案真正用到的脚本与 `payload\`。
 >
@@ -28,11 +28,21 @@
 > 64 位 MMIO 窗口只有约 2 GiB，8 GiB BAR1 放不下；打开后合并 EFI 首次选址 `0x400000000` 直接成功，
 > 算力 + Gen3 x16 + ReBAR 8 GiB 三全）。`解锁状态检查.bat` 会按颜色输出各项，并在末尾给出一行 `==== 结论 ====`。
 >
-> **2026-12-25 更新**：`payload\gen3-custom\40HXUNLK.EFI` 升级为 **7-Gate 显示解锁 + v3.1.5 的 +2 SM / RT core**
-> （sha256 `2fb5a8a3…`，510,464 B）：非缺陷芯片 34→36 SM（2304 CUDA cores）、RT core（DirectX 12 Ultimate / 12_2）打开，
-> 同时保留算力、Gen3 x16 与 ReBAR 8 GiB。是否开核看 EFI 日志 `GEN3_SHADOWS … ttu=1 ss_or=0 tpc_unlk=1 sms=36`
-> （`sms=34` = 缺陷 TPC，保持 34 SM，不是失败）。
-> **选项 1 会装 v3.0.0 官方 EFI 并覆盖 ESP 上的合并 EFI（丢掉 RT / +2SM / 显示解锁 / ReBAR 合并）；要这些功能请用选项 2 或 5 重新部署。**
+> **2026-12-25b 更新（当前版本，重要）**：载荷升级为 **v3.1.5 工具 + v317 自定义 EFI**
+> （sha256 `eb73d5ddcbb48e4f0b9f9e72e8f1f4269864340378491848dea2d16bc6b2652b`，513,024 B）。
+> v317 = v3.0.0 基线 + v3.1.5 的 RT/TTU、+2 SM、7 个 speed-select、TPC、DEVID + cat3399 7-Gate 显示 +
+> 本仓库 ReBAR 顺序修复 + **port_tls（1F06/1F07 换 ID 后仍播种 TLS）**。
+>
+> - **选项 1/2/3/6/7 现在统一使用 v317**（通过 `-efi payload\gen3-custom\40HXUNLK.EFI`）；选项 1 不再把 v3.0.0 官方 EFI 覆盖回来，
+>   不会丢 RT / +2SM / 7-Gate / DEVID。选项 2/7 用 v3.1.5 `-rebar` 启用内置 ReBAR，选项 6/7 用 `-devid-swap` 写 `DEVID.CFG`。
+> - 新增 **选项 6/7：官方 NVIDIA 驱动 + DEVID 换 ID**：36 SM→`1F07`（RTX 2070）或 34 SM→`1F06`（RTX 2060 SUPER）；
+>   换 ID 后旧 1F0B/魔改驱动不再绑定，40HX 先变状态码 28，装官方驱动（上游 621.01，本机 621.14 实测）后正常。
+> - 官方模式必须先**把显示器接核显/备用输出**再换 ID；完全关机换 ID → 装官方驱动 → 回来选 3 修 Gen3 → 再完全关机。
+> - 显示类键会随换 ID/驱动重装重建：用 V17/V19 显示覆盖的，装完官方驱动后运行 **`显示补丁迁移.cmd`**（提供你自己的 VBIOS）迁移到当前类键。
+>   **J1 DP 必须在开机时已插好显示器，V19 不支持热插拔**；J5 DVI→HDMI 可作备用。
+> - `解锁状态检查.ps1` 已识别 `1F0B/1F06/1F07`、显示 DEVID 状态；会检测 GPU 占用（Chrome 等）并最多等待 20 秒，避免基准被拖低。
+> - **升级提示**：以前装过旧包（ESP 上是 v3.0.0/2fb5 EFI）的用户，先按当前模式重装 v317：**原生 1F0B 选 1/2，官方驱动/DEVID 选 6/7**；不要直接在旧部署上只选 3
+>   （v3.1.5 会校验 `-efi`，旧 EFI 不匹配会失败）。选项 4 旧链在 v317 上会被拒绝，请用 2/7/5。
 
 ---
 
@@ -41,10 +51,10 @@
 本包已经包含 v3 工具（`payload\gen3\`），不需要另外下载：
 
 ```
-payload\gen3\40HXInstaller.exe     v3.0.0 安装器（EFI + Gen3 策略 + 登录任务）
-payload\gen3\40HXCheck.exe         v3.0.0 官方图形自检（算力 / PCIe / GSP / ReBAR）
-payload\gen3\40HXUninstaller.exe   v3.0.0 卸载器
-payload\gen3\EFI\40HXUNLK.EFI      v3 官方解锁固件（Gen3 + 算力；ReBAR 需合并版）
+payload\gen3\40HXInstaller.exe     v3.1.5 安装器（EFI + Gen3 策略 + DEVID + 登录任务）
+payload\gen3\40HXCheck.exe         v3.1.5 官方图形自检（算力 / PCIe / GSP / ReBAR）
+payload\gen3\40HXUninstaller.exe   v3.1.5 卸载器
+payload\gen3\EFI\40HXUNLK.EFI      v3.1.5 上游 EFI（本包实际安装会显式传 v317，见下）
 ```
 
 校验值见 `payload\gen3\SHA256SUMS.txt`；主脚本每次安装前都会校验工具和固件哈希。
@@ -59,7 +69,8 @@ payload\gen3\EFI\40HXUNLK.EFI      v3 官方解锁固件（Gen3 + 算力；ReBAR
 | Secure Boot | **必须关闭**（v3 EFI 未签名；开着会静默不执行） |
 | BIOS | **`Above 4G memory/Crypto Currency mining`（= Above 4G Decoding）= Enabled**；**要 ReBAR 还要 `Re-Size BAR Support` = Enabled**（没有这项就只开 Above 4G）；CSM / Fast Boot 建议 Disabled；x16 槽 PCIe 速率设 Auto |
 | BitLocker | 关闭或暂停（改 ESP/启动项时避免恢复密钥） |
-| 显卡 | CMP 40HX（`VEN_10DE&DEV_1F0B`），NVIDIA 驱动已安装 |
+| 显卡 | CMP 40HX。原生模式：`10DE:1F0B` + 1F0B 魔改驱动（621.72 实测）；官方模式（选项 6/7）：换 ID 成 `10DE:1F07`/`1F06` + 官方 NVIDIA 驱动 621.01+（本机 621.14 实测） |
+| 显示（官方模式） | 换 ID 前先把显示器接主板核显/备用输出；换 ID 后装官方驱动前 40HX 是状态码 28，不能出图。V17/V19 显示覆盖在装完官方驱动后运行 `显示补丁迁移.cmd` |
 | GSP | 驱动默认即可（本包不检查/不写 GSP；`EnableGpuFirmware=1/0` 都实测可用） |
 | 快速启动 | 安装时会自动关闭 |
 | 安全软件 | 允许写 ESP/固件启动项；厂商安装器需要管理员。如被拦截，把本包目录、`payload\gen3`、`C:\ProgramData\CMP40HXGen3` 加进信任区 |
@@ -69,15 +80,15 @@ payload\gen3\EFI\40HXUNLK.EFI      v3 官方解锁固件（Gen3 + 算力；ReBAR
 > 把 `Re-Size BAR Support` 也设 Enabled 之后窗口才够大（EFI 首次选址 `0x400000000`，`attempt=0` 直接 Active）。**
 > 第一次开机时 EFI 会自证，失败会整体回滚，系统照常启动，只是 ReBAR 没开。
 >
-> Gen3 / ReBAR 都是易失的硬件行为，依赖平台、BIOS 和 NVIDIA 驱动。v3.0.0 上游只在特定显卡/平台/驱动
-> （文档记录为 NVIDIA 621.01）做过完整验证；本包不能保证所有主板/驱动组合都成功。若失败，请保留
+> Gen3 / ReBAR 都是易失的硬件行为，依赖平台、BIOS 和 NVIDIA 驱动。v3.1.5 上游只在特定显卡/平台/驱动
+> （文档记录为 NVIDIA 621.01）做过完整验证；本包另实测官方 621.14 + DEVID 1F07 与 1F0B 621.72；本包不能保证所有主板/驱动组合都成功。若失败，请保留
 > `logs\Gen3-*.log` 和 `%LOCALAPPDATA%\40HXUnlock\logs\` 里的官方日志。
 
 ---
 
 ## v3 安装器会改哪些引导项
 
-为了和官方 v3.0.0 的 Gen3 方案保持一致，选项 1/2 会调用 `40HXInstaller.exe -y`，它通常会：
+选项 1/2/6/7 会调用 `40HXInstaller.exe -y -efi payload\gen3-custom\40HXUNLK.EFI`，它通常会：
 
 - 写 `\EFI\40HX\40HXUNLK.EFI`，并按 v3 的 dual-path 方式更新 `\EFI\Boot\bootx64.efi` 兜底（原文件备份为
   `bootx64.efi.40hx.bak`；卸载器会处理）；
@@ -85,12 +96,12 @@ payload\gen3\EFI\40HXUNLK.EFI      v3 官方解锁固件（Gen3 + 算力；ReBAR
 - 注册登录任务 `40HX PCIe Gen3 Bring-up`（SYSTEM，登录后约 15 秒运行）；
 - 写入 `RMPcieLinkSpeed=0x5`、`\EFI\40HX\GEN3.CFG`，并关闭快速启动；
 - 清理旧的 Gen2 任务/驱动残留。
-- 选项 2 在安装器完成后还会自动把 `40HXUNLK.EFI` / `bootx64.efi` 替换为合并 EFI，并设置
-  `40HX Unlock` 的 ReBAR loadoptions（见下文“合并 Gen3 + ReBAR 单 EFI”）。
+- 选项 2/7 随后调用 `-rebar`（选项 6 调用 `-norebar`）；选项 6/7 再调用 `-devid-swap` 写 `DEVID.CFG`。
+- 选项 5 仍可手动走 `启用合并Gen3-ReBAR.cmd` 重部署同一 v317 EFI（备份/回滚用）。
 
-> 只运行 `payload\gen3\40HXInstaller.exe -rebar` 不会让默认 Gen3 开机的 ReBAR 真正执行：
-> 该安装器内嵌的 v3.0.0 EFI 在 Gen3 的 PLM gate 关闭之后才调用 ReBAR，XVE 写入会失败。
-> 请用选项 2 或 5 部署本包的合并 EFI。
+> v3.1.5 的 `-rebar`/`-gen3-enable`/`-devid-swap` 会校验 EFI 必须是当前安装的 v317；因此本包所有安装/修复命令都显式传
+> `-efi payload\gen3-custom\40HXUNLK.EFI`。手动直接运行安装器时也必须带 `-efi`，否则会以为 40HXUNLK.EFI 不匹配而拒绝。
+> 选项 2/7 已内置 ReBAR hook（v317），不需要旧 v3.0.0 的合并部署脚本；选项 5 仅保留为手动重部署/回滚入口。
 
 本包脚本另外会删除旧的 `40HX Unlock + ReBAR` / `40HX REBAR TEST` 固件启动项（避免误进旧 EFI），
 并把旧 Gen2 的 `CMP40HX Gen2 PostBind` 等任务清掉。具体以安装器自己的日志为准。
@@ -101,14 +112,16 @@ payload\gen3\EFI\40HXUNLK.EFI      v3 官方解锁固件（Gen3 + 算力；ReBAR
 
 | 选项 | 做什么 |
 |---|---|
-| **1** | 解锁算力 + PCIe Gen3（安装 v3.0.0 官方 EFI + Gen3 登录任务，不启用 ReBAR）；**会覆盖 ESP 上的合并 EFI**（丢 RT / +2SM / 显示 / ReBAR 合并），之后要选 2 或 5 重新部署 |
-| **2** | 解锁算力 + PCIe Gen3 + ReBAR 8 GiB + RT core + +2 SM + 7-Gate 显示（v3.1.5 合并 EFI；安装 v3 后自动部署合并 EFI） |
-| **3** | 只修复 Gen3 的 Windows 侧设置（`GEN3.CFG` + `RMPcieLinkSpeed=0x5` + 登录任务）；**要求 Gen3 EFI 已装**，不改算力 EFI/启动项/ReBAR |
-| **4** | 改用**旧 ReBAR EFI**（链式：v3 Gen3 → 旧 ReBAR → Windows）；**要求先装好 v3 Gen3**，详见下面“旧 ReBAR 链”（回退方案） |
-| **5** | **单 EFI 合并版**（手动重新部署：先回滚旧链，再部署 `payload\gen3-custom\40HXUNLK.EFI`，含 Gen3 + ReBAR + RT core + +2 SM + 7-Gate 显示 + 算力） |
+| **1** | 解锁算力 + PCIe Gen3（安装 v317 EFI + Gen3 登录任务，不启用 ReBAR；保留 RT / +2SM / 7-Gate / DEVID 支持） |
+| **2** | **推荐（原生 1F0B 模式）**：解锁算力 + Gen3 + ReBAR 8 GiB + RT core + +2 SM + 7-Gate 显示（v317 EFI；v3.1.5 `-rebar` 启用内置 ReBAR） |
+| **3** | 只修复 Gen3 的 Windows 侧设置（`GEN3.CFG` + `RMPcieLinkSpeed=0x5` + 登录任务）；**要求 ESP 上是 v317 EFI**，不改算力 EFI/启动项/ReBAR；官方驱动装好后必选一次 |
+| **4** | **旧 ReBAR 链**（链式：旧 v3 Gen3 → 旧 ReBAR → Windows）；仅适用于仍在使用旧 v3.0.0 EFI 的机器；v317 已内置 ReBAR，此选项会被拒绝 |
+| **5** | **手动重新部署 v317 合并 EFI**（先回滚旧链/备份，再部署 `payload\gen3-custom\40HXUNLK.EFI`，含 Gen3 + ReBAR + RT core + +2 SM + 7-Gate 显示 + 算力；用于修复或回滚备份） |
+| **6** | **官方驱动 + DEVID 换 ID（算力 + Gen3，不带 ReBAR）**：先接核显/备用输出 → 冷启动换 ID → 装官方驱动 → 回来选 3 |
+| **7** | **官方驱动 + DEVID 换 ID + ReBAR 8 GiB**（流程同 6，并开 ReBAR） |
 | **f** | 强行安装（跳过本脚本的体检劝退；由 v3 安装器执行） |
 | **r** | 只体检，什么都不改 |
-| **u** | 撤销 ReBAR（选项 2/3 关 v3 策略；选项 4 会先回滚旧 ReBAR 链；选项 5 仍是 v3 `-norebar`；算力和 Gen3 保留） |
+| **u** | 撤销 ReBAR（选项 2/7 关 v3 策略；选项 4 回滚旧链；算力和 Gen3 保留） |
 | **x** | 先去 BIOS 改设置，本次什么都不改 |
 
 也可以带参数直跑：
@@ -119,6 +132,8 @@ payload\gen3\EFI\40HXUNLK.EFI      v3 官方解锁固件（Gen3 + 算力；ReBAR
 一键解锁40HX.bat 3
 一键解锁40HX.bat 4
 一键解锁40HX.bat 5
+一键解锁40HX.bat 6
+一键解锁40HX.bat 7
 一键解锁40HX.bat f
 一键解锁40HX.bat r
 一键解锁40HX.bat u
@@ -130,29 +145,83 @@ payload\gen3\EFI\40HXUNLK.EFI      v3 官方解锁固件（Gen3 + 算力；ReBAR
    算力解锁和 Gen3 熔丝影子清除都在开机 EFI 阶段完成。
 2. 开机时若看到 `40HX Unlock` 跑码界面，属正常现象。
 3. 进入 Windows 后**等待约 15 秒**，让 `40HX PCIe Gen3 Bring-up` 任务把链路切到 Gen3 x16。
-4. 双击 `解锁状态检查.bat`（只读；绿/红/黄 + 末尾「结论」），或运行 `payload\gen3\40HXCheck.exe` 复核。
+4. 以管理员身份运行 `解锁状态检查.bat`（只读；绿/红/黄 + 末尾「结论」；非管理员运行时可能把 Gen3 任务读成未注册），或运行 `payload\gen3\40HXCheck.exe` 复核。
 
 > 安装后执行 `RMPcieLinkSpeed=0x5` 和 `40HX PCIe Gen3 Bring-up` 是 v3 的 Windows 侧 Gen3 激活方式；
 > 如果任务还没跑完，`nvidia-smi` 的 `pcie.link.gen.current` 可能仍显示 Gen1（省电降速），以 `40HXCheck.exe`
 > 或 `解锁状态检查.bat` 读到的 Gen3 状态为准。
 
-### 合并单 EFI（选项 2 自动 / 选项 5 手动，含 Gen3 + ReBAR + RT core + +2 SM + 7-Gate 显示）
+### 官方驱动 + DEVID 换 ID（选项 6/7）
+
+适用：不再使用 1F0B 魔改驱动，改用官方 NVIDIA 驱动；保留 RT core + +2 SM + 7-Gate 显示（v317）。
+
+**EFI 会做什么**：按有效 SM 数写 `FUSE_OPT_PCIE_DEVIDA/B`：健康芯片 36 SM → `1F07`（RTX 2070），缺陷 TPC
+34 SM → `1F06`（RTX 2060 SUPER）；`DEVID.CFG=1` 才启用。v3.1.5 工具和 v317 都已识别 `1F06/1F07`；
+v317 的 port_tls 修复保证换 ID 后端口 TLS 仍播种（`port_tls=true`）。
+
+**开始前（必须）**
+
+- **显示器接到主板核显或备用显示输出**；换 ID 后旧 1F0B 驱动不再绑定，40HX 在装官方驱动前会变成
+  “3D 视频控制器”（状态码 28），不会出图/跑 CUDA。请有第二条控制/显示路径再操作。
+- 已下载官方 NVIDIA 驱动（上游验证 621.01，本机 621.14 实测），驱动应支持 RTX 2070/2060 SUPER。
+- 若使用 V17/V19 显示覆盖：准备好你自己的 VBIOS 文件（本包不内置）；装完官方驱动后用 `显示补丁迁移.cmd` 迁到新类键。
+  官方驱动模式**不能继续用绑在旧 1F0B 类键上的显示覆盖**，否则 40HX 无画面。
+- 不要把官方模式装在有**真正的 RTX 2070/2060 SUPER** 的同一台机器上：`1F07/1F06` 与零售卡设备 ID 相同，
+  主脚本按 ID 识别，可能读错设备/改错类键；显示迁移脚本会按 `SUBSYS_88041043` / `CC_0302` 过滤，但整机其它工具不保证。
+- 物理显示器若接 J1 DP：**换 ID 后第一次开机时要保持 DP 线插着**（V19 下 J1 DP 不识别热插拔）；J5 DVI→HDMI 可备用。
+- BitLocker 已关/暂停，Secure Boot 已关，确保能接受一次完全关机。
+
+**步骤**
+
+1. 双击 `一键解锁40HX.bat`，选 **6**（不启用 ReBAR）或 **7**（启用 ReBAR 8 GiB）。进入后会再要求输入 `DEVID`
+   （交互窗口会要求输入 `DEVID`；只有直接调用 ps1 的 `-Choice 6/7 -Yes` 才是非交互，且必须同时给 `-Force`。批处理 `7 force` 仍会交互要求输入 `DEVID`）。
+   脚本安装 v317 EFI，写 Gen3 策略/任务，并写 `\EFI\40HX\DEVID.CFG=1`（选项 7 还会写 `REBAR.CFG=1`）。
+2. **完全关机再开机**（不是“重启”）。EFI 把 ID 换成 `1F07` 或 `1F06`；Windows 里设备可能显示为
+   “3D 视频控制器”或状态码 28，这是正常现象。
+3. 安装官方 NVIDIA 驱动；设备名应变为 **NVIDIA GeForce RTX 2070** 或 **RTX 2060 SUPER**，状态码 0。
+4. 运行 `一键解锁40HX.bat` 选 **3**（或 `一键修复Gen3.cmd`）：给新的 `1F07/1F06` 显示类键写
+   `RMPcieLinkSpeed=0x5`、`GEN3.CFG=1` 并重建 `40HX PCIe Gen3 Bring-up` 任务；随后请求一次 Gen3。
+   若刚才未立即到 Gen3/ReBAR，按提示再完全关机一次。
+5. 使用 V17/V19 显示覆盖的：保持核显/备用输出，运行 **`显示补丁迁移.cmd`**，输入你的 V17/V19 VBIOS 路径。
+   脚本只找当前活动的 40HX（`SUBSYS_88041043` 或 `CC_0302`），先 `reg export` 备份类键，再写 `vbios` + 16 个 RM 键，并逐项读回校验：
+   `AdapterType`、`EnableMsHybrid`、`EnableGpuFirmware`、`RmDisableGspLoad`、`RmDpuHdcpOffload`、`RmDisableHdcp22`、
+   `RMHdcpOffload`、`RMDisableDispNotifyCfgCmd`、`RMEnableIMP`、`RmDisableDisplayMux`、`RMDisableOptimalPowerForPadlinkPll`、
+   `RMDisableDispClkDisablement`、`RmDispLowPowerFeatures`、`RmDispInitLatencyDispclkOptimization`、
+   `RMI2cValidatedPortMask`、`RMI2cRevalidateDdcPortWAR`；并删除 `RmDisableGsp`/`RmDisableDisplay`/`EdidLock`/`DevicesConnected`。
+6. **完全关机再开机**；如果显示器接的是 J1 DP，开机时保持线插着。登录后等约 15 秒，运行 `解锁状态检查.bat`。
+   期望：设备 ID `1F07`/`1F06`、官方驱动、EFI 日志 `devid_swap=true devid=1f07`、`port_tls=true`、Gen3 x16、
+   `ttu=1 ss_or=0 tpc_unlk=1 sms=36`；状态检查实测前先最小化 Chrome/关闭 GPU 占用程序。
+
+**成功判据与注意**
+
+- 显示类键会随换 ID、重装/更新官方驱动重建；每次重建后都要重跑选项 3 和 `显示补丁迁移.cmd`（若用显示覆盖）。
+- `显示补丁迁移.cmd` 会在包目录生成 `backup-display-*.reg`；若某个类键写入/读回失败，可在管理员终端 `reg import` 该备份回滚。未知 VBIOS 只警告不拦截，仍请自行确认是 40HX 的 V17/V19 文件，不要使用其它显卡的 ROM。
+- 兼容启动链：若体检显示“Windows Boot Manager 路径方式”（没有独立的 `40HX Unlock` 固件启动项），优先用选项 1/2/6/7；选项 4/5 的旧链/合并辅助脚本仍依赖描述为 `40HX Unlock` 的启动项，找不到时可能失败。
+- 官方模式下 `-status` 能识别 1F07（实测 `GPU 40HX detected: true`）；`一键解锁40HX.bat` 的体检会推荐选项 3 刷新 Gen3。
+- `-nodevid-swap` 关闭 DEVID 后，下次开机 ID 回到 1F0B；要装回 1F0B/魔改驱动，显示覆盖需重新迁移到 1F0B 类键。
+- `一键卸载.cmd`（v3.1.5 卸载器）会删除 `DEVID.CFG`；卸载后官方驱动不再绑定 1F0B，需重装驱动/回滚显示。
+- 本机实测: 官方 621.14 + 1F07 + V19；J5 HDMI 4K60、J1 DP 实测可出图（开机时插线；当前经 DP→HD TO USB 接收链路）均可用；Gen3 x16、BAR1 8192 MiB、36 SM、dp4a 34.1 TOPS / WMMA 70.2 TFLOPS。
+- 若换 ID 后没有画面但设备正常：先确认显示覆盖已迁移、J1 DP 线插着开机；否则先接核显/备用输出排查，别再反复换 ID。
+
+### 合并单 EFI（v317；选项 2/7 用内置 ReBAR，选项 5 手动部署）
 
 官方 v3.0.0 在 `app/src/unlock.rs` 先调用 `gen3::execute`，Gen3 内部的 `restore_gates` 关闭
 三个 PLM gate 之后才调用 `rebar::execute`；此时 ReBAR 对 XVE/BAR 的配置写入不再可靠，本机日志
 表现为 ReBAR 的 `RESULT XveRejected`，BAR1 仍是 64 MiB。旧链选项 4 又把旧完整 ReBAR EFI
 接在后面，旧算力/Gen2 预置会把 Gen3 覆盖，最终只能 BAR1 8192 但最大 Gen2。
 
-合并 EFI 在 v3.0.0 Rust EFI 源码基础上做了三组修改：上一版的 ReBAR hook、cat3399 的
-7-Gate 显示解锁补丁、以及 v3.1.5 的 TPC +2 SM / RT core（TTU）：
+合并 EFI 在 v3.0.0 Rust EFI 源码基础上合入：上一版的 ReBAR hook、cat3399 的
+7-Gate 显示解锁补丁、v3.1.5 的 TPC +2 SM / RT core（TTU）/ DEVID，以及本仓库的 port_tls 修复：
 
 - `core/src/gen3.rs`：新增 `run_with_hook`，在 Gen3 XVE 策略已经设置、PLM gate
   **尚未关闭** 时调用 hook；GATES 扩为 7 门（加 FLOORSWEEP / PMGR E5C4 / E2B0 / E2B4），
   并执行 `run_display_probe`；按 v3.1.5 置 `OPT_SM_TTU_EN=1`、清 7 个 `OPT_SM_SPEED_SELECT_*`、
   只清非缺陷且非 CP 的 TPC 禁用位（+2 SM）；
 - `app/src/gen3.rs`：hook 里执行 ReBAR relocation；`DISPLAY_PROBE` 日志与 J5 GPIO 初始化；
-  `GEN3_SHADOWS` 日志新增 `ttu` / `ss_or` / `tpc_unlk` / `sms` 字段；
-- `app/src/unlock.rs`：Gen3 开启时 ReBAR 由 Gen3 内部完成，不再在关门后再跑一次；payload 校验哈希为 7-Gate 版。
+  `GEN3_SHADOWS` 日志新增 `ttu` / `ss_or` / `tpc_unlk` / `sms` / `devid_swap` / `devid` 字段；
+- `app/src/unlock.rs`：Gen3 开启时 ReBAR 由 Gen3 内部完成，不再在关门后再跑一次；payload 校验哈希为 7-Gate 版；
+- `core/src/pci.rs` / `core/src/gen2.rs`：身份校验接受 `1F0B/1F07/1F06`（`is_cmp40_id`），修复 DEVID 换 ID 后
+  `port_tls` 不播种的问题；`core/tests/gen3.rs` 覆盖并断言 `port_tls_set=true`。
 
 对于原来的 Gen3 + ReBAR 部分，实际执行次序是：
 
@@ -167,39 +236,42 @@ v3 算力解锁 + Gen3 fuse shadow / XVE 策略
 Gen2 预置。生成的单 EFI 在：
 
 - `payload\gen3-custom\40HXUNLK.EFI`（sha256
-  `2fb5a8a3f4850b55920a26856d4e384dc86aff4d90ba448927b778a6840397a1`，510,464 B）
+  `eb73d5ddcbb48e4f0b9f9e72e8f1f4269864340378491848dea2d16bc6b2652b`，513,024 B）
 
 部署入口：
 
-- 选项 **2** 安装 v3 后会自动调用本部署；也可以选 **5**，或双击 `启用合并Gen3-ReBAR.cmd`
-  手动重新部署。
+- 选项 **2/7** 用 v3.1.5 `-rebar` + v317 EFI 启用内置 ReBAR（不再调用本脚本）；选项 **5** 或双击
+  `启用合并Gen3-ReBAR.cmd` 仍可手动部署同一个 v317 EFI（带备份和回滚标记）。
 - 脚本会先把选项 4 的旧链回滚（恢复原生 Windows Boot Manager），备份当前
   `40HXUNLK.EFI` / `bootx64.efi` 到 `.pre-merge.bak`，再替换成合并 EFI，并写
   `GEN3.CFG=1`、`REBAR.CFG=1`，同时把 `40HX Unlock` 启动项的 loadoptions 设为
   `40HXUNLK.EFI --experimental-rebar`（清掉选项 1 可能留下的 `norebar`）。
-- 不改 v3 的 Gen3/REBAR 任务和注册表；不改 `bootmgfw.efi`。
+- 该手动脚本不改 v3 的 Gen3/REBAR 任务和注册表；不改 `bootmgfw.efi`。
 - 回退：`恢复合并前EFI.cmd`（恢复部署前 v3 EFI；旧链可再选 4）。
 
 注意：
 
-- 若之前用选项 1 覆盖过合并 EFI，需要重新选 2/5 部署；选项 1 会覆盖合并 EFI（装 v3.0.0 官方 EFI，没有 RT / +2SM / 显示 / ReBAR 合并）。
-- 新合并 EFI（2026-12-25）在旧版基础上：**+2 SM**（只对非缺陷芯片生效，34→36 SM）、**RT core**
-  （`OPT_SM_TTU_EN=1`，DirectX 12 Ultimate / 12_2）、**7-Gate 显示解锁**（含 J5 GPIO 初始化；ASUS CG161P 的
-  J1 原生 DP 还需 Windows 侧 V19 VBIOS/注册表覆盖，不在 EFI 内）；不包含 v3.1.5 的 DEVID swap。
-- 验证是否开核/RT（看 ESP `\EFI\40HX\LOGS\` 最新日志，或 `收集EFI日志.cmd`）：
-  `GEN3_SHADOWS restored=… ttu=1 ss_or=0 tpc_unlk=1 sms=36` → 36 SM + RT 已开；
-  `sms=34` → 芯片的 TPC 有缺陷，EFI 保持禁用（34 SM，正常现象）；
-  `DISPLAY_PROBE ran=true` → 7-Gate 显示探针已执行。
+- 新包的所有标准安装选项（1/2/6/7）都会部署 v317，**不会再用 v3.0.0 官方 EFI 覆盖**；若 ESP 上仍是旧版本，
+  按当前模式重跑 1/2（原生）或 6/7（官方）即可。选项 5 只是同一 v317 的手动部署入口。
+- v317 包含 **+2 SM**（只对非缺陷芯片生效，34→36 SM）、**RT core**（`OPT_SM_TTU_EN=1`，DirectX 12 Ultimate / 12_2）、
+  **7-Gate 显示解锁**（含 J5 GPIO 初始化）、**DEVID swap**（见“官方驱动 + DEVID 换 ID”）、ReBAR hook 和 port_tls 修复。
+  J1 原生 DP 还需 Windows 侧 V19 VBIOS/注册表覆盖，**不在 EFI 内**；用 `显示补丁迁移.cmd` 迁移，且 J1 DP 需开机时插线。
+- 验证是否开核/RT/DEVID（看 ESP `\EFI\40HX\LOGS\` 最新日志，或 `收集EFI日志.cmd`）：
+  `GEN3_SHADOWS restored=… ttu=1 ss_or=0 tpc_unlk=1 sms=36` → 36 SM + RT 已开；`sms=34` → 芯片 TPC 有缺陷（正常）；
+  `devid_swap=true devid=1f07` → 官方模式换 ID；`port_tls=true` → 端口 TLS 已播种；`DISPLAY_PROBE ran=true` → 7-Gate 显示探针已执行。
   Windows 侧可用 `dxdiag` 看 Feature Levels 是否含 `12_2`。
 - 2026-12-22 16:25 的合并 EFI 已加入 down-search，处理 X99 上 `0xA00000000` 不被路由导致的
   `ApertureRejected`：从当前桥窗口基址向下按 8 GiB 逐块尝试，每个候选都实际做 aperture 校验。
   若日志里仍是其它失败原因（`XveRejected` / `NoWindow` / `NoBridge`），请运行
   `收集EFI日志.cmd` 把 `logs\ESP-*.zip` 发回，根据日志继续调整。
-- 该合并 EFI 由 v3.0.0 源码（MIT，Cyridd/cmpunlocker）重新编译，采用其中的 C
-  ReBAR/BAR1 relocation 逻辑，并合并 v3.1.5 的 +2 SM / RT core 与 cat3399/cmp40hx-display-unlock
-  （MIT）的 7-Gate 显示补丁；不是旧 `40HXUNLK-REBAR.EFI` 的完整副本。
+- 该 v317 EFI 由 v3.0.0 源码（MIT，Cyridd/cmpunlocker）重新编译，采用其中的 C
+  ReBAR/BAR1 relocation 逻辑，并合并 v3.1.5 的 +2 SM / RT core / DEVID、cat3399/cmp40hx-display-unlock（MIT）
+  的 7-Gate 显示补丁与 port_tls 修复；不是旧 `40HXUNLK-REBAR.EFI` 的完整副本。改后源文件见
+  `payload\gen3-custom\source\`。
 
-### 旧 ReBAR 链（选项 4，2026-12-22 新增，回退方案）
+### 旧 ReBAR 链（选项 4，旧回退方案）
+
+> **v317 上不要选选项 4**：v317 已内置 ReBAR hook，脚本会检测到 v317 并拒绝旧链（避免重复/冲突）。本节只对仍在使用旧 v3.0.0 EFI 的机器保留。
 
 本机 v3 EFI 自带的实验性 ReBAR 没有把 BAR1 拉到 8192 MiB，但旧包的 C 版
 `40HXUNLK-REBAR.EFI` 在这台机器上可以。**不能直接把启动项换成旧 ReBAR EFI**：
@@ -248,12 +320,12 @@ Gen2 预置。生成的单 EFI 在：
 | 快捷状态 | 双击 `解锁状态检查.bat`（只读） | 颜色：绿=解锁成功项 / 红=未解锁未达标项 / 黄=未开启未实测项；逐项见 设备状态码 / 算力解锁 unlocked=true / PCIe 最大 Gen3 且宽度 x16 / ReBAR BAR1 8192 / Gen3 任务 / RMPcieLinkSpeed 0x5 / **算力检查实测**（FP32≥7.0、FP16≥13、Tensor≥40、显存≥330）/ **PCIe 速度检测实测**（H2D/D2H ≥9 GB/s = Gen3 x16）；末尾 `==== 结论 ====` 行 `全绿 -- 算力满血 + PCIe Gen3 x16 + ReBAR 8 GiB`（只选 1 没开 ReBAR 时为 `…（ReBAR 未开，属可选功能）`） |
 | 官方图形自检 | 管理员运行 `payload\gen3\40HXCheck.exe` | dp4a / WMMA FP16 正常、PCIe Gen3 x16、GSP 正常、没有代码 43 |
 | 状态命令行 | `40HXInstaller.exe -status -lang zh` | `GPU ... PCIe Gen3 x16 (max Gen3)` + `unlocked=true` |
-| ReBAR（选了 2 / 4 / 5） | `解锁状态检查.bat` 或 `40HXCheck.exe` | BAR1 从 64 MiB 变为 8192 MiB（检查里显示绿色）；选项 5 应同时保持 PCIe Gen3 x16 |
+| ReBAR（选了 2 / 7 / 5） | `解锁状态检查.bat` 或 `40HXCheck.exe` | BAR1 从 64 MiB 变为 8192 MiB（检查里显示绿色）；应同时保持 PCIe Gen3 x16 |
 | 开核 +2 SM / RT core（合并 EFI） | ESP `\EFI\40HX\LOGS\` 最新日志（或 `收集EFI日志.cmd`） | `GEN3_SHADOWS … ttu=1 ss_or=0 tpc_unlk=1 sms=36`、`DISPLAY_PROBE ran=true`；`sms=34` = 该芯片 TPC 缺陷，保持 34 SM；Windows `dxdiag` Feature Levels 含 `12_2` 即 RT 生效 |
 
-> 选项 2 实际部署的是**合并 EFI**（选项 5 的同款），ReBAR 仍是**实验性**功能，需要平台支持；失败会回滚为 64 MiB，不会影响算力和 Gen3。
-> 选项 4 是旧完整 C 版 ReBAR EFI 的链式回退（见上），已知会让最大链路退回 Gen2。
-> 退回 ReBAR：选项 2/5 可在 `一键解锁40HX.bat` 里选 `u`；选项 4 用 `恢复Gen3原引导.cmd`（菜单选 `u` 也会先回滚旧链）。
+> 选项 2/7 部署/启用的也是**v317 EFI**（与选项 5 手动部署同款），ReBAR 仍是**实验性**功能，需要平台支持；失败会回滚为 64 MiB，不会影响算力和 Gen3。
+> 选项 4 是旧完整 C 版 ReBAR EFI 的链式回退（见上），仅旧 v3.0.0 EFI 用，v317 上会被拒绝；已知会让最大链路退回 Gen2。
+> 退回 ReBAR：选项 2/7 可在 `一键解锁40HX.bat` 里选 `u`；选项 4 用 `恢复Gen3原引导.cmd`（菜单选 `u` 也会先回滚旧链）。
 > 合并 EFI 回退用 `恢复合并前EFI.cmd`；这些退回都不会移除算力/Gen3。
 
 ---
@@ -261,20 +333,21 @@ Gen2 预置。生成的单 EFI 在：
 ## 文件说明
 
 ```
-一键解锁40HX.bat              唯一入口：提权、传参、体检、菜单（1/2/3/4/5/f/r/u/x）
+一键解锁40HX.bat              唯一入口：提权、传参、体检、菜单（1/2/3/4/5/6/7/f/r/u/x）
 一键解锁40HX.ps1              主实现：体检、菜单、调用 v3 工具 / 合并 EFI 部署
 解锁状态检查.bat / .ps1        只读状态检查：算力解锁 / PCIe Gen3 / ReBAR / 实测 算力 + PCIe 带宽
                               （绿=解锁成功项，红=未解锁未达标项，黄=未开启未实测项；末尾「结论」）
 一键修复Gen3.cmd              只修复 Windows 侧 Gen3 设置（RMPcieLinkSpeed + 登录任务）
 一键卸载.cmd                  先回滚旧 ReBAR 链 / 合并 EFI，再调用 v3 卸载器并清理旧 Gen2 遗留
-启用合并Gen3-ReBAR.cmd/.ps1    部署选项 5 的单 EFI 合并版（选项 2 自动调用；先回滚旧链）
-启用旧ReBAR-Gen3.cmd/.ps1      启用选项 4 的旧 ReBAR + Gen3 链（回退用；已知会把最大链路压回 Gen2）
+启用合并Gen3-ReBAR.cmd/.ps1    手动部署 v317 合并 EFI（选项 5；先回滚旧链/备份，校验哈希）
+启用旧ReBAR-Gen3.cmd/.ps1      启用选项 4 的旧 ReBAR + Gen3 链（仅旧 v3.0.0 EFI；v317 会拒绝）
+显示补丁迁移.cmd/.ps1          把用户 V17/V19 VBIOS + 16 个 RM 键迁到当前 40HX 显示类键（备份/校验）
 恢复合并前EFI.cmd             恢复部署合并 EFI 之前的 v3 EFI
 恢复Gen3原引导.cmd            回滚旧 ReBAR 链（不卸载 v3/算力/Gen3）
 收集EFI日志.cmd/.ps1           收 ESP 上的 v3/合并 EFI 日志与配置（只读，出 zip）
 README.md / 排查指引.md        说明 / 按现象与退出码排查（Gen3 版）
-payload\gen3\                  v3.0.0：40HXInstaller.exe / 40HXUninstaller.exe / 40HXCheck.exe / EFI / SHA256SUMS
-payload\gen3-custom\            合并 EFI（40HXUNLK.EFI，510,464 B，sha256 2fb5a8a3…；Gen3 + ReBAR + RT core + +2 SM + 7-Gate 显示）+ 改后源码 + copy_efi_verified.ps1
+payload\gen3\                  v3.1.5：40HXInstaller.exe / 40HXUninstaller.exe / 40HXCheck.exe / EFI / 文档与工具 / SHA256SUMS
+payload\gen3-custom\            v317 自定义 EFI（40HXUNLK.EFI，513,024 B，sha256 eb73d5dd…；Gen3 + ReBAR + RT core + +2 SM + 7-Gate + DEVID + port_tls）+ 改后源码 + copy_efi_verified.ps1
 payload\EFI\40HXUNLK-REBAR-CHAIN.EFI  旧 ReBAR EFI 的链式改写版（仅选项 4 回退用）
 ```
 
@@ -287,14 +360,16 @@ payload\EFI\40HXUNLK-REBAR-CHAIN.EFI  旧 ReBAR EFI 的链式改写版（仅选�
 ## 卸载
 
 双击 `一键卸载.cmd` → 先确认 → UAC。它会先自动回滚选项 4 的旧 ReBAR 链（如果启用），
-再调用 `payload\gen3\40HXUninstaller.exe`，并清理旧的 `CMP40HX Gen2 PostBind` /
+再调用 `payload\gen3\40HXUninstaller.exe`（v3.1.5），并清理旧的 `CMP40HX Gen2 PostBind` /
 `40HX PCIe Gen2 Bring-up` 任务和旧 Gen2 ReBAR 启动项。卸载后建议重启一次。
 如果部署过选项 5 的合并 EFI，建议先用 `恢复合并前EFI.cmd` 恢复原 v3 EFI，再卸载。
+**v3.1.5 卸载器会删除 `\EFI\40HX\DEVID.CFG`**：官方驱动 + DEVID 模式下，卸载后下次开机设备回到 1F0B，
+官方驱动不再绑定；需重装 1F0B 驱动，且显示覆盖要从 1F07 类键迁回（`显示补丁迁移.cmd`）。
 
 > 旧 Gen2 的静态文件（例如 ESP 上的 `\EFI\40HX\40HXUNLK-REBAR.EFI` 和 `\EFI\40HX\drv`）可能仍留在磁盘上；
 > 新入口已不再有启动项指向它们，也不加载它们，属无害残留。需要彻底清盘时请自行删除。
 
-如果只想关掉 ReBAR 但保留算力和 Gen3：双击 `一键解锁40HX.bat` 选 `u`（选项 4 的旧链会先被回滚到原生 Windows 启动）。选项 5 的合并 EFI 会继续保留，只是 v3 ReBAR 策略被关。
+如果只想关掉 ReBAR 但保留算力和 Gen3：双击 `一键解锁40HX.bat` 选 `u`（选项 4 的旧链会先被回滚到原生 Windows 启动）。v317 EFI 会继续保留，只是 ReBAR 策略被关。
 
 ---
 
@@ -316,14 +391,15 @@ v3 EFI 没有签名，固件不会执行它，所以必须先在 BIOS 里关闭 
    在管理员命令行执行 `bcdedit /set {bootmgr} path \EFI\40HX\40HXUNLK.EFI`，让固件只认的 Windows Boot Manager 入口
    直接加载 40HX EFI（它跑完自己 chainload `\EFI\Microsoft\Boot\bootmgfw.efi` 进 Windows）。
    回滚：`bcdedit /set {bootmgr} path \EFI\Microsoft\Boot\bootmgfw.efi`。实测板：MSI Z370-A PRO（BIOS 2.D3）。
+   当前 v317 包能识别这种启动链：BootOrder 第一项路径为 `40HXUNLK.EFI`（Windows Boot Manager）即视为主链，不再要求单独的 `40HX Unlock` 项；Windows 更新/BCD 重置后需重设该 path。
 7. 仍不行时，在管理员命令行运行：
 
 ```bat
-payload\gen3\40HXInstaller.exe -gen3-enable -lang zh
+payload\gen3\40HXInstaller.exe -gen3-enable -lang zh -efi payload\gen3-custom\40HXUNLK.EFI
 payload\gen3\40HXInstaller.exe -gen3 -lang zh
 ```
 
-然后看 `解锁状态检查.bat`。`-gen3-enable` 不会改 EFI。
+然后看 `解锁状态检查.bat`。`-gen3-enable` 会校验 ESP 上双路径 EFI 与 `-efi` 一致（v3.1.5）；旧部署（仍为 v3.0.0/旧合并 EFI）请先按当前模式选 1/2（原生）或 6/7（官方）重装 v317，不要只跑这条命令。`-gen3-enable` 不会改 EFI。
 
 **设备管理器代码 43 / 开机黑屏一阵**
 
@@ -340,10 +416,9 @@ payload\gen3\40HXInstaller.exe -gen3 -lang zh
 先确认 BIOS：`Above 4G memory/Crypto Currency mining` 与 **`Re-Size BAR Support` 都开了**（见「前提」与 2026-12-24 更新）——
 只开 Above 4G 时微星 Z370 这类板子只给约 2 GiB 的 64 位 MMIO 窗口，EFI 会自证失败并回滚（BAR1 仍 64 MiB，日志 `RESULT ApertureRejected/NoWindow`）。
 其次：
-官方 v3.0.0 的 ReBAR 在 `gen3::execute` 返回后才调用，此时 Gen3 的 `restore_gates` 已关闭
-三个 PLM gate，ReBAR 的 XVE/BAR 配置写入失败（本机日志为 `RESULT XveRejected`），BAR1 仍是
-64 MiB；这不是 BAR1 窗口不够。请用选项 **2**（安装后自动部署合并 EFI）或选项 **5** 手动重新部署，
-并检查 BIOS Above 4G Decoding、CSM 是否关闭、有没有空闲的 64 位 MMIO 窗口。
+v317 已把 ReBAR 放到 Gen3 XVE 策略后、PLM gate 关闭前执行；在当前包中请用选项 **2** 或 **7**
+（v3.1.5 `-rebar`）启用，或选项 **5** 手动重部署同一 v317 EFI。若仍失败，检查 BIOS Above 4G Decoding、
+`Re-Size BAR Support`、CSM 是否关闭、有没有空闲的 64 位 MMIO 窗口。
 仍失败时运行 `收集EFI日志.cmd`，合并 EFI 的日志里会有 ReBAR 的 BEGIN/RESULT 和具体失败原因。
 不要用旧 `试跑REBAR.cmd` 或 `验证REBAR.ps1` 去测试新 v3 Gen3 方案——它们是旧 Gen2/ReBAR 架构；
 选项 4 已经封装好链式流程，但会让最大链路回到 Gen2，只作为回退。
@@ -352,12 +427,13 @@ payload\gen3\40HXInstaller.exe -gen3 -lang zh
 
 ## 来源与许可
 
-- **Gen3 安装器 / EFI / ReBAR**：`CMP40HX-Windows-v3.0.0`（Cyridd/cmpunlocker fork；MIT 源码，
-  见 `payload\gen3\README.md`、`payload\gen3\FORK_CHANGES.md` 与 `THIRD_PARTY.md`）。
-- **合并版单 EFI**：`payload\gen3-custom\40HXUNLK.EFI` 由 v3.0.0 Rust 源码重新编译，修改了
-  `app/src/gen3.rs`、`app/src/unlock.rs`、`core/src/gen3.rs`、`core/src/rebar.rs`、`app/src/rebar.rs`：
-  使 ReBAR 在 Gen3 XVE 策略后、PLM gate 关闭前执行；合并 Cyridd/cmpunlocker v3.1.5 的 +2 SM / RT core
-  与 cat3399/cmp40hx-display-unlock（MIT）的 7-Gate 显示补丁；源码为 MIT，见 `THIRD_PARTY.md`。
+- **Gen3 安装器 / EFI / ReBAR**：`CMP40HX-Windows-v3.1.5`（Cyridd/cmpunlocker fork；MIT 源码，
+  见 `payload\gen3\README.md`、`payload\gen3\FORK_CHANGES.md` 与 `THIRD_PARTY.md`）。包内为原样复制的 v3.1.5 二进制。
+- **v317 单 EFI**：`payload\gen3-custom\40HXUNLK.EFI` 由 v3.0.0 Rust 源码重新编译，修改了
+  `app/src/gen3.rs`、`app/src/unlock.rs`、`core/src/gen3.rs`、`core/src/rebar.rs`、`app/src/rebar.rs`、
+  `core/src/pci.rs`、`core/src/gen2.rs`、`app/src/policy.rs` 等：ReBAR 在 Gen3 XVE 策略后、PLM gate 关闭前执行；
+  合并 v3.1.5 的 +2 SM / RT core / DEVID、cat3399/cmp40hx-display-unlock（MIT）的 7-Gate 显示补丁，
+  并加入 `1F06/1F07` 身份校验的 port_tls 修复；源码为 MIT，见 `THIRD_PARTY.md` 与 `payload\gen3-custom\source\README.txt`。
 - **旧 Gen2 方案与早期 OnlyEFI**：`PZH1gdmu/CMP40HX-Unlock`、`BardKing-CN/CMP40HX-Unlock-OnlyEFI`
   （MIT；历史保留，新入口不再使用）。
 - **旧 ReBAR 链**：`payload\EFI\40HXUNLK-REBAR-CHAIN.EFI` 由旧
@@ -405,4 +481,9 @@ payload\gen3\40HXInstaller.exe -gen3 -lang zh
 - **2026-12-25**：`payload\gen3-custom\40HXUNLK.EFI` 升级为 **7-Gate 显示 + v3.1.5 的 +2 SM / RT core 合并版**
   （sha256 `2fb5a8a3…`，510,464 B；旧版 `e80d4e9f…` 移入 `archive/移出一键包-20261225/`）。本机 ASUS CMP 40HX
   （`10DE:1F0B`、VBIOS `90.06.67.00.04`、驱动 621.72）实测：`GEN3_SHADOWS … ttu=1 ss_or=0 tpc_unlk=1 sms=36`，
-  CUDA 读到 36 SM、`dxdiag` Feature Levels `12_2`、Gen3 任务 SUCCESS、ReBAR Active。注意选项 1 会覆盖合并 EFI。
+  CUDA 读到 36 SM、`dxdiag` Feature Levels `12_2`、Gen3 任务 SUCCESS、ReBAR Active。
+- **2026-12-25b**：升级 `payload\gen3\` 到 v3.1.5；`payload\gen3-custom\` 换为 v317（sha256 `eb73d5dd…`，513,024 B：
+  v3.1.5 + 7-Gate + ReBAR + port_tls 修复）；主脚本把安装/修复命令统一显式传 `-efi` 到 v317，新增选项 6/7
+  （官方驱动 + DEVID 换 ID），识别 `1F06/1F07`；选项 1/2 不再回退到 v3.0.0 EFI，选项 2/7 用 v3.1.5 `-rebar`；
+  新增 `显示补丁迁移.cmd/.ps1`；`解锁状态检查` 支持 1F06/1F07 并检测 GPU 占用等待 20 秒；清除旧链在 v317 上的误用。
+  本机实测：官方 621.14 + 1F07 + V19 显示覆盖，DP J1 需开机时插线；Gen3 x16、BAR1 8192 MiB、36 SM。

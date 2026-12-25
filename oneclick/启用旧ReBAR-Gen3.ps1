@@ -523,7 +523,9 @@ try {
   } else {
     # 验证 v3 已装
     $v3Sha = Get-FileSha256 $v3
-    if ($v3Sha -ne $script:V3Sha) { Bad ('ESP 上的 v3 Gen3 EFI 哈希不符或不存在: ' + $v3Sha + ' → 请先运行 一键解锁40HX.bat 选 1/2'); $failed = $true }
+    if ($v3Sha -eq 'eb73d5ddcbb48e4f0b9f9e72e8f1f4269864340378491848dea2d16bc6b2652b') {
+    Bad ('ESP 上的 EFI 是 v317 合并版（已内置 ReBAR 顺序修复），旧 ReBAR 链已不需要 → 请改用 一键解锁40HX.bat 选 2/7（或 5 重新部署 v317）'); $failed = $true
+  } elseif ($v3Sha -ne $script:V3Sha) { Bad ('ESP 上的 v3 Gen3 EFI 哈希不符或不存在: ' + $v3Sha + ' → 请先运行 一键解锁40HX.bat 选 1/2'); $failed = $true }
     $chainSha = Get-FileSha256 $script:ChainFile
     if ($chainSha -ne $script:ChainSha) { Bad ('旧 ReBAR 链文件缺失或哈希不符: ' + $script:ChainFile); $failed = $true }
     if (-not (Test-Path -LiteralPath $script:CopyHelper)) { Bad ('缺少 EFI 复制校验器: ' + $script:CopyHelper); $failed = $true }

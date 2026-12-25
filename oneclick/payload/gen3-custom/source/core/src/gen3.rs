@@ -15,6 +15,8 @@
 //!   `OPT_SM_SPEED_SELECT_*` shadows (`0x0217d4..0x0217ec`), clears only the
 //!   non-defective/non-CP-disabled TPC disable shadows (`0x021760..0x021768`)
 //!   for +2 SM (36 SMs on healthy dies, defective TPCs stay disabled),
+//!   optionally swaps the PCI Device ID to RTX 2070 (`0x1f07`, 36 SM) or
+//!   RTX 2060 SUPER (`0x1f06`, 34 SM) via the volatile DEVID fuse shadows,
 //!   clears the volatile display fuse shadows (`0x0215d8`, `0x02124c`,
 //!   `0x02137c`, `0x021804`, `0x021808`) for the display probe (left cleared
 //!   for OS handoff), applies Gen3 XVE/XP_PL/XP3G policy, seeds
@@ -49,6 +51,7 @@ pub const FUSE_OPT_DISPLAY_DISABLE: u32 = 0x0002_137c;
 pub const FUSE_OPT_DISP_HEAD_DISABLE: u32 = 0x0002_1418;
 pub const FUSE_OPT_PRIV_SEC_EN: u32 = 0x0002_1434;
 pub const FUSE_OPT_PCIE_DEVIDA: u32 = 0x0002_14d8;
+pub const FUSE_OPT_PCIE_DEVIDB: u32 = 0x0002_156c;
 pub const FUSE_OPT_DISP_MST_CLONE: u32 = 0x0002_14e4;
 pub const FUSE_OPT_PCIE_BOOT_GEN23_DIS: u32 = 0x0002_157c;
 pub const FUSE_OPT_PCIE_BOOT_GEN3_DIS: u32 = 0x0002_1580;
@@ -79,6 +82,9 @@ pub const FUSE_OPT_SM_SPEED_SELECT_COUNT: usize = 7;
 pub const TU106_GPC_COUNT: usize = 3;
 pub const TU106_TPC_PER_GPC: u32 = 6;
 pub const TU106_TPC_MASK: u32 = (1 << TU106_TPC_PER_GPC) - 1;
+pub const TU106_DEVIDA_RTX2060S: u32 = 0x1f06;
+pub const TU106_DEVIDA_RTX2070: u32 = 0x1f07;
+pub const XVE_ID: u32 = 0x0008_8000;
 
 pub const PMC_ENABLE: u32 = 0x0000_0200;
 pub const PMC_ENABLE_PDISP: u32 = 1 << 30;
@@ -228,6 +234,24 @@ pub fn requested(options: &[u8], file_policy: Option<bool>) -> bool {
         return true;
     }
     file_policy.unwrap_or(true)
+}
+
+pub fn devid_file_policy(bytes: &[u8]) -> Option<bool> {
+    match bytes {
+        b"CMP40HX_DEVID_SWAP_V1=1\n" => Some(true),
+        b"CMP40HX_DEVID_SWAP_V1=0\n" => Some(false),
+        _ => None,
+    }
+}
+
+pub fn devid_swap_requested(options: &[u8], file_policy: Option<bool>) -> bool {
+    if has_load_option(options, "nodevid-swap") || has_load_option(options, "--no-devid-swap") {
+        return false;
+    }
+    if has_load_option(options, "devid-swap") || has_load_option(options, "--devid-swap") {
+        return true;
+    }
+    file_policy.unwrap_or(false)
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -573,6 +597,8 @@ pub struct Report {
     pub sm_speed_select_or: u32,
     pub tpc_unlocked: u32,
     pub active_sms: u32,
+    pub devid_swapped: bool,
+    pub active_devid: u32,
     pub priv_sec_en: u32,
     pub gsp_dbg_dis: u32,
     pub sec2_scp: u32,
@@ -1089,8 +1115,9 @@ pub fn run(
     io: &mut impl Gen2Io,
     snapshot: &GateSnapshot,
     shadows: &mut [u32; FUSE_SHADOW_COUNT],
+    devid_swap: bool,
 ) -> Report {
-    run_with_hook(io, snapshot, shadows, |_| {})
+    run_with_hook(io, snapshot, shadows, devid_swap, |_| {})
 }
 
 /// Run the Gen3 fuse-shadow/XVE policy and optionally perform work (for example
@@ -1102,6 +1129,7 @@ pub fn run_with_hook<T, F>(
     io: &mut T,
     snapshot: &GateSnapshot,
     shadows: &mut [u32; FUSE_SHADOW_COUNT],
+    devid_swap: bool,
     hook: F,
 ) -> Report
 where
@@ -1119,6 +1147,8 @@ where
         sm_speed_select_or: 0,
         tpc_unlocked: 0,
         active_sms: 0,
+        devid_swapped: false,
+        active_devid: 0,
         priv_sec_en: 0,
         gsp_dbg_dis: 0,
         sec2_scp: 0,
@@ -1140,7 +1170,7 @@ where
         display: DisplayProbeReport::default(),
     };
 
-    let work_result = execute_body(io, shadows, &mut report);
+    let work_result = execute_body(io, shadows, devid_swap, &mut report);
     if work_result.is_ok() {
         hook(io);
     }
@@ -1181,6 +1211,7 @@ where
 fn execute_body(
     io: &mut impl Gen2Io,
     shadows: &mut [u32; FUSE_SHADOW_COUNT],
+    devid_swap: bool,
     report: &mut Report,
 ) -> Result<(), Error> {
     let ctrl = io.mmio_read(FUSE_CTRL);
@@ -1221,6 +1252,10 @@ fn execute_body(
             || off == FUSE_OPT_TPC_GPC0_DISABLE
             || off == FUSE_OPT_TPC_GPC1_DISABLE
             || off == FUSE_OPT_TPC_GPC2_DISABLE
+            || (devid_swap
+                && (off == FUSE_OPT_DEVID_SW_OVR_DIS
+                    || off == FUSE_OPT_PCIE_DEVIDA
+                    || off == FUSE_OPT_PCIE_DEVIDB))
             || (off >= FUSE_OPT_SM_SPEED_SELECT_START
                 && off
                     < FUSE_OPT_SM_SPEED_SELECT_START + (FUSE_OPT_SM_SPEED_SELECT_COUNT as u32) * 4)
@@ -1296,6 +1331,26 @@ fn execute_body(
     report.tpc_unlocked = tpc_unlocked;
     report.active_sms = active_tpcs * 2;
 
+    let mut target_devida = 0u32;
+    let mut target_devidb = 0u32;
+    if devid_swap {
+        target_devida = if report.active_sms >= 36 {
+            TU106_DEVIDA_RTX2070
+        } else {
+            TU106_DEVIDA_RTX2060S
+        };
+        target_devidb = target_devida + 0x40;
+        io.mmio_write(FUSE_OPT_DEVID_SW_OVR_DIS, 0);
+        io.mmio_write(FUSE_OPT_PCIE_DEVIDA, target_devida);
+        io.mmio_write(FUSE_OPT_PCIE_DEVIDB, target_devidb);
+        io.delay_us(50);
+    }
+    let xve_id = io.mmio_read(XVE_ID);
+    if !bad(xve_id) {
+        report.active_devid = xve_id >> 16;
+    }
+    report.devid_swapped = devid_swap;
+
     report.shadows_restored = restored;
     report.en_sw = io.mmio_read(FUSE_EN_SW_OVERRIDE);
     report.disable_gen3 = io.mmio_read(FUSE_OPT_DISABLE_GEN3_SPEED);
@@ -1328,6 +1383,11 @@ fn execute_body(
         || bad(report.gsp_scp)
         || (report.sec2_scp & SCP_CTL_STAT_DEBUG_MODE) != 0
         || (report.gsp_scp & SCP_CTL_STAT_DEBUG_MODE) != 0
+        || (devid_swap
+            && (io.mmio_read(FUSE_OPT_DEVID_SW_OVR_DIS) != 0
+                || io.mmio_read(FUSE_OPT_PCIE_DEVIDA) != target_devida
+                || io.mmio_read(FUSE_OPT_PCIE_DEVIDB) != target_devidb
+                || xve_id != ((target_devida << 16) | 0x10de)))
     {
         return Err(Error::ShadowVerify);
     }

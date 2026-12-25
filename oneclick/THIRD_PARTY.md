@@ -1,22 +1,24 @@
-# 第三方来源与许可（THIRD_PARTY）
+﻿# 第三方来源与许可（THIRD_PARTY）
 
 本包（`40hx-oneclick`）不是从零写的：**它建立在下面这些开源项目之上**。这里逐项写清来源、用到了什么、许可是什么。
 
-## 0. 当前 Gen3 方案：CMP40HX-Windows-v3.0.0（2026-12-22）
+## 0. 当前 Gen3 方案：CMP40HX-Windows v3.1.5 + v317 自定义 EFI
 
 | 项 | 内容 |
 |---|---|
-| 发布包 | `CMP40HX-Windows-v3.0.0`（本地提供；包内只放运行所需文件） |
-| 上游 | https://github.com/Cyridd/cmpunlocker （MIT；`FORK_CHANGES.md` 说明该 Windows/UEFI 树源自 PZH1gdmu/CMP40HX-Unlock，并加入 Rust FULL EFI、Gen3 fuse shadow、policy-aware ReBAR 等改动） |
-| 许可 | **MIT**（Cyridd/cmpunlocker 及上游 PZH1gdmu/CMP40HX-Unlock 的 MIT 声明；本包原样保留其 `README.md`、`FORK_CHANGES.md`、`SHA256SUMS.txt`） |
-| 本包使用方式 | **运行** `40HXInstaller.exe` 安装 EFI + Gen3 策略/任务；**运行** `40HXUninstaller.exe` 卸载；可选运行 `40HXCheck.exe` 图形自检。v3.0.0 原二进制未修改，只原样复制到 `payload\gen3\`。另原样复制其 `copy_efi_verified.ps1` 到 `payload\gen3-custom\`，供旧 ReBAR 链脚本做带校验的 EFI 替换 |
-| 合并版单 EFI | `payload\gen3-custom\40HXUNLK.EFI`（2026-12-25，sha256 `2fb5a8a3…`，510,464 B）：用 v3.0.0 Rust EFI 源码重新编译（MIT），增加 `run_with_hook` 使 ReBAR 在 Gen3 XVE 策略后、PLM gate 关闭前执行，并合并 v3.1.5 的 +2 SM（非缺陷 TPC）/ RT core（`OPT_SM_TTU_EN`）与 7-Gate 显示解锁补丁（cat3399/cmp40hx-display-unlock，MIT）；不包含 v3.1.5 的 DEVID swap。修改后的五个源文件放在 `payload\gen3-custom\source\` |
-| 包内文件与冻结 sha256 | `40HXInstaller.exe` `c5d9eef1…2bb1`；`40HXUninstaller.exe` `521c97b7…8429`（见 `payload\gen3\SHA256SUMS.txt`）；`40HXCheck.exe` `22ca6b7d…a21cf`；`EFI\40HXUNLK.EFI` `ae142531…2f055` |
+| 发布包 | `CMP40HX-Windows-v3.1.5`（本地提供；包内只放运行所需文件） |
+| 上游 | https://github.com/Cyridd/cmpunlocker （MIT；`FORK_CHANGES.md` 说明该 Windows/UEFI 树源自 PZH1gdmu/CMP40HX-Unlock，并加入 Rust FULL EFI、Gen3 fuse shadow、RT/TTU、+2 SM、DEVID 等改动） |
+| 许可 | **MIT**（Cyridd/cmpunlocker 及上游 PZH1gdmu/CMP40HX-Unlock 的 MIT 声明；本包原样保留其 `README.md`、`FORK_CHANGES.md`、`SHA256SUMS.txt` 及 v3.1.5 发布附带文件） |
+| 本包使用方式 | **运行** `40HXInstaller.exe`（v3.1.5）安装 EFI + Gen3 + DEVID 策略/任务；**运行** `40HXUninstaller.exe` 卸载；可选运行 `40HXCheck.exe` 图形自检。v3.1.5 二进制未修改，原样复制到 `payload\gen3\`。本包一律显式传 `-efi payload\gen3-custom\40HXUNLK.EFI`，使用下列 v317 自定义 EFI |
+| v317 自定义 EFI | `payload\gen3-custom\40HXUNLK.EFI`（2026-12-25，sha256 `eb73d5ddcbb48e4f0b9f9e72e8f1f4269864340378491848dea2d16bc6b2652b`，513,024 B）：以 v3.0.0 Rust EFI 源码为基线，合入 v3.1.5 的 RT/TTU、+2 SM（非缺陷 TPC）、7 个 speed-select、DEVID 与 Gen3 策略；加入 ReBAR 顺序修复（Gen3 XVE 后、PLM gate 关闭前）；合入 cat3399/cmp40hx-display-unlock（MIT）的 7-Gate 显示补丁；并加入本仓库 port_tls 修复（`is_cmp40_id` 接受 1F07/1F06，换 ID 后端口 TLS 仍播种）。修改后的 9 个源文件在 `payload\gen3-custom\source\` |
+| 包内文件与冻结 sha256 | `40HXInstaller.exe` `7c605921…ef1254`；`40HXUninstaller.exe` `100c51c3…268f835`；`40HXCheck.exe` `8370d6a0…bb0d6c`；v3.1.5 上游 `EFI\40HXUNLK.EFI` `43fd2722…95c89f`（见 `payload\gen3\SHA256SUMS.txt`）；自定义 v317 `eb73d5dd…b2652b` |
 | 与旧 Gen2 的关系 | 2026-12-22 起，`一键解锁40HX.bat` / `.ps1` **改为调用 v3 Gen3 方案**。旧 Gen2 的 WinRing0/inpoutx64 路线不再被主入口使用；旧 OnlyEFI 仍留在 `payload\EFI\` 供历史/回滚参考 |
-| Gen3 原理 | v3 Rust FULL EFI 在开机阶段清三个 Gen3 disable fuse shadow；Windows 侧 `RMPcieLinkSpeed=0x5` + 登录任务 `40HX PCIe Gen3 Bring-up` 通过 `nvlddmkm` RM 请求 Gen3 x16；**不加载第三方内核驱动** |
-| ReBAR | v3 EFI 自带实验性 8 GiB BAR1 重定位，通过 `\EFI\40HX\REBAR.CFG` 开关；主入口选项 2 调用 `40HXInstaller.exe -rebar` |
+| Gen3 原理 | v3 Rust FULL EFI 在开机阶段清三个 Gen3 disable fuse shadow；v317 还包含 7-Gate 显示、RT、DEVID 与 port_tls；Windows 侧 `RMPcieLinkSpeed=0x5` + 登录任务 `40HX PCIe Gen3 Bring-up` 通过 `nvlddmkm` RM 请求 Gen3 x16；**不加载第三方内核驱动** |
+| ReBAR | v317 EFI 内置 8 GiB BAR1 重定位（在 Gen3 XVE 策略后、PLM gate 关闭前）；通过 `\EFI\40HX\REBAR.CFG` 开关；选项 2/7 用 v3.1.5 `-rebar` 启用，选项 5 可手动重部署；选项 4 旧链仅旧 v3.0.0 EFI 使用 |
+| 官方驱动 + DEVID | v317 按有效 SM 数写 DEVID：36 SM→`1F07`（RTX 2070），34 SM→`1F06`（RTX 2060 SUPER）；上游验证官方 621.01，本机 621.14 + 1F07 实测 Gen3/显示/算力。旧 1F0B 驱动换 ID 后不再绑定 |
+| 显示 V17/V19 | `cat3399/cmp40hx-display-unlock`（MIT）。本包**不内置 VBIOS**；`显示补丁迁移.ps1` 由用户提供自己的 V17/V19，把 `vbios` + 上游 16 个 RM 键写到当前 40HX 显示类键。J1 DP 需开机时插线（V19 不支持热插拔） |
 
-> 因此“本包完全不调用厂商安装器”只适用于旧 Gen2 主线；新 Gen3 入口会调用本包内 v3.0.0 安装器。Gen3 依赖 v3 EFI，无法继续用旧 OnlyEFI 实现。
+> 因此“本包完全不调用厂商安装器”只适用于旧 Gen2 主线；新 Gen3 入口会调用本包内 v3.1.5 安装器。Gen3 依赖 v3 EFI，无法继续用旧 OnlyEFI 实现。
 
 ## 1. 上游项目（本包旧 Gen2 路线的基础）
 
@@ -72,7 +74,7 @@
 ## 4. 本仓库自己写的东西（保留所有权利，禁止转售）
 
 `Install-40HXUnlock.ps1`（旧 Gen2 主线）、`一键解锁40HX.bat` / `一键解锁40HX.ps1`（唯一入口：只读体检 → 推荐 → 菜单；2026-12-22 起调用 v3 Gen3 方案）、
-`一键修复Gen3.cmd`、`一键卸载.cmd`、`解锁状态检查.bat`/`.ps1`（2026-12-24 起：彩色状态检查 + CUDA 算力/带宽实测）、
+`一键修复Gen3.cmd`、`一键卸载.cmd`、`解锁状态检查.bat`/`.ps1`（2026-12-24 起：彩色状态检查 + CUDA 算力/带宽实测）、`显示补丁迁移.cmd`/`.ps1`、
 `启用旧ReBAR-Gen3.ps1` / `启用旧ReBAR-Gen3.cmd` / `恢复Gen3原引导.cmd`（旧 ReBAR 链式切换，2026-12-22 新增）、
 `payload\windows\40hx-retrain-inpout.ps1`（旧 Gen2 Stage2 与 PASS/FAIL 判定）、`RunPostBind.cmd`、`ACE-Toggle.ps1`、`Unpack-Drivers.ps1`、
 `一键修复Gen2.*`、`试跑REBAR.*`、`验证REBAR.ps1`（旧 Gen2 工具）、`工具-测试与修复\**`、`文档\**` 等 —— 2026-12-24 精简后这些已移出本包，存入仓库 `archive/移出一键包-20261224/`；

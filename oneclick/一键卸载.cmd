@@ -16,6 +16,7 @@ echo   会移除：v3 解锁 EFI、固件启动项、算力/Gen3 设置与任务、
 echo           ReBAR 策略、旧 Gen2 任务/驱动，并清理旧 Gen2 ReBAR 启动项。
 echo   如果启用了选项 4 的旧 ReBAR 链，会先恢复原 Windows Boot Manager。
 echo   如果部署了选项 5 的合并 EFI，会先恢复合并前的 v3 EFI。
+echo   官方驱动 + DEVID 模式：卸载器会删除 DEVID.CFG；下次开机 ID 回到 1F0B，需重装 1F0B 驱动。
 echo   卸载后请重启一次。
 echo.
 set /p "ANS=确认卸载请输入 YES 后回车（其它任意输入取消）: "

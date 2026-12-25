@@ -125,6 +125,7 @@ pub fn execute(
     snapshot: &GateSnapshot,
     output: &mut Output,
     rebar: bool,
+    devid_swap: bool,
 ) -> Result<(), Status> {
     let roots = RebarRoots::collect(pci).ok();
     let root_count = roots.as_ref().map_or(0, RebarRoots::count);
@@ -150,7 +151,7 @@ pub fn execute(
         trace,
     };
     let report = if rebar {
-        gen3::run_with_hook(&mut backend, snapshot, shadows, |be| {
+        gen3::run_with_hook(&mut backend, snapshot, shadows, devid_swap, |be| {
             if let Err(status) =
                 crate::rebar::execute(&mut *be.pci, &mut *be.mmio, output)
             {
@@ -161,7 +162,7 @@ pub fn execute(
             }
         })
     } else {
-        gen3::run(&mut backend, snapshot, shadows)
+        gen3::run(&mut backend, snapshot, shadows, devid_swap)
     };
     if report.result.is_ok() {
         // J5 (DVI-D / AUX0 / I2C3) minimum init: route GPIO[14] HPD, power up the
@@ -195,7 +196,7 @@ pub fn execute(
         j5_d074,
     ))?;
     output.write(format_args!(
-        "GEN3_SHADOWS restored={} en={:x} g3={:x} g23={:x} bg3={:x} ttu={:x} ss_or={:x} tpc_unlk={} sms={} priv_sec={:x} gsp_dbg={:x} scp_sec2={:08x} scp_gsp={:08x} wdata={:x}\n",
+        "GEN3_SHADOWS restored={} en={:x} g3={:x} g23={:x} bg3={:x} ttu={:x} ss_or={:x} tpc_unlk={} sms={} devid_swap={} devid={:04x} priv_sec={:x} gsp_dbg={:x} scp_sec2={:08x} scp_gsp={:08x} wdata={:x}\n",
         report.shadows_restored,
         report.en_sw,
         report.disable_gen3,
@@ -205,6 +206,8 @@ pub fn execute(
         report.sm_speed_select_or,
         report.tpc_unlocked,
         report.active_sms,
+        report.devid_swapped,
+        report.active_devid,
         report.priv_sec_en,
         report.gsp_dbg_dis,
         report.sec2_scp,

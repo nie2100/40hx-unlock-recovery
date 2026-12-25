@@ -11,7 +11,7 @@ $script:Here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $M
 $script:CustomEfi = Join-Path $script:Here 'payload\gen3-custom\40HXUNLK.EFI'
 $script:CopyHelper = Join-Path $script:Here 'payload\gen3-custom\copy_efi_verified.ps1'
 $script:ChainScript = Join-Path $script:Here '启用旧ReBAR-Gen3.ps1'
-$script:CustomSha = '2fb5a8a3f4850b55920a26856d4e384dc86aff4d90ba448927b778a6840397a1'
+$script:CustomSha = 'eb73d5ddcbb48e4f0b9f9e72e8f1f4269864340378491848dea2d16bc6b2652b'
 $script:LocalChain = Join-Path $script:Here 'state\rebar-chain.applied'
 $script:LocalMerged = Join-Path $script:Here 'state\merged-efi.applied'
 $script:Efi40 = '\EFI\40HX\40HXUNLK.EFI'
@@ -211,7 +211,12 @@ if ($Restore) {
 Say '模式：部署合并 EFI' Yellow
 if (-not (Test-Path -LiteralPath $script:CustomEfi)) { Say ('[失败] 缺少 ' + $script:CustomEfi) Red; exit 1 }
 if ((Get-Sha $script:CustomEfi) -ne $script:CustomSha) { Say '[失败] 合并 EFI 哈希不符，拒绝部署' Red; exit 1 }
-if ((Get-Sha $script:LocalMerged) -eq $script:CustomSha) { Say '[注意] 看起来已部署过同一版本。' Yellow }
+$mergedMarker = ''
+if (Test-Path -LiteralPath $script:LocalMerged) {
+  $mline = @(Get-Content -LiteralPath $script:LocalMerged -ErrorAction SilentlyContinue | Where-Object { $_ -match '^merged=' } | Select-Object -First 1)
+  if ($mline.Count -gt 0) { $mergedMarker = ([string]$mline[0] -replace '^merged=', '').Trim() }
+}
+if ($mergedMarker -eq $script:CustomSha) { Say '[注意] 看起来已部署过同一版本。' Yellow }
 if (-not $Yes) {
   Say '  这会：回滚旧 ReBAR 链 -> 备份原 v3 EFI -> 部署新的合并 EFI 到 40HXUNLK.EFI 和 bootx64.efi。' Yellow
   Say '  不动 v3 的 Gen3/REBAR 任务和注册表；会写 GEN3.CFG=1、REBAR.CFG=1，并启用 40HX Unlock 启动项的 ReBAR loadoptions。' Yellow

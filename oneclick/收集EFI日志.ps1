@@ -118,7 +118,7 @@ try {
     Say ('[OK] 拷出 Rust EFI 日志: ' + $logsSrc) Green
   } else { Say '[注意] ESP 上没有 \EFI\40HX\LOGS 目录' Yellow }
 
-  foreach ($rel in @('\40hx_log.txt','\EFI\40HX\GEN3.CFG','\EFI\40HX\REBAR.CFG','\EFI\40HX\REBAR-CHAIN.CFG')) {
+  foreach ($rel in @('\40hx_log.txt','\EFI\40HX\GEN3.CFG','\EFI\40HX\REBAR.CFG','\EFI\40HX\REBAR-CHAIN.CFG','\EFI\40HX\DEVID.CFG')) {
     $src = Esp-Path $esp $rel
     if (Test-Path -LiteralPath $src) {
       $name = $rel.TrimStart('\').Replace('\','_')
@@ -135,6 +135,7 @@ try {
   Add-Hash $esp '\EFI\Microsoft\Boot\bootmgfw.efi.gen3-rebar.bak'
   Add-Hash $esp '\EFI\40HX\GEN3.CFG'
   Add-Hash $esp '\EFI\40HX\REBAR.CFG'
+  Add-Hash $esp '\EFI\40HX\DEVID.CFG'
   $hashLines | Set-Content -LiteralPath (Join-Path $dest 'hashes.txt') -Encoding UTF8
 
   try {

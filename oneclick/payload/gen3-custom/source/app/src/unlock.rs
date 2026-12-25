@@ -26,6 +26,7 @@ struct RunOptions {
     boot: UnlockOptions,
     rebar: bool,
     gen3: bool,
+    devid_swap: bool,
     #[cfg(feature = "gen2-experiment")]
     gen2: Action,
 }
@@ -148,10 +149,12 @@ fn entry_variant(
         control == Control::Full && action == Action::Off && policy::gen3_requested();
     #[cfg(not(feature = "gen2-experiment"))]
     let gen3_requested = control == Control::Full && policy::gen3_requested();
+    let devid_swap = gen3_requested && policy::devid_swap_requested();
     let options = RunOptions {
         boot: options,
         rebar: rebar_requested,
         gen3: gen3_requested,
+        devid_swap,
         #[cfg(feature = "gen2-experiment")]
         gen2: action,
     };
@@ -444,7 +447,14 @@ fn unlock_one(
     }
     output.checkpoint(format_args!("CMPUNLOCKER: NATIVE_READY {:?}\n", control))?;
     if let Some(ref gates) = gen3_gates {
-        gen3::execute(pci, &mut io.mmio, gates, output, options.rebar)?;
+        gen3::execute(
+            pci,
+            &mut io.mmio,
+            gates,
+            output,
+            options.rebar,
+            options.devid_swap,
+        )?;
     } else {
         output.write(format_args!(
             "CMPUNLOCKER-GEN3: SKIPPED no effective opt-in\n"

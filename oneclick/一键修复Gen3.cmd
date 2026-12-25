@@ -1,6 +1,6 @@
 @echo off
 rem 40HX PCIe Gen3 Windows 侧设置修复（GEN3.CFG + RMPcieLinkSpeed=0x5 + Gen3 登录任务）
-rem 需要系统里已经装有 v3 的 40HX 解锁 EFI。不会改算力 EFI，也不会动 ReBAR。
+rem 需要系统里已经装有 v317 的 40HX 解锁 EFI（旧 v3.0.0/v315 请先按当前模式选 1/2 原生或 6/7 官方重装）。不会改算力 EFI，也不会动 ReBAR。
 chcp 936 >nul 2>&1
 setlocal
 cd /d "%~dp0"
@@ -16,7 +16,7 @@ goto run
 echo ============================================================
 echo   CMP 40HX 一键修复 PCIe Gen3（会弹 UAC）
 echo ============================================================
-echo   只修复 Windows 侧 Gen3 设置；不改算力 EFI/启动项/ReBAR。
+echo   只修复 Windows 侧 Gen3 设置；v3.1.5 会校验 ESP 上的 EFI 但不重写，不改算力 EFI/启动项/ReBAR。需要 ESP 上是 v317 EFI。
 set "HXSELF=%~f0"
 powershell -NoProfile -Command "Start-Process -FilePath $env:HXSELF -ArgumentList elevated -Verb RunAs"
 exit /b 0

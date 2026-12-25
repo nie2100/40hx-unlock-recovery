@@ -6,13 +6,13 @@ title CMP 40HX 一键解锁（算力 + PCIe Gen3 + ReBAR）
 rem ============================================================================
 rem 一键解锁40HX.bat —— 本包唯一入口（算力 + PCIe Gen3 + ReBAR）
 rem   双击它 = 先只读体检 -> 打印推荐项 -> 再问你要做哪个
-rem   也可带参直跑（跳过菜单）：一键解锁40HX.bat 1（或 2 / 3 / 4 / 5 / f / r / u，末尾可加 force）
+rem   也可带参直跑（跳过菜单）：一键解锁40HX.bat 1（或 2 / 3 / 4 / 5 / 6 / 7 / f / r / u，末尾可加 force；6/7 仍需确认 DEVID）
 rem   实现脚本：同目录 一键解锁40HX.ps1（本 .bat 只负责提权、参数透传与结果文案）
 rem
 rem 2026-12-22：Gen2 方案（WinRing0/inpoutx64 + Gen2 开机任务）已替换为
 rem   CMP40HX-Windows-v3.0.0 的 Gen3 方案：
 rem   v3 EFI 清 Gen3 熔丝影子 + RMPcieLinkSpeed=0x5 + 40HX PCIe Gen3 Bring-up 登录任务
-rem   算力与 ReBAR 仍是菜单选项（选项 2 用 v3 自带策略；选项 4 旧 ReBAR 链；选项 5 单 EFI 合并 Gen3+ReBAR）
+rem   算力/Gen3 由 v3 EFI 提供；选项 2 原生+ReBAR，选项 6/7 官方驱动+DEVID（7 带 ReBAR），选项 4/5 旧链/手动合并
 rem ============================================================================
 
 rem ---- 前置检查：单行 + 末尾标号，避免括号块在「目录名含 ) 或 &」时炸掉 ----
@@ -28,7 +28,7 @@ goto run
 
 :elevate
 echo ============================================================
-echo   CMP 40HX 一键解锁（算力 + PCIe Gen3 + ReBAR 8 GiB 可选）
+echo   CMP 40HX 一键解锁（算力 + PCIe Gen3 + ReBAR 8 GiB；官方驱动 DEVID 可选）
 echo ============================================================
 echo   [*] 正在申请管理员权限：会弹 UAC，然后在新的窗口里继续（先体检、再给推荐、最后问你）
 rem 2026-10-12：提权命令不把路径嵌进命令串（路径含单引号会截断）；
@@ -44,6 +44,8 @@ if /i "%~1"=="2" set "ARG=-Choice 2"
 if /i "%~1"=="3" set "ARG=-Choice 3"
 if /i "%~1"=="4" set "ARG=-Choice 4"
 if /i "%~1"=="5" set "ARG=-Choice 5"
+if /i "%~1"=="6" set "ARG=-Choice 6"
+if /i "%~1"=="7" set "ARG=-Choice 7"
 if /i "%~1"=="f" set "ARG=-Choice 1 -Force"
 if /i "%~1"=="force" set "ARG=-Choice 1 -Force"
 if /i "%~1"=="r" set "ARG=-Choice check"
@@ -92,7 +94,7 @@ echo   进 Windows 后约 15 秒，任务 40HX PCIe Gen3 Bring-up 会把链路切到 Gen3 x16
 echo   若本次选了 ReBAR，冷启动后解锁状态检查里 BAR1 应显示 8192 MiB。
 echo   做法：开始菜单-关机，最好拔电 10 秒再开机；开机后双击 解锁状态检查.bat 看结论。
 echo   上面若列了"重启前请先处理"的事项，请先处理再重启。
-echo   回退：选项 1/2/3 用 一键卸载.cmd；选项 4 用 恢复Gen3原引导.cmd；选项 5 用 恢复合并前EFI.cmd。
+echo   回退：选项 1/2/3/6/7 用 一键卸载.cmd；选项 4 用 恢复Gen3原引导.cmd；选项 5 用 恢复合并前EFI.cmd。
 echo   选了 4 时若链失败，进 BIOS 选 Windows Direct；选了 5 时若 ReBAR 仍失败，运行 收集EFI日志.cmd 发回日志。
 echo ============================================================
 echo.
