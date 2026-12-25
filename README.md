@@ -3,7 +3,9 @@
 > **三步**：解压 → 双击 `一键解锁40HX.bat`（先只读体检，再让你选）→ **完全关机**再开机
 > → 登录后等约 15 秒 → 双击 `解锁状态检查.bat` 看结论（绿=解锁成功 / 红=未解锁未达标 / 黄=未开启未实测）。
 >
-> **2026-12-25f（当前版本）**：发布包精简——移除 `40HXCheck.exe`（自检改用 `解锁状态检查.bat`）与 `40HXUninstaller.exe`（卸载改用 `40HXInstaller.exe -uninstall`，主入口仍是 `一键卸载.cmd`）；6 个根目录 `.ps1` 收进 `scripts\`（`.bat`/`.cmd` 入口留在根）；**恢复 `MBR转GPT.cmd`**（封装微软 `mbr2gpt`，脚本在 `scripts\`），并在体检中增加系统盘 MBR/GPT 检测与转换风险提示；同时清理未使用的 GSP 残留字段。菜单、EFI 与 `40HXInstaller.exe` 未变，zip 约 3.9 MB。
+> **2026-12-25g（当前版本）**：文档更正——**RT core 数量 = 有效 SM 数**：健康芯片 `sms=36` 时 36 个，缺陷 TPC 保持 `sms=34` 时为 34 个；上游文档中的“34 个”来自 34 SM 样本。脚本、菜单、EFI 与 `40HXInstaller.exe` 与 v20261225f 相同。
+>
+> **2026-12-25f**：发布包精简——移除 `40HXCheck.exe`（自检改用 `解锁状态检查.bat`）与 `40HXUninstaller.exe`（卸载改用 `40HXInstaller.exe -uninstall`，主入口仍是 `一键卸载.cmd`）；6 个根目录 `.ps1` 收进 `scripts\`（`.bat`/`.cmd` 入口留在根）；**恢复 `MBR转GPT.cmd`**（封装微软 `mbr2gpt`，脚本在 `scripts\`），并在体检中增加系统盘 MBR/GPT 检测与转换风险提示；同时清理未使用的 GSP 残留字段。菜单、EFI 与 `40HXInstaller.exe` 未变，zip 约 3.9 MB。
 >
 > **2026-12-25e**：更正 J1 显示说明——**J1 原生 DP 直连 4K60（594 MHz）已验证**；当前实时拓扑为 J1→HD TO USB DP 4K60 + J5 HDMI→TCL 4K60。菜单、脚本、工具与 v317 EFI 与 v20261225d 相同。
 >
@@ -37,13 +39,15 @@
 | 算力（SS0/SS1） | 矿卡锁态 | `SS0=0x88888888`，FP32 约 1.9 → 8.3 TFLOPS |
 | PCIe 链路 | Gen1 x16 | Gen3 x16（8 GT/s；Windows 登录任务请求链路训练） |
 | ReBAR | BAR1 64 MiB | 8 GiB（可选，实验性） |
-| RT core | 0 | 34 个（`OPT_SM_TTU_EN=1`，DirectX 12 Ultimate / 12_2） |
+| RT core | 0 | 与有效 SM 数一致：`sms=36` → 36 个、`sms=34` → 34 个（`OPT_SM_TTU_EN=1`，DirectX 12 Ultimate / 12_2） |
 | SM / CUDA cores | 34 SM / 2176 | 36 SM / 2304（**仅非缺陷芯片**；缺陷 TPC 保持禁用，仍 34 SM） |
 | 显示输出（仅 ASUS CG161P 等带接口的板） | 无 | 7-Gate 显示探针 + J5 DVI-D→HDMI / J1 DP；Windows 侧还需 V19 VBIOS/注册表覆盖（**J1 原生 DP 直连 4K60 已验证；J1 DP 实测支持热插拔**） |
 | 官方驱动 + DEVID（选项 2/5） | 1F0B / 魔改驱动 | 换 ID 为 1F07（RTX 2070，36 SM）或 1F06（RTX 2060 SUPER，34 SM），装官方 NVIDIA 驱动 + 算力 + Gen3（可选 ReBAR）；先接核显/备用显示再冷启动，换 ID 后先用 DDU 卸旧驱动再装官方驱动 |
 
 > `+2 SM` 是否成功取决于芯片的 TPC 缺陷位，EFI 自动判断：日志里 `tpc_unlk=1 sms=36` = 开核成功；
 > `sms=34` = 这颗芯片的 TPC 有缺陷，EFI 按设计保持禁用（不是失败）。
+>
+> **RT core 数量与 SM 数一一对应**：Turing 每个 SM 配 1 个 RT core。`sms=36` 时应有 36 个 RT core；`sms=34` 时 34 个。上游 v3.1.5 文档里的“34 个”是 34 SM 样本的实测值，不能直接套到 +2 SM 成功的健康芯片上；旧版表格固定写 34 不准确，本版已更正。
 >
 >
 > **光追与 DX12 Feature Level 12_2**：RT core 提供硬件光线追踪（光追）；DX12 Feature Level 12_2（DX12 Ultimate）是 Windows API 特性等级，包含光追以及 Mesh Shader、VRS 等。本包开启 RT core 后 `dxdiag` 可报告 12_2；两者相关但不等同。
@@ -236,7 +240,7 @@ INVENTORY.txt / LICENSE / THIRD_PARTY.md
 - **Gen3 x16**：EFI 清三个 Gen3 disable fuse shadow（`DEBUGCTRL_PLM` / `XVE_B_PLM` / `XP3G_PLM0`）并置
   Gen3 XVE/XP 策略；Windows 侧写 `RMPcieLinkSpeed=0x5`，登录后 15 秒的 `40HX PCIe Gen3 Bring-up`
   （SYSTEM）通过 `nvlddmkm` RM 请求链路训练到 8 GT/s。
-- **RT core / +2 SM**：v317 EFI 置 `OPT_SM_TTU_EN(0x21168)=1`（34 个 RT core，v3.1.5 机制），清 7 个
+- **RT core / +2 SM**：v317 EFI 置 `OPT_SM_TTU_EN(0x21168)=1`（RT core 数量随有效 SM 数：`sms=36` → 36 个，`sms=34` → 34 个；v3.1.5 机制），清 7 个
   `OPT_SM_SPEED_SELECT_*` 影子，并只清 GPC0..2 中 `DEFECTIVE=0 && DISABLE_CP=0` 的 TPC 禁用位
   （健康芯片 34→36 SM；缺陷 TPC 保持禁用）。未写 `FUSE_WDATA`、未发 `CMD_WRITE`。
 - **官方驱动 + DEVID**：EFI 按有效 SM 数把 `FUSE_OPT_PCIE_DEVIDA/B` 写成 0x1F07（36 SM → RTX 2070）或

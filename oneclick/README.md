@@ -27,7 +27,9 @@
 > 64 位 MMIO 窗口只有约 2 GiB，8 GiB BAR1 放不下；打开后合并 EFI 首次选址 `0x400000000` 直接成功，
 > 算力 + Gen3 x16 + ReBAR 8 GiB 三全）。`解锁状态检查.bat` 会按颜色输出各项，并在末尾给出一行 `==== 结论 ====`。
 >
-> **2026-12-25f（当前版本）**：发布包精简——移除 `40HXCheck.exe`（自检改用 `解锁状态检查.bat`）与 `40HXUninstaller.exe`（卸载改用 `40HXInstaller.exe -uninstall`，主入口仍是 `一键卸载.cmd`）；6 个根目录 `.ps1` 收进 `scripts\`（`.bat`/`.cmd` 入口留在根）；**恢复 `MBR转GPT.cmd`**（封装微软 `mbr2gpt`，脚本在 `scripts\`），并在体检中增加系统盘 MBR/GPT 检测与转换风险提示；同时清理未使用的 GSP 残留字段，供 MBR 系统盘客户先转 GPT。菜单、EFI 与 `40HXInstaller.exe` 未变，zip 约 3.9 MB。
+> **2026-12-25g（当前版本）**：文档更正——**RT core 数量 = 有效 SM 数**：健康芯片 `sms=36` 时 36 个，缺陷 TPC 保持 `sms=34` 时为 34 个；上游文档中的“34 个”来自 34 SM 样本。脚本、菜单、EFI 与 `40HXInstaller.exe` 与 v20261225f 相同。
+>
+> **2026-12-25f**：发布包精简——移除 `40HXCheck.exe`（自检改用 `解锁状态检查.bat`）与 `40HXUninstaller.exe`（卸载改用 `40HXInstaller.exe -uninstall`，主入口仍是 `一键卸载.cmd`）；6 个根目录 `.ps1` 收进 `scripts\`（`.bat`/`.cmd` 入口留在根）；**恢复 `MBR转GPT.cmd`**（封装微软 `mbr2gpt`，脚本在 `scripts\`），并在体检中增加系统盘 MBR/GPT 检测与转换风险提示；同时清理未使用的 GSP 残留字段，供 MBR 系统盘客户先转 GPT。菜单、EFI 与 `40HXInstaller.exe` 未变，zip 约 3.9 MB。
 >
 > **2026-12-25e**：更正 J1 显示说明——**J1 原生 DP 直连 4K60（594 MHz）已验证**（Windows + V19，0 次 HPD 掉线）；当前实时拓扑为 J1→HD TO USB DP 4K60 与 J5→TCL HDMI 4K60。菜单、脚本、工具与 v317 EFI 与 v20261225d 相同。
 >
@@ -256,11 +258,13 @@ Gen2 预置。生成的单 EFI 在：
 
 - 当前标准安装选项（1/2/4/5）都会部署 v317，**不会再用 v3.0.0 官方 EFI 覆盖**；若 ESP 上仍是旧版本，
   按当前模式重跑 1/4（原生）或 2/5（官方）即可。旧手动合并脚本只是同一 v317 的手动部署入口。
-- v317 包含 **+2 SM**（只对非缺陷芯片生效，34→36 SM）、**RT core**（`OPT_SM_TTU_EN=1`，DirectX 12 Ultimate / 12_2）、
+- v317 包含 **+2 SM**（只对非缺陷芯片生效，34→36 SM）、**RT core**（`OPT_SM_TTU_EN=1`，DirectX 12 Ultimate / 12_2；数量与有效 SM 数一致：`sms=36` → 36 个，`sms=34` → 34 个）、
   **7-Gate 显示解锁**（含 J5 GPIO 初始化）、**DEVID swap**（见“官方驱动 + DEVID 换 ID”）、ReBAR hook 和 port_tls 修复。
   J1 原生 DP 还需 Windows 侧 V19 VBIOS/注册表覆盖，**不在 EFI 内**；用 `显示补丁迁移.cmd` 迁移；J1 原生 DP 直连 4K60 已验证，J1 DP 实测支持热插拔。
 - 验证是否开核/RT/DEVID（看 ESP `\EFI\40HX\LOGS\` 最新日志，或 `收集EFI日志.cmd`）：
   `GEN3_SHADOWS restored=… ttu=1 ss_or=0 tpc_unlk=1 sms=36` → 36 SM + RT 已开；`sms=34` → 芯片 TPC 有缺陷（正常）；
+
+> **RT core 数量以有效 SM 数为准**：Turing 每个 SM 一个 RT core。`sms=36` 时 36 个；`sms=34` 时 34 个。上游“34 个”是 34 SM 样本，不能直接套在 +2 SM 成功的健康芯片上。
   `devid_swap=true devid=1f07` → 官方模式换 ID；`port_tls=true` → 端口 TLS 已播种；`DISPLAY_PROBE ran=true` → 7-Gate 显示探针已执行。
   Windows 侧可用 `dxdiag` 看 Feature Levels 是否含 `12_2`。
 - 2026-12-22 16:25 的合并 EFI 已加入 down-search，处理 X99 上 `0xA00000000` 不被路由导致的
@@ -498,6 +502,7 @@ v317 已把 ReBAR 放到 Gen3 XVE 策略后、PLM gate 关闭前执行；在当�
   （官方驱动 + DEVID 换 ID），识别 `1F06/1F07`；选项 1/2 不再回退到 v3.0.0 EFI，选项 2/7 用 v3.1.5 `-rebar`；
   新增 `显示补丁迁移.cmd/.ps1`；`解锁状态检查` 支持 1F06/1F07 并检测 GPU 占用等待 20 秒；清除旧链在 v317 上的误用。
   本机实测：官方 621.14 + 1F07 + V19 显示覆盖；Gen3 x16、BAR1 8192 MiB、36 SM。
+- **2026-12-25g**：文档更正——RT core 数量 = 有效 SM 数（`sms=36` → 36 个，`sms=34` → 34 个）；不修改脚本、菜单、EFI 或 Installer。
 - **2026-12-25f**：发布包移除 `40HXCheck.exe` 与 `40HXUninstaller.exe`；自检改用 `解锁状态检查.bat`，卸载改用 `一键卸载.cmd` / 主脚本 `-Choice uninstall` 调用 `40HXInstaller.exe -uninstall`；6 个根目录 `.ps1` 移入 `scripts\`，`.bat`/`.cmd` 入口仍在根目录；恢复 `MBR转GPT.cmd` / `scripts\MBR转GPT.ps1`（MBR 系统盘先转 GPT）；体检新增系统盘 MBR/GPT 检测，MBR 时阻塞安装并给出转换指引/风险提示；清理未使用的 GSP 残留字段与 DEVID 提示行的参数拼接错误。安装菜单、EFI 与 Installer 未变；zip 约 3.9 MB。
 - **2026-12-25e**：更正 J1 显示说明——J1 原生 DP 直连 4K60（594 MHz）已验证；当前实时拓扑为 J1→HD TO USB DP 4K60 + J5→TCL HDMI 4K60。菜单、脚本、工具与 v317 EFI 与 d 相同。
 - **2026-12-25d**：安装菜单精简为 5 项（1 原生+ReBAR、2 DEVID+ReBAR、3 只修 Gen3、4 原生无 ReBAR、5 DEVID 无 ReBAR）；安装选项会分别显式调用 `-nodevid-swap`/`-devid-swap`；2/5 换 ID 后按上游要求先用 DDU 卸旧驱动再装官方驱动；当前为 1F07 官方模式时切回原生会提示“无正向收益”并要求确认；旧 ReBAR 链/手动合并 EFI 移出菜单但仍保留独立 `.cmd`。
