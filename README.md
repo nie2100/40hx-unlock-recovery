@@ -1,9 +1,11 @@
-﻿# CMP 40HX 一键解锁（算力 + PCIe Gen3 x16 + ReBAR 8 GiB + RT core + +2 SM）
+﻿# CMP 40HX 一键解锁（算力 + PCIe Gen3 x16 + ReBAR 8 GiB + RT core + +2 SM + J5/J1 显示输出解锁）
 
 > **三步**：解压 → 双击 `一键解锁40HX.bat`（先只读体检，再让你选）→ **完全关机**再开机
 > → 登录后等约 15 秒 → 双击 `解锁状态检查.bat` 看结论（绿=解锁成功 / 红=未解锁未达标 / 黄=未开启未实测）。
 >
-> **2026-12-25g（当前版本）**：文档更正——**RT core 数量 = 有效 SM 数**：健康芯片 `sms=36` 时 36 个，缺陷 TPC 保持 `sms=34` 时为 34 个；上游文档中的“34 个”来自 34 SM 样本。脚本、菜单、EFI 与 `40HXInstaller.exe` 与 v20261225f 相同。
+> **2026-12-25h（当前版本）**：文档标题补充 **J5/J1 显示输出解锁**（7-Gate 显示探针；需 V17/V19 Windows 侧覆盖，另见“解锁什么”和“怎么确认成功”）；脚本、菜单、EFI 与 `40HXInstaller.exe` 与 v20261225g 相同。
+>
+> **2026-12-25g**：文档更正——**RT core 数量 = 有效 SM 数**：健康芯片 `sms=36` 时 36 个，缺陷 TPC 保持 `sms=34` 时为 34 个；上游文档中的“34 个”来自 34 SM 样本。脚本、菜单、EFI 与 `40HXInstaller.exe` 与 v20261225f 相同。
 >
 > **2026-12-25f**：发布包精简——移除 `40HXCheck.exe`（自检改用 `解锁状态检查.bat`）与 `40HXUninstaller.exe`（卸载改用 `40HXInstaller.exe -uninstall`，主入口仍是 `一键卸载.cmd`）；6 个根目录 `.ps1` 收进 `scripts\`（`.bat`/`.cmd` 入口留在根）；**恢复 `MBR转GPT.cmd`**（封装微软 `mbr2gpt`，脚本在 `scripts\`），并在体检中增加系统盘 MBR/GPT 检测与转换风险提示；同时清理未使用的 GSP 残留字段。菜单、EFI 与 `40HXInstaller.exe` 未变，zip 约 3.9 MB。
 >

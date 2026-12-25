@@ -1,4 +1,4 @@
-﻿# CMP 40HX 一键解锁（算力 + PCIe Gen3 + ReBAR 8 GiB + RT core + +2 SM + 官方驱动 DEVID）
+﻿# CMP 40HX 一键解锁（算力 + PCIe Gen3 + ReBAR 8 GiB + RT core + +2 SM + J5/J1 显示输出解锁 + 官方驱动 DEVID）
 
 > **三步**：解压 → 双击 `一键解锁40HX.bat`（先只读体检，再让你选）→ **完全关机**再开机
 > → 登录后等约 15 秒 → 双击 `解锁状态检查.bat` 看结论（绿=解锁成功 / 红=未解锁未达标 / 黄=未开启未实测）。
@@ -27,7 +27,9 @@
 > 64 位 MMIO 窗口只有约 2 GiB，8 GiB BAR1 放不下；打开后合并 EFI 首次选址 `0x400000000` 直接成功，
 > 算力 + Gen3 x16 + ReBAR 8 GiB 三全）。`解锁状态检查.bat` 会按颜色输出各项，并在末尾给出一行 `==== 结论 ====`。
 >
-> **2026-12-25g（当前版本）**：文档更正——**RT core 数量 = 有效 SM 数**：健康芯片 `sms=36` 时 36 个，缺陷 TPC 保持 `sms=34` 时为 34 个；上游文档中的“34 个”来自 34 SM 样本。脚本、菜单、EFI 与 `40HXInstaller.exe` 与 v20261225f 相同。
+> **2026-12-25h（当前版本）**：文档标题补充 **J5/J1 显示输出解锁**（7-Gate 显示探针；需 V17/V19 Windows 侧覆盖，另见“用法”和“怎么算成功”）；脚本、菜单、EFI 与 `40HXInstaller.exe` 与 v20261225g 相同。
+>
+> **2026-12-25g**：文档更正——**RT core 数量 = 有效 SM 数**：健康芯片 `sms=36` 时 36 个，缺陷 TPC 保持 `sms=34` 时为 34 个；上游文档中的“34 个”来自 34 SM 样本。脚本、菜单、EFI 与 `40HXInstaller.exe` 与 v20261225f 相同。
 >
 > **2026-12-25f**：发布包精简——移除 `40HXCheck.exe`（自检改用 `解锁状态检查.bat`）与 `40HXUninstaller.exe`（卸载改用 `40HXInstaller.exe -uninstall`，主入口仍是 `一键卸载.cmd`）；6 个根目录 `.ps1` 收进 `scripts\`（`.bat`/`.cmd` 入口留在根）；**恢复 `MBR转GPT.cmd`**（封装微软 `mbr2gpt`，脚本在 `scripts\`），并在体检中增加系统盘 MBR/GPT 检测与转换风险提示；同时清理未使用的 GSP 残留字段，供 MBR 系统盘客户先转 GPT。菜单、EFI 与 `40HXInstaller.exe` 未变，zip 约 3.9 MB。
 >
@@ -502,6 +504,7 @@ v317 已把 ReBAR 放到 Gen3 XVE 策略后、PLM gate 关闭前执行；在当�
   （官方驱动 + DEVID 换 ID），识别 `1F06/1F07`；选项 1/2 不再回退到 v3.0.0 EFI，选项 2/7 用 v3.1.5 `-rebar`；
   新增 `显示补丁迁移.cmd/.ps1`；`解锁状态检查` 支持 1F06/1F07 并检测 GPU 占用等待 20 秒；清除旧链在 v317 上的误用。
   本机实测：官方 621.14 + 1F07 + V19 显示覆盖；Gen3 x16、BAR1 8192 MiB、36 SM。
+- **2026-12-25h**：文档标题补充 J5/J1 显示输出解锁（7-Gate 显示探针；需 V17/V19 Windows 侧覆盖）；不修改脚本、菜单、EFI 或 Installer。
 - **2026-12-25g**：文档更正——RT core 数量 = 有效 SM 数（`sms=36` → 36 个，`sms=34` → 34 个）；不修改脚本、菜单、EFI 或 Installer。
 - **2026-12-25f**：发布包移除 `40HXCheck.exe` 与 `40HXUninstaller.exe`；自检改用 `解锁状态检查.bat`，卸载改用 `一键卸载.cmd` / 主脚本 `-Choice uninstall` 调用 `40HXInstaller.exe -uninstall`；6 个根目录 `.ps1` 移入 `scripts\`，`.bat`/`.cmd` 入口仍在根目录；恢复 `MBR转GPT.cmd` / `scripts\MBR转GPT.ps1`（MBR 系统盘先转 GPT）；体检新增系统盘 MBR/GPT 检测，MBR 时阻塞安装并给出转换指引/风险提示；清理未使用的 GSP 残留字段与 DEVID 提示行的参数拼接错误。安装菜单、EFI 与 Installer 未变；zip 约 3.9 MB。
 - **2026-12-25e**：更正 J1 显示说明——J1 原生 DP 直连 4K60（594 MHz）已验证；当前实时拓扑为 J1→HD TO USB DP 4K60 + J5→TCL HDMI 4K60。菜单、脚本、工具与 v317 EFI 与 d 相同。
