@@ -16,7 +16,7 @@
 | Gen3 原理 | v3 Rust FULL EFI 在开机阶段清三个 Gen3 disable fuse shadow；v317 还包含 7-Gate 显示、RT、DEVID 与 port_tls；Windows 侧 `RMPcieLinkSpeed=0x5` + 登录任务 `40HX PCIe Gen3 Bring-up` 通过 `nvlddmkm` RM 请求 Gen3 x16；**不加载第三方内核驱动** |
 | ReBAR | v317 EFI 内置 8 GiB BAR1 重定位（在 Gen3 XVE 策略后、PLM gate 关闭前）；通过 `\EFI\40HX\REBAR.CFG` 开关；选项 2/7 用 v3.1.5 `-rebar` 启用，选项 5 可手动重部署；选项 4 旧链仅旧 v3.0.0 EFI 使用 |
 | 官方驱动 + DEVID | v317 按有效 SM 数写 DEVID：36 SM→`1F07`（RTX 2070），34 SM→`1F06`（RTX 2060 SUPER）；上游验证官方 621.01，本机 621.14 + 1F07 实测 Gen3/显示/算力。旧 1F0B 驱动换 ID 后不再绑定 |
-| 显示 V17/V19 | `cat3399/cmp40hx-display-unlock`（MIT）。本包**不内置 VBIOS**；`显示补丁迁移.ps1` 由用户提供自己的 V17/V19，把 `vbios` + 上游 16 个 RM 键写到当前 40HX 显示类键。J1 DP 需开机时插线（V19 不支持热插拔） |
+| 显示 V17/V19 | `cat3399/cmp40hx-display-unlock`（MIT）。本包**不内置 VBIOS**；`显示补丁迁移.ps1` 由用户提供自己的 V17/V19，把 `vbios` + 上游 16 个 RM 键写到当前 40HX 显示类键。J1 DP 实测支持热插拔 |
 
 > 因此“本包完全不调用厂商安装器”只适用于旧 Gen2 主线；新 Gen3 入口会调用本包内 v3.1.5 安装器。Gen3 依赖 v3 EFI，无法继续用旧 OnlyEFI 实现。
 

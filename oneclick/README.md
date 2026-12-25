@@ -28,7 +28,9 @@
 > 64 位 MMIO 窗口只有约 2 GiB，8 GiB BAR1 放不下；打开后合并 EFI 首次选址 `0x400000000` 直接成功，
 > 算力 + Gen3 x16 + ReBAR 8 GiB 三全）。`解锁状态检查.bat` 会按颜色输出各项，并在末尾给出一行 `==== 结论 ====`。
 >
-> **2026-12-25b 更新（当前版本，重要）**：载荷升级为 **v3.1.5 工具 + v317 自定义 EFI**
+> **2026-12-25c 更正（当前版本）**：更正 J1 DP 说明——本机实测 V19/7-Gate + v317 + 官方 621.14 下 **J1 DP 支持热插拔**（拔掉再插上系统可识别）；v20261225b 中“必须开机时插线 / 不支持热插拔”的表述有误。工具/EFI 与 v20261225b 相同。
+>
+> **2026-12-25b 更新**：载荷升级为 **v3.1.5 工具 + v317 自定义 EFI**
 > （sha256 `eb73d5ddcbb48e4f0b9f9e72e8f1f4269864340378491848dea2d16bc6b2652b`，513,024 B）。
 > v317 = v3.0.0 基线 + v3.1.5 的 RT/TTU、+2 SM、7 个 speed-select、TPC、DEVID + cat3399 7-Gate 显示 +
 > 本仓库 ReBAR 顺序修复 + **port_tls（1F06/1F07 换 ID 后仍播种 TLS）**。
@@ -39,7 +41,7 @@
 >   换 ID 后旧 1F0B/魔改驱动不再绑定，40HX 先变状态码 28，装官方驱动（上游 621.01，本机 621.14 实测）后正常。
 > - 官方模式必须先**把显示器接核显/备用输出**再换 ID；完全关机换 ID → 装官方驱动 → 回来选 3 修 Gen3 → 再完全关机。
 > - 显示类键会随换 ID/驱动重装重建：用 V17/V19 显示覆盖的，装完官方驱动后运行 **`显示补丁迁移.cmd`**（提供你自己的 VBIOS）迁移到当前类键。
->   **J1 DP 必须在开机时已插好显示器，V19 不支持热插拔**；J5 DVI→HDMI 可作备用。
+>   **J1 DP 实测支持热插拔**（拔掉再插上系统可识别）；若拔插后无信号，先检查显示器输入源/DP 线并等待几秒。J5 DVI→HDMI 可作备用。
 > - `解锁状态检查.ps1` 已识别 `1F0B/1F06/1F07`、显示 DEVID 状态；会检测 GPU 占用（Chrome 等）并最多等待 20 秒，避免基准被拖低。
 > - **升级提示**：以前装过旧包（ESP 上是 v3.0.0/2fb5 EFI）的用户，先按当前模式重装 v317：**原生 1F0B 选 1/2，官方驱动/DEVID 选 6/7**；不要直接在旧部署上只选 3
 >   （v3.1.5 会校验 `-efi`，旧 EFI 不匹配会失败）。选项 4 旧链在 v317 上会被拒绝，请用 2/7/5。
@@ -168,7 +170,7 @@ v317 的 port_tls 修复保证换 ID 后端口 TLS 仍播种（`port_tls=true`�
   官方驱动模式**不能继续用绑在旧 1F0B 类键上的显示覆盖**，否则 40HX 无画面。
 - 不要把官方模式装在有**真正的 RTX 2070/2060 SUPER** 的同一台机器上：`1F07/1F06` 与零售卡设备 ID 相同，
   主脚本按 ID 识别，可能读错设备/改错类键；显示迁移脚本会按 `SUBSYS_88041043` / `CC_0302` 过滤，但整机其它工具不保证。
-- 物理显示器若接 J1 DP：**换 ID 后第一次开机时要保持 DP 线插着**（V19 下 J1 DP 不识别热插拔）；J5 DVI→HDMI 可备用。
+- 物理显示器若接 J1 DP：**本机实测支持热插拔**（拔掉再插上系统可识别）；若换 ID 后首次无画面，先查输入源/DP 线，J5 DVI→HDMI 可备用。
 - BitLocker 已关/暂停，Secure Boot 已关，确保能接受一次完全关机。
 
 **步骤**
@@ -188,7 +190,7 @@ v317 的 port_tls 修复保证换 ID 后端口 TLS 仍播种（`port_tls=true`�
    `RMHdcpOffload`、`RMDisableDispNotifyCfgCmd`、`RMEnableIMP`、`RmDisableDisplayMux`、`RMDisableOptimalPowerForPadlinkPll`、
    `RMDisableDispClkDisablement`、`RmDispLowPowerFeatures`、`RmDispInitLatencyDispclkOptimization`、
    `RMI2cValidatedPortMask`、`RMI2cRevalidateDdcPortWAR`；并删除 `RmDisableGsp`/`RmDisableDisplay`/`EdidLock`/`DevicesConnected`。
-6. **完全关机再开机**；如果显示器接的是 J1 DP，开机时保持线插着。登录后等约 15 秒，运行 `解锁状态检查.bat`。
+6. **完全关机再开机**；显示器接 J1 DP 也支持热插拔（实测拔掉再插上系统可识别）。登录后等约 15 秒，运行 `解锁状态检查.bat`。
    期望：设备 ID `1F07`/`1F06`、官方驱动、EFI 日志 `devid_swap=true devid=1f07`、`port_tls=true`、Gen3 x16、
    `ttu=1 ss_or=0 tpc_unlk=1 sms=36`；状态检查实测前先最小化 Chrome/关闭 GPU 占用程序。
 
@@ -200,7 +202,7 @@ v317 的 port_tls 修复保证换 ID 后端口 TLS 仍播种（`port_tls=true`�
 - 官方模式下 `-status` 能识别 1F07（实测 `GPU 40HX detected: true`）；`一键解锁40HX.bat` 的体检会推荐选项 3 刷新 Gen3。
 - `-nodevid-swap` 关闭 DEVID 后，下次开机 ID 回到 1F0B；要装回 1F0B/魔改驱动，显示覆盖需重新迁移到 1F0B 类键。
 - `一键卸载.cmd`（v3.1.5 卸载器）会删除 `DEVID.CFG`；卸载后官方驱动不再绑定 1F0B，需重装驱动/回滚显示。
-- 本机实测: 官方 621.14 + 1F07 + V19；J5 HDMI 4K60、J1 DP 实测可出图（开机时插线；当前经 DP→HD TO USB 接收链路）均可用；Gen3 x16、BAR1 8192 MiB、36 SM、dp4a 34.1 TOPS / WMMA 70.2 TFLOPS。
+- 本机实测: 官方 621.14 + 1F07 + V19；J5 HDMI 4K60、J1 DP 实测可出图（支持热插拔；当前经 DP→HD TO USB 接收链路）均可用；Gen3 x16、BAR1 8192 MiB、36 SM、dp4a 34.1 TOPS / WMMA 70.2 TFLOPS。
 - 若换 ID 后没有画面但设备正常：先确认显示覆盖已迁移、J1 DP 线插着开机；否则先接核显/备用输出排查，别再反复换 ID。
 
 ### 合并单 EFI（v317；选项 2/7 用内置 ReBAR，选项 5 手动部署）
@@ -255,7 +257,7 @@ Gen2 预置。生成的单 EFI 在：
   按当前模式重跑 1/2（原生）或 6/7（官方）即可。选项 5 只是同一 v317 的手动部署入口。
 - v317 包含 **+2 SM**（只对非缺陷芯片生效，34→36 SM）、**RT core**（`OPT_SM_TTU_EN=1`，DirectX 12 Ultimate / 12_2）、
   **7-Gate 显示解锁**（含 J5 GPIO 初始化）、**DEVID swap**（见“官方驱动 + DEVID 换 ID”）、ReBAR hook 和 port_tls 修复。
-  J1 原生 DP 还需 Windows 侧 V19 VBIOS/注册表覆盖，**不在 EFI 内**；用 `显示补丁迁移.cmd` 迁移，且 J1 DP 需开机时插线。
+  J1 原生 DP 还需 Windows 侧 V19 VBIOS/注册表覆盖，**不在 EFI 内**；用 `显示补丁迁移.cmd` 迁移；J1 DP 实测支持热插拔。
 - 验证是否开核/RT/DEVID（看 ESP `\EFI\40HX\LOGS\` 最新日志，或 `收集EFI日志.cmd`）：
   `GEN3_SHADOWS restored=… ttu=1 ss_or=0 tpc_unlk=1 sms=36` → 36 SM + RT 已开；`sms=34` → 芯片 TPC 有缺陷（正常）；
   `devid_swap=true devid=1f07` → 官方模式换 ID；`port_tls=true` → 端口 TLS 已播种；`DISPLAY_PROBE ran=true` → 7-Gate 显示探针已执行。
@@ -486,4 +488,5 @@ v317 已把 ReBAR 放到 Gen3 XVE 策略后、PLM gate 关闭前执行；在当�
   v3.1.5 + 7-Gate + ReBAR + port_tls 修复）；主脚本把安装/修复命令统一显式传 `-efi` 到 v317，新增选项 6/7
   （官方驱动 + DEVID 换 ID），识别 `1F06/1F07`；选项 1/2 不再回退到 v3.0.0 EFI，选项 2/7 用 v3.1.5 `-rebar`；
   新增 `显示补丁迁移.cmd/.ps1`；`解锁状态检查` 支持 1F06/1F07 并检测 GPU 占用等待 20 秒；清除旧链在 v317 上的误用。
-  本机实测：官方 621.14 + 1F07 + V19 显示覆盖，DP J1 需开机时插线；Gen3 x16、BAR1 8192 MiB、36 SM。
+  本机实测：官方 621.14 + 1F07 + V19 显示覆盖；Gen3 x16、BAR1 8192 MiB、36 SM。
+- **2026-12-25c**：更正 J1 DP 说明——本机实测 V19/7-Gate + v317 + 官方 621.14 下 J1 DP 支持热插拔（拔掉再插上系统可识别）；v20261225b 的“不支持热插拔 / 必须开机时插线”表述有误。工具/EFI 载荷与 b 相同。

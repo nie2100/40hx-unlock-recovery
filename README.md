@@ -33,7 +33,7 @@
 | ReBAR | BAR1 64 MiB | 8 GiB（可选，实验性） |
 | RT core | 0 | 34 个（`OPT_SM_TTU_EN=1`，DirectX 12 Ultimate / 12_2） |
 | SM / CUDA cores | 34 SM / 2176 | 36 SM / 2304（**仅非缺陷芯片**；缺陷 TPC 保持禁用，仍 34 SM） |
-| 显示输出（仅 ASUS CG161P 等带接口的板） | 无 | 7-Gate 显示探针 + J5 DVI-D→HDMI / J1 DP；Windows 侧还需 V19 VBIOS/注册表覆盖（**J1 DP 需开机时插着显示器，不支持热插拔**） |
+| 显示输出（仅 ASUS CG161P 等带接口的板） | 无 | 7-Gate 显示探针 + J5 DVI-D→HDMI / J1 DP；Windows 侧还需 V19 VBIOS/注册表覆盖（**J1 DP 实测支持热插拔**） |
 | 官方驱动 + DEVID（选项 6/7） | 1F0B / 魔改驱动 | 换 ID 为 1F07（RTX 2070，36 SM）或 1F06（RTX 2060 SUPER，34 SM），装官方 NVIDIA 驱动 + Gen3（可选 ReBAR）；先接核显/备用显示再冷启动 |
 
 > `+2 SM` 是否成功取决于芯片的 TPC 缺陷位，EFI 自动判断：日志里 `tpc_unlk=1 sms=36` = 开核成功；
@@ -41,8 +41,7 @@
 >
 >
 > 显示解锁的 J5/J1 已在本机 ASUS CMP 40HX 验证（Windows 侧启用 cat3399 的 V17/V19 VBIOS 覆盖 + 16 个 RM 键）：
-> J5 DVI→HDMI 4K60 可用；J1 原生 DP 在官方 621.14 + DEVID 1F07 + V19 下实测可出图（当前经 DP→HD TO USB 接收链路，EDID 正常），但 **必须在开机时已插好 DP 线**，
-> V19 下 J1 DP 不识别热插拔。本包只内置 EFI 的 7-Gate 探针；**不内置 VBIOS**，提供 `显示补丁迁移.cmd` 把用户自己的 V17/V19
+> J5 DVI→HDMI 4K60 可用；J1 原生 DP 在官方 621.14 + DEVID 1F07 + V19 下实测可出图（当前经 DP→HD TO USB 接收链路，EDID 正常）；本机实测 **J1 DP 支持热插拔**（拔掉再插上系统可识别）。本包只内置 EFI 的 7-Gate 探针；**不内置 VBIOS**，提供 `显示补丁迁移.cmd` 把用户自己的 V17/V19
 > VBIOS 与 16 个 RM 键迁移到当前活动显示类键（换 ID 或重装官方驱动后类键会重建）。上游资料见
 > [cat3399/cmp40hx-display-unlock](https://github.com/cat3399/cmp40hx-display-unlock)。
 
@@ -129,7 +128,7 @@
 
 | 平台 | 配置 | 结果 |
 |---|---|---|
-| **ASUS CMP 40HX（官方驱动 + DEVID 1F07）**（2026-12-25，本包当前构建） | SUBSYS 8804；官方 621.14；v317 EFI；V19 显示覆盖；J1 DP 实测出图（需开机时插线） | `GEN3_SHADOWS … ttu=1 ss_or=0 tpc_unlk=1 sms=36 devid_swap=true devid=1f07`、`gpu_tls=true port_tls=true`、`DISPLAY_PROBE ran=true`；CUDA 36 SM / `12_2`；dp4a 34.1 TOPS / WMMA 70.2 TFLOPS；Gen3 x16、BAR1 8192 MiB；DP 冷启动正常（需开机时插线）；V19 + 16 RM 键迁移到 1F07 类键后显示正常 |
+| **ASUS CMP 40HX（官方驱动 + DEVID 1F07）**（2026-12-25，本包当前构建） | SUBSYS 8804；官方 621.14；v317 EFI；V19 显示覆盖；J1 DP 实测出图（支持热插拔） | `GEN3_SHADOWS … ttu=1 ss_or=0 tpc_unlk=1 sms=36 devid_swap=true devid=1f07`、`gpu_tls=true port_tls=true`、`DISPLAY_PROBE ran=true`；CUDA 36 SM / `12_2`；dp4a 34.1 TOPS / WMMA 70.2 TFLOPS；Gen3 x16、BAR1 8192 MiB；DP 冷启动正常；热插拔可识别；V19 + 16 RM 键迁移到 1F07 类键后显示正常 |
 | **MSI Z370-A PRO (MS-7B48)**（2026-12-24） | BIOS `2.D3 Modified by dsanke`，Xeon E-2186G，PEG x16，驱动 621.72，VBIOS `90.06.67.00.04` | `CMPUNLOCKER-REBAR: RESULT Active … attempt=0`、`CMPUNLOCKER-GEN3: RESULT Ok(())`；`PCIe Gen3 x16 (max Gen3) | BAR1 8192 MiB | dp4a=24.7 TOPS WMMA_FP16=50.0 TFLOPS unlocked=true` |
 | X99（2026-12-22，案例来源机） | 40HX + 当时版合并 EFI（sha256 `e80d4e9f…`，含 down-search 选址回退） | 该机首启在 `0xA00000000` 被仲裁拒绝（`ApertureRejected`），据此加入 down-search 回退；此行为案例来源记录，本仓库可复核的完整实机证据为上表 Z370 与 ASUS 两台 |
 
@@ -149,7 +148,7 @@
 | **装完黑屏 1~2 分钟 / 设备管理器 40HX 代码 43** | `设备管理器 → 显示适配器 → 右键 40HX → 禁用设备 → 停 3~5 秒 → 启用设备` → 完全关机再开机 → 再跑 `解锁状态检查.bat` |
 | **开机后算力又掉了 / ESP 没有本次开机的日志** | 这次开机解锁固件没被执行：确认 `40HX Unlock` 在启动顺序第一、Fast Boot 关、CSM 关、完全关机（不是重启） |
 | **显示类键换了（换主板/换槽/换 ID/重装官方驱动后 max 只有 Gen2、任务 exit 1）** | Windows 会给新实例建新的显示类键。先跑 `一键解锁40HX.bat` 选 3（写新类键的 `RMPcieLinkSpeed=5` 并重建任务）；若用了 V17/V19 显示覆盖，再跑 `显示补丁迁移.cmd` 把 VBIOS/16 个 RM 键迁到当前类键，最后完全关机。`EnableGpuFirmware=0/1` 都可正常解锁、Gen3、ReBAR，别反复改 |
-| **7-Gate 跑了但显示器没画面 / J1 DP 没信号** | 本包 EFI 做显示探针；Windows 侧必须把用户的 V17/V19 VBIOS + 16 个 RM 键写到当前活动显示类键（换 ID/重装官方驱动后会重建）。先接回核显/备用输出，运行 `显示补丁迁移.cmd` 提供你现有的 VBIOS，再完全关机。**J1 DP 必须在开机时已插好显示器，V19 不识别热插拔**；J5 DVI→HDMI 是可用的备用输出。若换 ID 后还没有官方驱动，设备会是状态码 28，先装驱动。详见 `oneclick/README.md` 与 `cat3399/cmp40hx-display-unlock` |
+| **7-Gate 跑了但显示器没画面 / J1 DP 没信号** | 本包 EFI 做显示探针；Windows 侧必须把用户的 V17/V19 VBIOS + 16 个 RM 键写到当前活动显示类键（换 ID/重装官方驱动后会重建）。先接回核显/备用输出，运行 `显示补丁迁移.cmd` 提供你现有的 VBIOS，再完全关机。**J1 DP 实测支持热插拔**（拔掉再插上系统可识别）；若 J1 无信号，先检查显示器输入源/DP 线并等待几秒；J5 DVI→HDMI 是可用的备用输出。若换 ID 后还没有官方驱动，设备会是状态码 28，先装驱动。详见 `oneclick/README.md` 与 `cat3399/cmp40hx-display-unlock` |
 | **开核 / RT 没生效或日志没有 `ttu`/`sms`** | 新包所有标准安装选项都会部署 v317；若仍没有这些字段，说明 ESP 上还是旧 v3.0.0/v315 EFI。重新运行 `一键解锁40HX.bat` 选 **1**、**2** 或 **7** 部署 v317；选 5 也可手动部署 |
 | **选 6/7 换 ID 后设备变成“3D 视频控制器”、代码 28** | 正常现象：旧 1F0B/魔改驱动不再绑定，必须安装官方 NVIDIA 驱动。先把显示器接核显/备用输出，完全关机再开机让 EFI 换 ID，装官方驱动（本机 621.14 实测），然后回来选 3 修 Gen3，再完全关机。`-nodevid-swap` 可回退（见下） |
 | **状态检查算力/显存/带宽偏低（但解锁项是绿色）** | 先最小化 Chrome/浏览器并关闭视频、游戏、渲染等 GPU 占用程序；Chrome 开着会占 33–36% GPU，导致基准偏低。v317 状态检查会检测占用并等待最多 20 秒，仍占用时结果会提示不可按真实算力看 |
@@ -222,7 +221,7 @@ INVENTORY.txt / LICENSE / THIRD_PARTY.md
 - **7-Gate 显示**：EFI 把 Gen3 的 3 个 PLM 门扩为 7 个（加 `FLOORSWEEP`、PMGR `E5C4`/`E2B0`/`E2B4`），
   执行 `DISPLAY_PROBE`（清显示熔丝影子 + J5 GPIO 初始化）；J5 HDMI/J1 DP 的 Windows 侧 VBIOS/注册表
   部分不在 EFI 内。本包的 `显示补丁迁移.cmd` 可把用户自己的 V17/V19 VBIOS + 16 个 RM 键写到当前活动类键；
-  **J1 DP 必须在开机时已插着显示器**（V19 不支持热插拔）。
+  **J1 DP 实测支持热插拔**（拔掉再插上系统可识别）。
 - **ReBAR 8 GiB**：只能在开机 EFI 阶段做。v317 EFI 用 `run_with_hook` 把 ReBAR 放到 Gen3 XVE 策略写完、
   PLM gate 尚未关闭的窗口：把 XVE sizeField 置 13（8 GiB）、重编 64 位 BAR1 与上游桥预取窗口，读 VRAM 校验通过
   才保留；首个候选失败时从桥窗口向下按 8 GiB 逐块 down-search（X99 平台用得到）。失败整体回滚，算力/Gen3 不受影响。

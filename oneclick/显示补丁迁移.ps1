@@ -5,7 +5,7 @@
 #   · 只接受 40HX 设备（ASUS SUBSYS_88041043，或 HardwareID 含 CC_0302），不会误改真正的 RTX 2070/2060 SUPER
 #   · 不内置 VBIOS：由你提供自己的 V17/V19 文件（327168 字节，55 AA 开头）
 #   · 先 reg export 备份当前类键，再写 vbios + 16 个 RM 键，逐项读回校验
-#   · 需要管理员；写完必须完全关机再开机。J1 DP 需要在开机时插着显示器（不支持热插拔）。
+#   · 需要管理员；写完必须完全关机再开机。J1 DP 本机实测支持热插拔。
 # 原理与 V17/V19 来源：cat3399/cmp40hx-display-unlock（MIT）
 # =============================================================================
 param(
@@ -157,7 +157,7 @@ try {
   if ($done -eq 0) { Fail '没有写入任何类键' }
   Say ('完成：已迁移 ' + $done + ' 个 40HX 显示类键。') 'Green'
   Say '必须【完全关机】再开机（不是“重启”），Windows 才会用新 VBIOS/注册表重新初始化显示。' 'Yellow'
-  Say 'J1 DP（原生 DisplayPort）在当前 V19 + 7-Gate 方案下需要开机时就插着显示器，不支持热插拔；J5 DVI→HDMI 可作备用。' 'Yellow'
+  Say 'J1 DP（原生 DisplayPort）在本机 V19 + 7-Gate 方案下实测支持热插拔（拔掉再插上系统可识别）；J5 DVI→HDMI 可作备用。' 'Yellow'
   Say '如果以后更新/重装官方驱动导致显示类键重建，需要重新运行本工具迁移。' 'Gray'
   Say ('本次日志: ' + $script:Log) 'Gray'
   exit 0
