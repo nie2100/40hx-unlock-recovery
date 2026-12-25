@@ -3,7 +3,8 @@
 # 显示补丁迁移.ps1 —— 把 V17/V19 显示覆盖迁移到当前活动的 40HX 显示类键
 #   · 用于 DEVID 换 ID（1F0B -> 1F07/1F06）或官方驱动重装后，显示类键被重建的情况
 #   · 只接受 40HX 设备（ASUS SUBSYS_88041043，或 HardwareID 含 CC_0302），不会误改真正的 RTX 2070/2060 SUPER
-#   · 不内置成品 VBIOS：可直接提供自己的原版 40HX VBIOS（1MB 整颗备份或 327KB 镜像），本脚本自动生成 V19 后迁移；已有 V17/V19 也可直接使用
+#   · 不内置成品 VBIOS：优先通过 NVIDIA NvAPI 读取当前运行的 VBIOS 映像并自动生成 V19；读取失败时可直接提供自己的原版
+#     40HX VBIOS（1MB 整颗备份或 327KB 镜像），已有 V17/V19 也可直接使用
 #   · 先 reg export 备份当前类键，再写 vbios + 16 个 RM 键，逐项读回校验
 #   · 需要管理员；写完必须完全关机再开机。J1 DP 本机实测支持热插拔。
 # 原理与 V17/V19 来源：cat3399/cmp40hx-display-unlock（MIT）
@@ -27,6 +28,80 @@ function Get-Sha256Hex([byte[]]$b) {
   try { return [BitConverter]::ToString($h.ComputeHash($b)).Replace('-', '').ToLowerInvariant() } finally { $h.Dispose() }
 }
 
+function Read-CurrentVbiosNvapi {
+  try {
+    if (-not ('NvApiVbiosReader' -as [type])) {
+      Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public static class NvApiVbiosReader {
+  [DllImport("nvapi64.dll", CallingConvention = CallingConvention.Cdecl)]
+  private static extern IntPtr nvapi_QueryInterface(uint id);
+
+  [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int InitFn();
+  [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int EnumFn(IntPtr[] handles, out uint count);
+  [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int PciFn(IntPtr gpu, out uint dev, out uint sub, out uint rev, out uint ext);
+  [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int GetVbiosFn(IntPtr gpu, ref NV_GPU_VBIOS_IMAGE image);
+
+  [StructLayout(LayoutKind.Sequential)]
+  private struct NV_GPU_VBIOS_IMAGE {
+    public uint version;
+    public uint size;
+    public IntPtr buffer;
+  }
+
+  public static byte[] Read() {
+    IntPtr initPtr = nvapi_QueryInterface(0x0150E828);
+    IntPtr enumPtr = nvapi_QueryInterface(0xE5AC921F);
+    IntPtr pciPtr = nvapi_QueryInterface(0x2DDFB66E);
+    IntPtr getPtr = nvapi_QueryInterface(0xFC13EE11);
+    if (initPtr == IntPtr.Zero || enumPtr == IntPtr.Zero || pciPtr == IntPtr.Zero || getPtr == IntPtr.Zero) return null;
+
+    var init = (InitFn)Marshal.GetDelegateForFunctionPointer(initPtr, typeof(InitFn));
+    if (init() != 0) return null;
+
+    var enumerate = (EnumFn)Marshal.GetDelegateForFunctionPointer(enumPtr, typeof(EnumFn));
+    var getPci = (PciFn)Marshal.GetDelegateForFunctionPointer(pciPtr, typeof(PciFn));
+    var getVbios = (GetVbiosFn)Marshal.GetDelegateForFunctionPointer(getPtr, typeof(GetVbiosFn));
+    var handles = new IntPtr[64];
+    uint count = 0;
+    if (enumerate(handles, out count) != 0) return null;
+
+    for (uint i = 0; i < count; i++) {
+      uint dev, sub, rev, ext;
+      if (handles[i] == IntPtr.Zero || getPci(handles[i], out dev, out sub, out rev, out ext) != 0) continue;
+      uint vendor = dev & 0xFFFFu;
+      uint device = (dev >> 16) & 0xFFFFu;
+      if (vendor != 0x10DEu || sub != 0x88041043u) continue;
+      if (device != 0x1F0Bu && device != 0x1F07u && device != 0x1F06u) continue;
+
+      uint bufferSize = 0xFA000u;
+      IntPtr buffer = Marshal.AllocHGlobal((int)bufferSize);
+      try {
+        var image = new NV_GPU_VBIOS_IMAGE { version = 0x00020010u, size = bufferSize, buffer = buffer };
+        if (getVbios(handles[i], ref image) != 0 || image.size == 0 || image.size > bufferSize) continue;
+        var bytes = new byte[(int)image.size];
+        Marshal.Copy(buffer, bytes, 0, (int)image.size);
+        return bytes;
+      } finally {
+        Marshal.FreeHGlobal(buffer);
+      }
+    }
+    return null;
+  }
+}
+'@
+    }
+    $bytes = [NvApiVbiosReader]::Read()
+    if ($null -eq $bytes -or $bytes.Length -eq 0) { return $null }
+    return $bytes
+  } catch {
+    Say ('[提示] NvAPI 读取当前 VBIOS 失败：' + $_.Exception.Message) 'Yellow'
+    return $null
+  }
+}
+
 try {
   $id = [Security.Principal.WindowsIdentity]::GetCurrent()
   $pr = New-Object Security.Principal.WindowsPrincipal($id)
@@ -40,13 +115,23 @@ try {
   Say '============================================================'
   if ($DryRun) { Say '模式：DryRun（只检查，不写注册表/不备份）' 'Yellow' }
 
+  if ([string]::IsNullOrWhiteSpace($VbiosPath) -and -not $DryRun) {
+    $nvapiBytes = Read-CurrentVbiosNvapi
+    if ($null -ne $nvapiBytes -and $nvapiBytes.Length -gt 0) {
+      $autoPath = Join-Path $script:Here ('运行中VBIOS备份-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.rom')
+      [IO.File]::WriteAllBytes($autoPath, $nvapiBytes)
+      $VbiosPath = $autoPath
+      Say ('未提供 VBIOS；已通过 NvAPI 读取当前运行 VBIOS（' + $nvapiBytes.Length + ' 字节）: ' + $autoPath) 'Green'
+    }
+  }
+
   if ([string]::IsNullOrWhiteSpace($VbiosPath)) {
     $generated = Join-Path $script:Here '显示覆盖-V19.rom'
     if (Test-Path -LiteralPath $generated -PathType Leaf) {
       $answer = Read-Host ('检测到 ' + $generated + '；直接回车使用，或输入原版 40HX VBIOS / 其他 V17/V19 路径')
       if ([string]::IsNullOrWhiteSpace($answer)) { $VbiosPath = $generated } else { $VbiosPath = $answer }
     } else {
-      $VbiosPath = Read-Host '请把原版 40HX VBIOS（1MB 整颗备份或 327KB 镜像）或已有 V17/V19 拖进本窗口后回车'
+      $VbiosPath = Read-Host 'NvAPI 自动读取未成功；请把原版 40HX VBIOS（1MB 整颗备份或 327KB 镜像）或已有 V17/V19 拖进本窗口后回车'
     }
   }
   $VbiosPath = ([string]$VbiosPath).Trim().Trim('"').Trim("'")

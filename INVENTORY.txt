@@ -1,7 +1,7 @@
 014ac1e5bd011b010934c7782de365e7       320  .gitattributes
 94b58289174c13a959a041eb92387d8c      6786  LICENSE
-ffe8f31bd611e78b882a1ed9a253cd85     31650  README.md
-3ea031dacefe257c40f7b6ec8033b5db     17491  THIRD_PARTY.md
+1f1a956585cbaf374a71f21d4dcf824e     32063  README.md
+0a86b57fea9b5f4e1c501eacdd5c0f1c     17757  THIRD_PARTY.md
 aa031f9a2089a7dfed24bcac9f591339      2594  archive/README.md
 cc4a3adb52affbf9789a2af60fc95836      1025  archive/oneclick-旧Gen2-20261219a/GSP体检.cmd
 041a1958ced3557eb9a3ee1913f7d973    223416  archive/oneclick-旧Gen2-20261219a/Install-40HXUnlock.ps1
@@ -318,8 +318,8 @@ d0e1d59162592f48968adc4704f34885      8911  archive/移出一键包-20261225/gen
 44a0aeba0f4fccce2819a7fd116bb5a7     17555  archive/移出一键包-20261225/gen3-custom-20261224b/source/core/src/rebar.rs
 94b58289174c13a959a041eb92387d8c      6786  oneclick/LICENSE
 1b363ff47e420d47c96413a6c87c90fb      2184  oneclick/MBR转GPT.cmd
-4fce0de9691a8a60dec9287512ae022d     37434  oneclick/README.md
-f24107bb774ef9edffc67916af9ebf6d     17558  oneclick/THIRD_PARTY.md
+4614d47aba3e9794d027778ab1299825     38165  oneclick/README.md
+61cb5e8c8dd1011f09b514702ec943b1     17824  oneclick/THIRD_PARTY.md
 a8ef20d5a1e8d3a3ba97ddc81b257b2d    373492  oneclick/payload/EFI/40HXUNLK-REBAR-CHAIN.EFI
 19d4ff76196a96d6d377afe0defb554c    513024  oneclick/payload/gen3-custom/40HXUNLK.EFI
 81a970272befead4f4d30449ba0de3a3      1064  oneclick/payload/gen3-custom/SHA256.txt
@@ -351,7 +351,7 @@ ddbb288acbdebb1fe95ce719aa95feaf      2088  oneclick/payload/gen3/copy_efi_verif
 21c02635796714ba448763a640c1768f     14855  oneclick/scripts/启用合并Gen3-ReBAR.ps1
 3528021d7bdf954852ce59831ae0d429     34413  oneclick/scripts/启用旧ReBAR-Gen3.ps1
 dcf9579b0eba7018214bf251b58e3b29      8212  oneclick/scripts/收集EFI日志.ps1
-4248db2d5ebe10fd188cc740b0a10d5f     13340  oneclick/scripts/显示补丁迁移.ps1
+8d85b03ceb116aa301493b91e4d83170     17020  oneclick/scripts/显示补丁迁移.ps1
 ecb440b163f7a0ed6ec685490840e5e8     15591  oneclick/scripts/生成显示VBIOS.ps1
 f7d3ffe9609cb2fc3ced7b7f3a29e16e     33536  oneclick/scripts/解锁状态检查.ps1
 395becbaf9f818a6877d299dde7cc66c      1423  oneclick/一键修复Gen3.cmd

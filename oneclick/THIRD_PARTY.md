@@ -129,4 +129,6 @@
 | `WinRing0x64.sys` / `inpoutx64.sys` / `inpoutx64.dll` | 各自原作者 | 自带数字签名，按 base64 文本原样分发 |
 | `ThrottleStop.sys`（历史记录） | 原作者 | 曾按 base64 文本分发；2026-10-12 起退役，不再随包分发 |
 
+> **NvAPI**：`显示补丁迁移.ps1` 会调用系统已安装 NVIDIA 驱动提供的 `nvapi64.dll`，只读获取当前运行的 VBIOS 映像（用于生成/迁移 V19）。本包不随包分发 NVIDIA 的 `nvapi64.dll`、`nvflash64.exe` 或其他专有工具。
+
 > 若你是上游作者／权利人或认为本文件记录有误，请提 issue：核实后我们立即修正、或按要求移除相应内容。

@@ -7,13 +7,13 @@
 
 > **想换官方 NVIDIA 驱动，就选 2（带 ReBAR）或 5（不带 ReBAR）。** 这是很多人最终会选的路线，也是步骤最多的一条；建议先按下面顺序操作。完整细节和故障排查见 [官方驱动 + DEVID 换 ID（选项 2/5）](oneclick/README.md#官方驱动--devid-换-id选项-25)。
 >
-> **准备**：显示器先接主板核显/备用输出；准备 DDU 和官方 NVIDIA 驱动（621.01+，本机 621.14 实测）；需要解锁 DP、DVI 输出口的，先准备自己的原版 40HX VBIOS（327KB 镜像或 1MB 整颗备份；本包会自动生成 V19，不内置成品 ROM）。
+> **准备**：显示器先接主板核显/备用输出；准备 DDU 和官方 NVIDIA 驱动（621.01+，本机 621.14 实测）；需要解锁 DP、DVI 输出口的，不用先手动备份 VBIOS：收尾会通过 NvAPI 自动读取当前运行 VBIOS 并生成 V19（读取失败才用你提供的原版 327KB/1MB，或包根已有的 `显示覆盖-V19.rom`）。
 >
 > 1. 双击 `一键解锁40HX.bat`，选 **2**（带 ReBAR）或 **5**（不带 ReBAR），按提示输入 `DEVID`。脚本写 v317 EFI、Gen3 策略和 `DEVID.CFG=1`（选 2 还写 `REBAR.CFG=1`）。
 > 2. **完全关机再开机**（不是“重启”）。EFI 把 PCI ID 换成 `1F07`（36 SM）或 `1F06`（34 SM）；进 Windows 后 40HX 会变成“3D 视频控制器”/状态码 28，这是正常现象。
 > 3. 用 **DDU** 完全卸载旧 NVIDIA/魔改驱动（不要覆盖安装）。
 > 4. 安装官方 NVIDIA 驱动；设备名应变成 **RTX 2070** / **RTX 2060 SUPER**、状态码 0。不要再用 1F0B 魔改驱动。
-> 5. 运行 **`官方驱动收尾.cmd`**：自动给新的 `1F07/1F06` 类键修复 Gen3，并自动生成/迁移 V19 显示覆盖（需要你的原版 VBIOS；包根已有 `显示覆盖-V19.rom` 时直接使用）。不接显示器的，只运行 `一键修复Gen3.cmd`。
+> 5. 运行 **`官方驱动收尾.cmd`**：自动给新的 `1F07/1F06` 类键修复 Gen3，并自动读取当前运行 VBIOS、生成/迁移 V19 显示覆盖（读取失败时才用你的原版 VBIOS；包根已有 `显示覆盖-V19.rom` 时直接使用）。不接显示器的，只运行 `一键修复Gen3.cmd`。
 > 6. **完全关机再开机**；登录后等约 15 秒，双击 `解锁状态检查.bat`。选 2 的确认 BAR1 = 8192 MiB；选 5 不启用 ReBAR；J1 DP 实测支持热插拔。
 >
 > **DVI 口注意**：J5 DVI 口解锁后实际输出的是 HDMI 2.0 信号；接 HDMI 显示器需要 DVI→HDMI 转接头才能正常使用；J1 是 DP 输出。
@@ -50,7 +50,7 @@
 | ReBAR | BAR1 64 MiB | 8 GiB（可选，实验性） |
 | RT core | 0 | 与有效 SM 数一致：`sms=36` → 36 个、`sms=34` → 34 个（`OPT_SM_TTU_EN=1`，DirectX 12 Ultimate / 12_2） |
 | SM / CUDA cores | 34 SM / 2176 | 36 SM / 2304（**仅非缺陷芯片**；缺陷 TPC 保持禁用，仍 34 SM） |
-| 显示输出（仅 ASUS CG161P 等带接口的板） | 无 | 7-Gate 显示探针 + J5 DVI-D / J1 DP；J5 DVI 口实际输出 HDMI 2.0 信号，接 HDMI 显示器需 DVI→HDMI 转接头；Windows 侧还需用原版 VBIOS 生成 V19 并写注册表覆盖（**J1 原生 DP 直连 4K60 已验证；J1 DP 实测支持热插拔**） |
+| 显示输出（仅 ASUS CG161P 等带接口的板） | 无 | 7-Gate 显示探针 + J5 DVI-D / J1 DP；J5 DVI 口实际输出 HDMI 2.0 信号，接 HDMI 显示器需 DVI→HDMI 转接头；Windows 侧由收尾自动读取当前运行 VBIOS、生成 V19 并写注册表覆盖（读取失败时才用原版）（**J1 原生 DP 直连 4K60 已验证；J1 DP 实测支持热插拔**） |
 | 官方驱动 + DEVID（选项 2/5） | 1F0B / 魔改驱动 | 换 ID 为 1F07（RTX 2070，36 SM）或 1F06（RTX 2060 SUPER，34 SM），装官方 NVIDIA 驱动 + 算力 + Gen3（可选 ReBAR）；先接核显/备用显示再冷启动，换 ID 后先用 DDU 卸旧驱动再装官方驱动 |
 
 > `+2 SM` 是否成功取决于芯片的 TPC 缺陷位，EFI 自动判断：日志里 `tpc_unlk=1 sms=36` = 开核成功；
@@ -62,7 +62,7 @@
 > **光追与 DX12 Feature Level 12_2**：RT core 提供硬件光线追踪（光追）；DX12 Feature Level 12_2（DX12 Ultimate）是 Windows API 特性等级，包含光追以及 Mesh Shader、VRS 等。本包开启 RT core 后 `dxdiag` 可报告 12_2；两者相关但不等同。
 >
 > 显示解锁的 J5/J1 已在本机 ASUS CMP 40HX 验证（Windows 侧启用 cat3399 的 V17/V19 VBIOS 覆盖 + 16 个 RM 键）：
-> J5 DVI→HDMI 4K60 可用（DVI 口实际输出 HDMI 2.0 信号，需 DVI→HDMI 转接头）；**J1 原生 DP 直连 4K60（594 MHz）已验证**（Windows + V19，实测 0 次 HPD 掉线）；当前实时拓扑为 J5→TCL HDMI 4K60（594 MHz）与 J1→HD TO USB DP 4K60（297 MHz）同时活动；本机实测 **J1 DP 支持热插拔**（拔掉再插上系统可识别）。本包只内置 EFI 的 7-Gate 探针；**不内置成品 VBIOS**，提供 `官方驱动收尾.cmd`（自动完成 Gen3 + 用原版 VBIOS 生成/迁移 V19）
+> J5 DVI→HDMI 4K60 可用（DVI 口实际输出 HDMI 2.0 信号，需 DVI→HDMI 转接头）；**J1 原生 DP 直连 4K60（594 MHz）已验证**（Windows + V19，实测 0 次 HPD 掉线）；当前实时拓扑为 J5→TCL HDMI 4K60（594 MHz）与 J1→HD TO USB DP 4K60（297 MHz）同时活动；本机实测 **J1 DP 支持热插拔**（拔掉再插上系统可识别）。本包只内置 EFI 的 7-Gate 探针；**不内置成品 VBIOS**，提供 `官方驱动收尾.cmd`（自动完成 Gen3 + 自动读取当前 VBIOS 生成/迁移 V19）
 > VBIOS 与 16 个 RM 键迁移到当前活动显示类键（换 ID 或重装官方驱动后类键会重建）。上游资料见
 > [cat3399/cmp40hx-display-unlock](https://github.com/cat3399/cmp40hx-display-unlock)。
 
@@ -122,7 +122,7 @@
 > 选项 3 之后需要传 `-efi`（本包 `一键修复Gen3.cmd` 已自动传）用 `-gen3-enable` 补设置。
 >
 > 选项 2/5 的官方驱动流程详见 [`oneclick/README.md`](oneclick/README.md#官方驱动--devid-换-id选项-25)：换 ID（完全关机）→ DDU 卸载旧驱动 → 装官方驱动 →
-> 运行 `官方驱动收尾.cmd`（自动修复 Gen3，并用原版 VBIOS 生成/迁移 V19 显示覆盖）→ 完全关机再开机 → 解锁状态检查。
+> 运行 `官方驱动收尾.cmd`（自动修复 Gen3，并自动读取当前 VBIOS 生成/迁移 V19 显示覆盖）→ 完全关机再开机 → 解锁状态检查。
 
 > **为什么仍保留 `40HXInstaller.exe`？** `40HXUNLK.EFI` 只是开机阶段执行的 v317 EFI；Windows 侧写 ESP、更新 `bootx64.efi`、注册并置首固件启动项、注册 Gen3 登录任务、写注册表/RM 配置、切换 DEVID/ReBAR 与内置 `-uninstall`，都由这个安装引擎完成。彻底移除它需要重写整套部署/卸载逻辑，本版不移除。
 
@@ -174,7 +174,7 @@
 | **装完黑屏 1~2 分钟 / 设备管理器 40HX 代码 43** | `设备管理器 → 显示适配器 → 右键 40HX → 禁用设备 → 停 3~5 秒 → 启用设备` → 完全关机再开机 → 再跑 `解锁状态检查.bat` |
 | **开机后算力又掉了 / ESP 没有本次开机的日志** | 这次开机解锁固件没被执行：确认 `40HX Unlock` 在启动顺序第一、Fast Boot 关、CSM 关、完全关机（不是重启） |
 | **显示类键换了（换主板/换槽/换 ID/重装官方驱动后 max 只有 Gen2、任务 exit 1）** | Windows 会给新实例建新的显示类键。运行 `官方驱动收尾.cmd`（自动写新类键的 `RMPcieLinkSpeed=5`、重建任务，并把 VBIOS/16 个 RM 键迁到当前类键），最后完全关机。`EnableGpuFirmware=0/1` 都可正常解锁、Gen3、ReBAR，别反复改 |
-| **7-Gate 跑了但显示器没画面 / J1 DP 没信号** | 本包 EFI 做显示探针；Windows 侧必须把用户的 V17/V19 VBIOS + 16 个 RM 键写到当前活动显示类键（换 ID/重装官方驱动后会重建）。先接回核显/备用输出，运行 `官方驱动收尾.cmd`（用你的原版 VBIOS 生成 V19 并迁移），然后完全关机。**J1 DP 实测支持热插拔**（拔掉再插上系统可识别）；若 J1 无信号，先检查显示器输入源/DP 线并等待几秒；J5 DVI→HDMI 是可用的备用输出（DVI 口输出 HDMI 2.0 信号，需 DVI→HDMI 转接头）。若换 ID 后还没有官方驱动，设备会是状态码 28，先装驱动。详见 `oneclick/README.md` 与 `cat3399/cmp40hx-display-unlock` |
+| **7-Gate 跑了但显示器没画面 / J1 DP 没信号** | 本包 EFI 做显示探针；Windows 侧必须把用户的 V17/V19 VBIOS + 16 个 RM 键写到当前活动显示类键（换 ID/重装官方驱动后会重建）。先接回核显/备用输出，运行 `官方驱动收尾.cmd`（自动读取当前 VBIOS 生成 V19 并迁移，读取失败时才用你的原版），然后完全关机。**J1 DP 实测支持热插拔**（拔掉再插上系统可识别）；若 J1 无信号，先检查显示器输入源/DP 线并等待几秒；J5 DVI→HDMI 是可用的备用输出（DVI 口输出 HDMI 2.0 信号，需 DVI→HDMI 转接头）。若换 ID 后还没有官方驱动，设备会是状态码 28，先装驱动。详见 `oneclick/README.md` 与 `cat3399/cmp40hx-display-unlock` |
 | **开核 / RT 没生效或日志没有 `ttu`/`sms`** | 新包所有标准安装选项都会部署 v317；若仍没有这些字段，说明 ESP 上还是旧 v3.0.0/v315 EFI。重新运行 `一键解锁40HX.bat` 选 **1**、**2**、**4** 或 **5** 部署 v317；旧手动辅助脚本仍可单独运行 |
 | **选 2/5 换 ID 后设备变成“3D 视频控制器”、代码 28** | 正常现象：旧 1F0B/魔改驱动不再绑定。先把显示器接核显/备用输出，完全关机再开机让 EFI 换 ID，然后用 **DDU 完全卸载旧 NVIDIA/魔改驱动** 再装官方驱动（本机 621.14 实测），再运行 `官方驱动收尾.cmd`，最后完全关机。`-nodevid-swap` 可回退（见下） |
 | **状态检查算力/显存/带宽偏低（但解锁项是绿色）** | 先最小化 Chrome/浏览器并关闭视频、游戏、渲染等 GPU 占用程序；Chrome 开着会占 33–36% GPU，导致基准偏低。v317 状态检查会检测占用并等待最多 20 秒，仍占用时结果会提示不可按真实算力看 |
@@ -196,7 +196,7 @@
 - 关闭 DEVID 回 1F0B（官方模式回退）：管理员运行
   `payload\gen3\40HXInstaller.exe -nodevid-swap -lang zh -efi payload\gen3-custom\40HXUNLK.EFI`，完全关机再开机，
   再装回 1F0B/魔改驱动；如果用了 V17/V19 显示覆盖，需把显示补丁迁回 1F0B 类键（`显示补丁迁移.cmd` 会自动匹配当前设备）。
-- 官方驱动收尾：`官方驱动收尾.cmd`（自动 Gen3 + 显示输出解锁：用你的原版 40HX VBIOS 生成/迁移 V19；底层也会调用 `显示补丁迁移.cmd`）。
+- 官方驱动收尾：`官方驱动收尾.cmd`（自动 Gen3 + 显示输出解锁：自动读取当前运行 VBIOS 生成/迁移 V19，失败时才用原版；底层也会调用 `显示补丁迁移.cmd`）。
 
 ---
 
@@ -211,9 +211,9 @@ oneclick/                       ★ 一键包（装机器只用这里）
    一键卸载.cmd                卸载（先回滚链/合并 EFI，再用 40HXInstaller -uninstall 清理）
    启用合并Gen3-ReBAR.cmd      旧版手动入口：部署 v317 合并 EFI（已不在菜单）
    启用旧ReBAR-Gen3.cmd        旧版 ReBAR 链（已不在菜单；仅旧 v3.0.0 EFI 用）
-   生成显示VBIOS.cmd            用自己的原版 40HX VBIOS 生成 V19（也支持 v17/v16）
-   官方驱动收尾.cmd            官方驱动装好后一键收尾：Gen3 + 显示输出解锁
-   显示补丁迁移.cmd            把 V17/V19 VBIOS + 16 个 RM 键迁到当前 40HX 显示类键
+   生成显示VBIOS.cmd            用自己提供的原版 40HX VBIOS 生成 V19（也支持 v17/v16）
+   官方驱动收尾.cmd            官方驱动装好后一键收尾：Gen3 + 显示输出解锁（NvAPI 自动读取当前 VBIOS）
+   显示补丁迁移.cmd            把当前/用户 V17/V19 VBIOS + 16 个 RM 键迁到当前 40HX 显示类键（优先 NvAPI 读取）
    恢复合并前EFI.cmd / 恢复Gen3原引导.cmd
    收集EFI日志.cmd             收 ESP 的 EFI 日志（只读）
    MBR转GPT.cmd                MBR 系统盘转 GPT（mbr2gpt 官方工具的安全包装）
@@ -277,8 +277,7 @@ INVENTORY.txt / LICENSE / THIRD_PARTY.md
   TPC/TTU/speed-select/DEVID 改动；https://github.com/Cyridd/cmpunlocker ，源码源自 `PZH1gdmu/CMP40HX-Unlock`）。
   本仓库的 port_tls 修复（v317）与 ReBAR 顺序修复也在 `payload\gen3-custom\source\` 中。
 - **7-Gate 显示解锁补丁与 V17/V19 参数**：`cat3399/cmp40hx-display-unlock`（MIT；
-  https://github.com/cat3399/cmp40hx-display-unlock）。本包不内置成品 VBIOS；`scripts\生成显示VBIOS.ps1` 从用户自己的原版 VBIOS 生成 V19，`scripts\显示补丁迁移.ps1` 把用户提供的
-  V17/V19 镜像与上游 16 个 RM 键迁移到当前类键；V19 参考 SHA256 等见上游项目。
+  https://github.com/cat3399/cmp40hx-display-unlock）。本包不内置成品 VBIOS；`scripts\显示补丁迁移.ps1` 会调用系统 NVIDIA NvAPI 读取当前运行映像，交给 `scripts\生成显示VBIOS.ps1` 生成 V19，也可由用户提供原版 327KB/1MB 文件；随后把当前/提供的 V17/V19 镜像与上游 16 个 RM 键迁移到当前类键。V19 参考 SHA256 等见上游项目。
 - **旧 Gen2 方案与早期 OnlyEFI**：`PZH1gdmu/CMP40HX-Unlock`、`BardKing-CN/CMP40HX-Unlock-OnlyEFI`（MIT；已归档）。
 - 本仓库自己写的脚本与文档（`Copyright (c) 2026 nie2100`）：**保留所有权利**（可自用、备份、修改；未经作者书面许可
   不得再分发、二次打包或转卖）。上游部分为 MIT，边界与逐项来源见 `THIRD_PARTY.md`、`LICENSE`，以及
