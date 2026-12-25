@@ -20,55 +20,6 @@
 >
 > 若体检已显示换 ID 成功且官方驱动状态码 0，可跳过第 3-4 步，直接运行 **`官方驱动收尾.cmd`**（第 5 步）；同一台机器还有真正的 RTX 2070/2060 SUPER 时不要用 DEVID 模式。
 
-> **2026-12-22 变更**：本包原来的 PCIe **Gen2** 方案（WinRing0x64 / inpoutx64 直写 PCIe 寄存器 +
-> `CMP40HX Gen2 PostBind` 开机任务）已整套替换为 **CMP40HX-Windows-v3.0.0 的 Gen3 方案**：
->
-> 1. **v3 Rust FULL EFI**：开机清掉三个 Gen3 disable fuse shadow，同时继续解锁算力
-> 2. **Windows 侧**：`RMPcieLinkSpeed=0x5` + 计划任务 `40HX PCIe Gen3 Bring-up`
->    （登录后 15 秒由 `nvlddmkm` RM 把链路切到 Gen3 x16）
-> 3. **ReBAR**：官方 v3.0.0 的 `app/src/unlock.rs` 在 Gen3 完成、`restore_gates` 关闭三个 PLM gate
->    之后才调用 ReBAR；此时 ReBAR 的 XVE 配置写入会失败（`XveRejected`），BAR1 保持 64 MiB。
->    v317 EFI 内置该 ReBAR hook，在 Gen3 XVE 策略后、PLM 关门之前执行 ReBAR，并带 down-search 选址回退
->    （处理 X99 上 0xA00000000 不被路由的 `ApertureRejected`）；当前 1/2 通过 v3.1.5 `-rebar` 启用，旧手动合并脚本（不在菜单）可重部署同一 v317 EFI。旧完整 EFI 链只保留独立辅助脚本（仅旧 v3.0.0 EFI 需要，v317 会拒绝；不建议作为最终方案）。
->
-> 全程**不加载第三方内核驱动**，不再需要停 ACE、不再部署 WinRing0/ThrottleStop/inpoutx64。
->
-> **算力解锁**和 **ReBAR 8 GiB** 两个功能仍然保留（当前菜单 1/2/4/5；旧回退/手动入口改为独立 `.cmd`），
-> Gen3 解锁必须用带 Gen3 熔丝影子的 v3 EFI，原来的 OnlyEFI 没有这个能力；v317 把 ReBAR 合进 EFI 本体，
-> 当前 1/2 用 v3.1.5 `-rebar` 启用；旧手动合并脚本仍可重部署同一 v317 EFI（不是把启动项换回旧 EFI）。
-> 旧 Gen2 / OnlyEFI 的入口、工具、文档、旧驱动载荷已**移出本包**（放仓库 `archive/`：`oneclick-旧Gen2-20261219a/`、
-> `onlyefi-era-2026/`、`移出一键包-20261224/`）；本包根目录只留新方案真正用到的脚本与 `payload\`。
->
-> **2026-12-24 更新**：ReBAR 8 GiB 的 BIOS 前提补全 —— 除了 `Above 4G Decoding`，还要把
-> **`Re-Size BAR Support` 打开**（微星 Z370-A PRO + BIOS 2.D3 + 驱动 621.72 实测：只开 Above 4G 时
-> 64 位 MMIO 窗口只有约 2 GiB，8 GiB BAR1 放不下；打开后合并 EFI 首次选址 `0x400000000` 直接成功，
-> 算力 + Gen3 x16 + ReBAR 8 GiB 三全）。`解锁状态检查.bat` 会按颜色输出各项，并在末尾给出一行 `==== 结论 ====`。
->
-> **2026-12-25k（当前版本）**：新增 PowerShell 移植 `生成显示VBIOS.ps1`，并用 `官方驱动收尾.cmd` 把官方驱动收尾压成一步：自动 Gen3 + 显示输出解锁（直接接受原版 40HX VBIOS，327KB 或 1MB 整颗备份自动生成 V19 并迁移）；2/5 官方流程改为“准备 + 6 步”。MIT 许可与上游署名见 `payload\vbios\LICENSE`、`LICENSE`、`THIRD_PARTY.md`。安装逻辑、菜单编号、EFI、Installer 未变。
->
-> **2026-12-25j**：标题改为 **DP/DVI显示输出解锁**；2/5 流程用词更正——第 6 步改为“重跑一键解锁选 3（或 一键修复Gen3.cmd）”，第 7 步改为“需要解锁 DP、DVI 输出口的，运行 显示补丁迁移.cmd”；补 **J5 DVI 口解锁后实际输出 HDMI 2.0 信号，接 HDMI 显示器需要 DVI→HDMI 转接头**。脚本同步更新；安装逻辑、菜单编号、EFI 与 `40HXInstaller.exe` 未变。
->
-> **2026-12-25i**：README 顶部新增“官方驱动 + DEVID（选项 2/5）——先看这里”完整流程；一键解锁脚本在选 2/5 前、安装后和“下一步-重启后看这里.txt”里都输出同样的准备 + 8 步指引。安装逻辑、菜单编号、EFI 与 `40HXInstaller.exe` 未变。
->
-> **2026-12-25h**：文档标题补充 **J5/J1 显示输出解锁**（7-Gate 显示探针；需 V17/V19 Windows 侧覆盖，另见“用法”和“怎么算成功”）；脚本、菜单、EFI 与 `40HXInstaller.exe` 与 v20261225g 相同。
->
-> **2026-12-25g**：文档更正——**RT core 数量 = 有效 SM 数**：健康芯片 `sms=36` 时 36 个，缺陷 TPC 保持 `sms=34` 时为 34 个；上游文档中的“34 个”来自 34 SM 样本。脚本、菜单、EFI 与 `40HXInstaller.exe` 与 v20261225f 相同。
->
-> **2026-12-25f**：发布包精简——移除 `40HXCheck.exe`（自检改用 `解锁状态检查.bat`）与 `40HXUninstaller.exe`（卸载改用 `40HXInstaller.exe -uninstall`，主入口仍是 `一键卸载.cmd`）；6 个根目录 `.ps1` 收进 `scripts\`（`.bat`/`.cmd` 入口留在根）；**恢复 `MBR转GPT.cmd`**（封装微软 `mbr2gpt`，脚本在 `scripts\`），并在体检中增加系统盘 MBR/GPT 检测与转换风险提示；同时清理未使用的 GSP 残留字段，供 MBR 系统盘客户先转 GPT。菜单、EFI 与 `40HXInstaller.exe` 未变，zip 约 3.9 MB。
->
-> **2026-12-25e**：更正 J1 显示说明——**J1 原生 DP 直连 4K60（594 MHz）已验证**（Windows + V19，0 次 HPD 掉线）；当前实时拓扑为 J1→HD TO USB DP 4K60 与 J5→TCL HDMI 4K60。菜单、脚本、工具与 v317 EFI 与 v20261225d 相同。
->
-> **2026-12-25d 菜单改版**：安装/修复菜单精简为 5 项：
-> **1 原生 1F0B + ReBAR 8GiB；2 DEVID + ReBAR 8GiB；3 只修 Gen3；4 原生 1F0B 不启用 ReBAR；5 DEVID 不启用 ReBAR**。
-> 1/2/4/5 共同包含：算力 + Gen3 + RT/光追（DX12 Feature Level 12_2）+ +2 SM（仅非缺陷芯片）+ 7-Gate 显示探针；显示输出由 `官方驱动收尾.cmd` 自动生成 V19 并迁移。
-> 原生 1/4 会关闭 DEVID（当前若是 1F07 官方模式，会先提示切回 1F0B 没有正向收益并需确认）；
-> DEVID 2/5 会开启 DEVID；**2/5 换 ID 冷启动后先用 DDU 完全卸载旧 NVIDIA/魔改驱动，再装官方驱动**（上游流程）。
-> 旧版编号→新版：旧 2→新 1、旧 7→新 2、旧 3→新 3、旧 1→新 4、旧 6→新 5；旧 4/5（旧链/手动合并）已移出菜单，应急时直接运行对应 `.cmd`。
->
-> **2026-12-25c 更正**：J1 DP 实测支持热插拔（拔掉再插上系统可识别）；请忽略 v20261225b 文案中“不支持热插拔 / 必须开机时插线”的表述。
->
-> **2026-12-25b**：工具升级 v3.1.5 + v317 EFI；下文更早的 ReBAR/Gen3 技术说明保留，选项编号统一以页面顶部最新版本为准。
-
 ---
 
 ## 下载 / 安装
@@ -456,7 +407,7 @@ payload\gen3\40HXInstaller.exe -gen3 -lang zh
 
 **ReBAR 没到 8192 MiB**
 
-先确认 BIOS：`Above 4G memory/Crypto Currency mining` 与 **`Re-Size BAR Support` 都开了**（见「前提」与 2026-12-24 更新）——
+先确认 BIOS：`Above 4G memory/Crypto Currency mining` 与 **`Re-Size BAR Support` 都开了**（见「前提」）——
 只开 Above 4G 时微星 Z370 这类板子只给约 2 GiB 的 64 位 MMIO 窗口，EFI 会自证失败并回滚（BAR1 仍 64 MiB，日志 `RESULT ApertureRejected/NoWindow`）。
 其次：
 v317 已把 ReBAR 放到 Gen3 XVE 策略后、PLM gate 关闭前执行；在当前包中请用选项 **1** 或 **2**
@@ -483,62 +434,3 @@ v317 已把 ReBAR 放到 Gen3 XVE 策略后、PLM gate 关闭前执行；在当�
 - **旧 ReBAR 链**：`payload\EFI\40HXUNLK-REBAR-CHAIN.EFI` 由旧
   `40HXUNLK-REBAR.EFI` 派生（MIT；只做了文件名等长替换），`scripts\启用旧ReBAR-Gen3.ps1` 是链式切换工具。
 - 本包自己的菜单/体检/备份/日志/清理脚本：见 `LICENSE` 与 `THIRD_PARTY.md`。
-
----
-
-## 版本记录
-
-- **2026-12-22**：用 v3.0.0 的 Gen3 方案替换 Gen2；保留算力/ReBAR 功能与菜单；新增
-  `一键修复Gen3.cmd`；更新 `解锁状态检查.bat` 与 `一键卸载.cmd`；旧 Gen2 入口/文档归档。
-- **2026-12-22 晚**：新增选项 4 / `启用旧ReBAR-Gen3.cmd`：保留 v3 Gen3，同时把旧的
-  C 版 ReBAR EFI 接在 v3 后面（`v3 Gen3 -> 旧 ReBAR -> bootwin1.efi -> Windows`），
-  以解决本机 v3 自带 ReBAR 不生效的问题；新增 Windows Direct 备用启动项和
-  `恢复Gen3原引导.cmd`。安装/卸载入口已同步更新。
-- **2026-12-22 深夜**：新增选项 5 / `启用合并Gen3-ReBAR.cmd`：重新编译 v3.0.0 Rust EFI，
-  把 ReBAR 放进 Gen3 XVE 策略后、PLM gate 关闭前的窗口，生成单 EFI
-  `payload\gen3-custom\40HXUNLK.EFI`；新增 `恢复合并前EFI.cmd`、`收集EFI日志.cmd`；
-  选项 4 保留为回退（已知会让最大链路回到 Gen2）。
-- **2026-12-22 15:45**：定位官方 v3.0.0 的 ReBAR 在 Gen3 的 PLM gate 关闭之后才执行，导致 XVE 配置
-  写入失败；选项 2 现在安装 v3 后自动部署合并 EFI；修复旧 ReBAR 链回滚未加载 `FwVarChain` 导致的
-  `找不到类型 [FwVarChain]`；合并部署显式设置 `40HX Unlock` 的 ReBAR loadoptions 并回读校验。
-- **2026-12-24**：第二台实机（MSI Z370-A PRO，BIOS 2.D3 dsanke，Xeon E-2186G，驱动 621.72，VBIOS .04）验证
-  **算力 + PCIe Gen3 x16 + ReBAR 8 GiB 三全**：EFI 日志 `CMPUNLOCKER-REBAR: RESULT Active BAR1=0000000400000000 …
-  attempt=0`、`CMPUNLOCKER-GEN3: RESULT Ok(())`、`SS0=88888888`；`40HXInstaller -status` 读到
-  `PCIe Gen3 x16 (max Gen3) | BAR1 8192 MiB | dp4a=24.7 TOPS WMMA_FP16=50.0 TFLOPS unlocked=true`。
-  同轮更正/补充：① BIOS 必须同时开 `Above 4G` 与 `Re-Size BAR Support`（只开前者窗口 ~2 GiB 放不下 8 GiB）；
-  ② 微星固件不认自定义启动项时用 `bcdedit /set {bootmgr} path` 方案；③ `解锁状态检查.bat` 结尾新增「结论」行 +
-  体检增加 Re-Size BAR / 启动项提示；④ 文档新增 `Gen3+ReBAR-实机验证-20261224.md`（现归档于仓库 `archive/移出一键包-20261224/文档/`）。
-- **2026-12-22 16:25**：首次冷启动日志显示合并 EFI 已执行 ReBAR，但在 `0xA00000000`（40 GiB）
-  做 VRAM 校验时读回全 FF（`ApertureRejected`）。这是 v3.0.0 的 memory-map-top 选址在 X99
-  布局上的缺陷。合并 EFI 现在保留老路径后增加 down-search 回退（当前桥窗口基址 − 4 GiB − need，
-  8 GiB 对齐向下逐块重试，每个候选都实际读 VRAM 校验）；新 sha256 `e80d4e9f…`。
-- **2026-12-24 晚（精简 + 重写状态检查）**：包根清理 —— `GSP体检.cmd`、`一键诊断.cmd`、`工具-测试与修复\`、`归档-旧版本\`、
-  `Install-40HXUnlock.ps1`、`文档\`、`payload\drivers\`、`payload\windows\`、旧 `payload\EFI` 两个旧 EFI 全部移出到仓库
-  `archive/移出一键包-20261224/`；`copy_efi_verified.ps1` 移到 `payload\gen3-custom\`。
-  `状态自检.bat` 重写并改名 **`解锁状态检查.bat` / `scripts\解锁状态检查.ps1`**：
-  - 彩色输出：绿 = 解锁成功项 / 红 = 未解锁未达标项 / 黄 = 未开启未实测项；末尾一行「结论」；
-  - 恢复**算力检查（实测）**（CUDA：FP32/FP16/Tensor/显存带宽，判据 FP32≥7.0、FP16≥13、Tensor≥40、显存≥330）
-    与 **PCIe 速度检测（实测）**（H2D/D2H 实测带宽：≥9 GB/s = Gen3 x16 达标；Gen2 约 5.7–6.2、Gen1 约 3.5）；
-    实测本机 Gen3 x16：FP32 8.47 TFLOPS / FP16 15.57 / Tensor 67.8 / 显存 382.5 GB/s，H2D 11.9 / D2H 12.7 GB/s；
-  - 退出码：0 全绿 / 2 有红色项 / 3 核心通过但实测未完成（缺 csc.exe 等）。
-  安装流程不再检查/不再写 GSP（`Ensure-GspEnabled` 已移除；GSP 开关保持驱动默认 —— Z370 实测 `EnableGpuFirmware=0` 也能三全）。
-- **2026-12-25**：`payload\gen3-custom\40HXUNLK.EFI` 升级为 **7-Gate 显示 + v3.1.5 的 +2 SM / RT core 合并版**
-  （sha256 `2fb5a8a3…`，510,464 B；旧版 `e80d4e9f…` 移入 `archive/移出一键包-20261225/`）。本机 ASUS CMP 40HX
-  （`10DE:1F0B`、VBIOS `90.06.67.00.04`、驱动 621.72）实测：`GEN3_SHADOWS … ttu=1 ss_or=0 tpc_unlk=1 sms=36`，
-  CUDA 读到 36 SM、`dxdiag` Feature Levels `12_2`、Gen3 任务 SUCCESS、ReBAR Active。
-- **2026-12-25b**：升级 `payload\gen3\` 到 v3.1.5；`payload\gen3-custom\` 换为 v317（sha256 `eb73d5dd…`，513,024 B：
-  v3.1.5 + 7-Gate + ReBAR + port_tls 修复）；主脚本把安装/修复命令统一显式传 `-efi` 到 v317，新增选项 6/7
-  （官方驱动 + DEVID 换 ID），识别 `1F06/1F07`；选项 1/2 不再回退到 v3.0.0 EFI，选项 2/7 用 v3.1.5 `-rebar`；
-  新增 `显示补丁迁移.cmd/.ps1`；`解锁状态检查` 支持 1F06/1F07 并检测 GPU 占用等待 20 秒；清除旧链在 v317 上的误用。
-  本机实测：官方 621.14 + 1F07 + V19 显示覆盖；Gen3 x16、BAR1 8192 MiB、36 SM。
-- **2026-12-25k**：新增 PowerShell 移植的 `生成显示VBIOS.ps1` / 入口 `生成显示VBIOS.cmd`：用用户自己的原版 40HX VBIOS（327KB 镜像或 1MB 整颗备份，自动取 0x28600 起 327168 字节）生成 V19/V17/V16；新增 `官方驱动收尾.cmd` 把官方驱动装好后的 Gen3 + 显示输出解锁合并为一步；`显示补丁迁移` 直接接受原版 VBIOS 时自动生成 V19，检测到 `显示覆盖-V19.rom` 会默认使用；2/5 官方流程缩为准备 + 6 步。上游 MIT 许可与移植署名见 `payload\vbios\LICENSE`、`LICENSE`、`THIRD_PARTY.md`。安装逻辑、菜单编号、EFI、Installer 未变。
-- **2026-12-25j**：H1 标题改为“DP/DVI显示输出解锁”；2/5 流程用词按用户口径统一（重跑一键解锁选 3；需要解锁 DP、DVI 输出口运行 显示补丁迁移.cmd）；补 J5 DVI 口实际输出 HDMI 2.0 信号、需 DVI→HDMI 转接头；不修改安装逻辑、菜单编号、EFI 或 Installer。
-- **2026-12-25i**：README 顶部新增官方驱动 2/5 完整流程摘要；一键解锁脚本在选择 2/5 前、安装后和 `下一步-重启后看这里.txt` 中输出准备 + 8 步指引。安装逻辑、菜单编号、EFI 与 Installer 未变。
-- **2026-12-25h**：文档标题补充 J5/J1 显示输出解锁（7-Gate 显示探针；需 V17/V19 Windows 侧覆盖）；不修改脚本、菜单、EFI 或 Installer。
-- **2026-12-25g**：文档更正——RT core 数量 = 有效 SM 数（`sms=36` → 36 个，`sms=34` → 34 个）；不修改脚本、菜单、EFI 或 Installer。
-- **2026-12-25f**：发布包移除 `40HXCheck.exe` 与 `40HXUninstaller.exe`；自检改用 `解锁状态检查.bat`，卸载改用 `一键卸载.cmd` / 主脚本 `-Choice uninstall` 调用 `40HXInstaller.exe -uninstall`；6 个根目录 `.ps1` 移入 `scripts\`，`.bat`/`.cmd` 入口仍在根目录；恢复 `MBR转GPT.cmd` / `scripts\MBR转GPT.ps1`（MBR 系统盘先转 GPT）；体检新增系统盘 MBR/GPT 检测，MBR 时阻塞安装并给出转换指引/风险提示；清理未使用的 GSP 残留字段与 DEVID 提示行的参数拼接错误。安装菜单、EFI 与 Installer 未变；zip 约 3.9 MB。
-- **2026-12-25e**：更正 J1 显示说明——J1 原生 DP 直连 4K60（594 MHz）已验证；当前实时拓扑为 J1→HD TO USB DP 4K60 + J5→TCL HDMI 4K60。菜单、脚本、工具与 v317 EFI 与 d 相同。
-- **2026-12-25d**：安装菜单精简为 5 项（1 原生+ReBAR、2 DEVID+ReBAR、3 只修 Gen3、4 原生无 ReBAR、5 DEVID 无 ReBAR）；安装选项会分别显式调用 `-nodevid-swap`/`-devid-swap`；2/5 换 ID 后按上游要求先用 DDU 卸旧驱动再装官方驱动；当前为 1F07 官方模式时切回原生会提示“无正向收益”并要求确认；旧 ReBAR 链/手动合并 EFI 移出菜单但仍保留独立 `.cmd`。
-- **2026-12-25c**：更正 J1 DP 说明——本机实测 V19/7-Gate + v317 + 官方 621.14 下 J1 DP 支持热插拔（拔掉再插上系统可识别）；v20261225b 的“不支持热插拔 / 必须开机时插线”表述有误。工具/EFI 载荷与 b 相同。
-
-> 版本记录中的选项编号为当时版本；当前编号以页面顶部最新版本为准。

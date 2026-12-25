@@ -20,22 +20,6 @@
 >
 > 若体检已显示换 ID 成功且官方驱动状态码 0，可跳过第 3-4 步，直接运行 **`官方驱动收尾.cmd`**（第 5 步）；同一台机器还有真正的 RTX 2070/2060 SUPER 时不要用 DEVID 模式。
 
-> **2026-12-25k（当前版本）**：新增 PowerShell 移植 `生成显示VBIOS.ps1`，并用 `官方驱动收尾.cmd` 把官方驱动收尾压成一步：自动 Gen3 + 显示输出解锁（直接接受原版 40HX VBIOS，327KB 或 1MB 整颗备份自动生成 V19 并迁移）；2/5 官方流程改为“准备 + 6 步”。MIT 许可与上游署名见 `payload\vbios\LICENSE`、`LICENSE`、`THIRD_PARTY.md`。安装逻辑、菜单编号、EFI、Installer 未变。
->
-> **2026-12-25j**：标题改为 **DP/DVI显示输出解锁**；2/5 流程用词更正——第 6 步改为“重跑一键解锁选 3（或 一键修复Gen3.cmd）”，第 7 步改为“需要解锁 DP、DVI 输出口的，运行 显示补丁迁移.cmd”；补 **J5 DVI 口解锁后实际输出 HDMI 2.0 信号，接 HDMI 显示器需要 DVI→HDMI 转接头**。脚本同步更新；安装逻辑、菜单编号、EFI 与 `40HXInstaller.exe` 未变。
->
-> **2026-12-25i**：README 顶部新增“官方驱动 + DEVID（选项 2/5）——先看这里”完整流程；一键解锁脚本在选 2/5 前、安装后和“下一步-重启后看这里.txt”里都输出同样的准备 + 8 步指引。安装逻辑、菜单编号、EFI 与 `40HXInstaller.exe` 未变。
->
-> **2026-12-25h**：文档标题补充 **J5/J1 显示输出解锁**（7-Gate 显示探针；需 V17/V19 Windows 侧覆盖，另见“解锁什么”和“怎么确认成功”）；脚本、菜单、EFI 与 `40HXInstaller.exe` 与 v20261225g 相同。
->
-> **2026-12-25g**：文档更正——**RT core 数量 = 有效 SM 数**：健康芯片 `sms=36` 时 36 个，缺陷 TPC 保持 `sms=34` 时为 34 个；上游文档中的“34 个”来自 34 SM 样本。脚本、菜单、EFI 与 `40HXInstaller.exe` 与 v20261225f 相同。
->
-> **2026-12-25f**：发布包精简——移除 `40HXCheck.exe`（自检改用 `解锁状态检查.bat`）与 `40HXUninstaller.exe`（卸载改用 `40HXInstaller.exe -uninstall`，主入口仍是 `一键卸载.cmd`）；6 个根目录 `.ps1` 收进 `scripts\`（`.bat`/`.cmd` 入口留在根）；**恢复 `MBR转GPT.cmd`**（封装微软 `mbr2gpt`，脚本在 `scripts\`），并在体检中增加系统盘 MBR/GPT 检测与转换风险提示；同时清理未使用的 GSP 残留字段。菜单、EFI 与 `40HXInstaller.exe` 未变，zip 约 3.9 MB。
->
-> **2026-12-25e**：更正 J1 显示说明——**J1 原生 DP 直连 4K60（594 MHz）已验证**；当前实时拓扑为 J1→HD TO USB DP 4K60 + J5 HDMI→TCL 4K60。菜单、脚本、工具与 v317 EFI 与 v20261225d 相同。
->
-> **2026-12-25d**：安装菜单已精简为 5 项（1 原生+ReBAR、2 DEVID+ReBAR、3 只修 Gen3、4 原生无 ReBAR、5 DEVID 无 ReBAR）；旧编号映射和 DDU 流程见“安装”。
->
 > 当前自定义 EFI（`oneclick/payload/gen3-custom/40HXUNLK.EFI`）：sha256
 > `eb73d5ddcbb48e4f0b9f9e72e8f1f4269864340378491848dea2d16bc6b2652b`，513,024 B。
 > 由 Cyridd/cmpunlocker v3.0.0 基线合入 v3.1.5（TTU/RT core、+2 SM、speed-select、DEVID）+ cat3399 7-Gate 显示补丁 +
@@ -127,7 +111,6 @@
 > 旧版编号 → 新版：旧 2→新 1，旧 7→新 2，旧 3→新 3，旧 1→新 4，旧 6→新 5；旧 4/5（旧链/手动合并）改由对应 `.cmd` 单独运行。
 > **2/5 换 ID 冷启动后，先用 DDU 完全卸载旧 NVIDIA/魔改驱动，再装官方 NVIDIA 驱动（上游流程）；不要直接覆盖安装。** 1/4 原生选项会关闭 DEVID；如果当前是 1F07 官方模式，会先提示切回 1F0B 没有正向收益，确认后才执行。
 
-
    直接回车 = 采纳推荐项。首次约 1 分钟，会弹管理员授权。
 3. **完全关机再开机**（开始菜单 → 关机，不是“重启”，最好拔掉电源线等 10 秒）；开机会先闪一段
    40HX 解锁固件的跑码界面 → 进 Windows **等约 15 秒** → 双击 **`解锁状态检查.bat`**。
@@ -176,8 +159,8 @@
 | X99（2026-12-22，案例来源机） | 40HX + 当时版合并 EFI（sha256 `e80d4e9f…`，含 down-search 选址回退） | 该机首启在 `0xA00000000` 被仲裁拒绝（`ApertureRejected`），据此加入 down-search 回退；此行为案例来源记录，本仓库可复核的完整实机证据为上表 Z370 与 ASUS 两台 |
 
 > Z370 的验证基于加入 +2 SM/RT/7-Gate 之前的合并 EFI（`e80d4e9f…`）；ASUS 机当前验证的是 v317（`eb73d5dd…`）。
-> ASUS 旧 1F0B + 621.72 + `2fb5a8a3…` 的历史验证结果仍能在版本记录中查到；2026-12-24 的 Z370 记录在
-> `archive/移出一键包-20261224/文档/Gen3+ReBAR-实机验证-20261224.md`；2026-12-25 的 ASUS 记录见 `oneclick/README.md` 版本记录与 Release 说明。
+> ASUS 旧 1F0B + 621.72 + `2fb5a8a3…` 的历史验证结果见 Release 说明；2026-12-24 的 Z370 记录在
+> `archive/移出一键包-20261224/文档/Gen3+ReBAR-实机验证-20261224.md`；2026-12-25 的 ASUS 记录见 Release 说明与 `oneclick/README.md`。
 
 ---
 
