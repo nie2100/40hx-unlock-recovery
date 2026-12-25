@@ -3,7 +3,7 @@
 # 显示补丁迁移.ps1 —— 把 V17/V19 显示覆盖迁移到当前活动的 40HX 显示类键
 #   · 用于 DEVID 换 ID（1F0B -> 1F07/1F06）或官方驱动重装后，显示类键被重建的情况
 #   · 只接受 40HX 设备（ASUS SUBSYS_88041043，或 HardwareID 含 CC_0302），不会误改真正的 RTX 2070/2060 SUPER
-#   · 不内置 VBIOS：由你提供自己的 V17/V19 文件（327168 字节，55 AA 开头）
+#   · 不内置成品 VBIOS：可直接提供自己的原版 40HX VBIOS（1MB 整颗备份或 327KB 镜像），本脚本自动生成 V19 后迁移；已有 V17/V19 也可直接使用
 #   · 先 reg export 备份当前类键，再写 vbios + 16 个 RM 键，逐项读回校验
 #   · 需要管理员；写完必须完全关机再开机。J1 DP 本机实测支持热插拔。
 # 原理与 V17/V19 来源：cat3399/cmp40hx-display-unlock（MIT）
@@ -36,24 +36,83 @@ try {
   }
 
   Say '============================================================'
-  Say ' 40HX 显示补丁迁移（V17/V19 VBIOS + 16 个 RM 键）'
+  Say ' 40HX 显示输出解锁（自动生成 V19 + 迁移）'
   Say '============================================================'
   if ($DryRun) { Say '模式：DryRun（只检查，不写注册表/不备份）' 'Yellow' }
 
   if ([string]::IsNullOrWhiteSpace($VbiosPath)) {
-    $VbiosPath = Read-Host '请输入 V17/V19 的 VBIOS 文件完整路径（可直接把文件拖进本窗口后回车）'
+    $generated = Join-Path $script:Here '显示覆盖-V19.rom'
+    if (Test-Path -LiteralPath $generated -PathType Leaf) {
+      $answer = Read-Host ('检测到 ' + $generated + '；直接回车使用，或输入原版 40HX VBIOS / 其他 V17/V19 路径')
+      if ([string]::IsNullOrWhiteSpace($answer)) { $VbiosPath = $generated } else { $VbiosPath = $answer }
+    } else {
+      $VbiosPath = Read-Host '请把原版 40HX VBIOS（1MB 整颗备份或 327KB 镜像）或已有 V17/V19 拖进本窗口后回车'
+    }
   }
   $VbiosPath = ([string]$VbiosPath).Trim().Trim('"').Trim("'")
   if ([string]::IsNullOrWhiteSpace($VbiosPath)) { Fail '没有提供 VBIOS 文件路径' }
   if (-not (Test-Path -LiteralPath $VbiosPath -PathType Leaf)) { Fail ('找不到 VBIOS 文件: ' + $VbiosPath) }
   $vbiosFull = (Resolve-Path -LiteralPath $VbiosPath).Path
   $bytes = [IO.File]::ReadAllBytes($vbiosFull)
-  if ($bytes.Length -ne 327168) { Fail ('VBIOS 大小不对：' + $bytes.Length + ' 字节；本工具只接受 ASUS CMP 40HX 的 327168 字节 ROM（V17/V19）') }
+  $knownPatched = @(
+    'b295b4acd7bfca82d3da5f86e55f896d4733e609009b1d0aa371d856c5355aec',
+    '268a61824e6c010df3e2b44a669ad86ab2c4a440528f002fbd57c3d8e3efd916',
+    'dfe7ed94af32ba160c79ca43cbbfd66d9cb77dbb5741d1772b27299b0f838e84',
+    '6cf7c283cc58fcd564076a9f3056d0814d0e6f75c3431ab71ff6cd76ff32643a',
+    '15c774977fb433c501ce1b4a8f67ad6fba7c8b03d62c25fcf1b2afdc123968c3',
+    '88b940f9fef468d834fde66668752c7ed6fdb0dfbd464f567a3171014cdac227'
+  )
+  $knownStock = @(
+    '980b52f4220b63acab1f8d34ef018157c16a293402711a6a98cebf215ea9a7b4',
+    'da1bf8b337ccf3a45228dd22b2e6576adf3940f598bf2c9acf191c53acfb5981'
+  )
+  $tryGenerate = $false
+  $mustGenerate = $false
+  if ($bytes.Length -eq 1047040) {
+    $tryGenerate = $true
+    $mustGenerate = $true
+  } elseif ($bytes.Length -eq 327168) {
+    $inSha = Get-Sha256Hex $bytes
+    $isPatched = $knownPatched -contains $inSha
+    $isStock = $knownStock -contains $inSha
+    if (-not $isPatched) {
+      $tryGenerate = $true
+      if ($isStock) { $mustGenerate = $true }
+    }
+  }
+
+  if ($tryGenerate -and -not $DryRun) {
+    $generator = Join-Path $script:ScriptDir '生成显示VBIOS.ps1'
+    if (-not (Test-Path -LiteralPath $generator -PathType Leaf)) { Fail '找不到 scripts\生成显示VBIOS.ps1，不能自动生成 V19' }
+    $generated = Join-Path $script:Here '显示覆盖-V19.rom'
+    Say ('输入是原版 VBIOS；自动生成 V19: ' + $generated) 'Cyan'
+    $genLog = Join-Path $logDir ('显示VBIOS生成-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+    $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $genOut = & $psExe -NoProfile -ExecutionPolicy Bypass -File $generator -InputPath $vbiosFull -OutputPath $generated -PatchProfile v19 2>&1
+    $genCode = $LASTEXITCODE
+    try { ($genOut -join [Environment]::NewLine) | Set-Content -LiteralPath $genLog -Encoding UTF8 } catch { }
+    if ($genCode -eq 0 -and (Test-Path -LiteralPath $generated -PathType Leaf)) {
+      $vbiosFull = (Resolve-Path -LiteralPath $generated).Path
+      $bytes = [IO.File]::ReadAllBytes($vbiosFull)
+      Say ('已自动生成 V19: ' + $vbiosFull) 'Green'
+    } elseif ($mustGenerate) {
+      Fail ('自动生成 V19 失败（退出码 ' + $genCode + '）。日志: ' + $genLog)
+    } else {
+      Say ('[注意] 自动生成 V19 未成功（退出码 ' + $genCode + '），也不能确认这个 327KB ROM 已经是 V17/V19。日志: ' + $genLog) 'Yellow'
+      $ans = Read-Host '若确认这是已有的 V17/V19，输入 PATCHED 回车继续；其它退出'
+      if ($ans -ne 'PATCHED') { Fail '已取消：未确认 327KB ROM 是 V17/V19，没有写显示类键' }
+    }
+  } elseif ($tryGenerate -and $DryRun) {
+    if ($mustGenerate) { Fail 'DryRun 下不能自动生成 V19；请指定已生成的 V19/V17，或用非 DryRun 运行' }
+    Say '[注意] DryRun 不生成 V19；按提供的 327KB ROM 继续检查。' 'Yellow'
+  }
+
+  if ($bytes.Length -ne 327168) { Fail ('VBIOS 大小不对：' + $bytes.Length + ' 字节；支持原版 1047040 字节整颗备份自动生成，或 327168 字节 V17/V19') }
   if ($bytes[0] -ne 0x55 -or $bytes[1] -ne 0xAA) { Fail 'VBIOS 不是 55 AA 开头的有效 ROM' }
   $vbiosSha = Get-Sha256Hex $bytes
   Say ('VBIOS: ' + $vbiosFull) 'Gray'
   Say ('大小: ' + $bytes.Length + ' 字节，SHA256: ' + $vbiosSha) 'Gray'
-  if ($vbiosSha -ne 'b295b4acd7bfca82d3da5f86e55f896d4733e609009b1d0aa371d856c5355aec' -and $vbiosSha -ne '268a61824e6c010df3e2b44a669ad86ab2c4a440528f002fbd57c3d8e3efd916') {
+  if ($knownPatched -notcontains $vbiosSha) {
     Say '[注意] 不是已知的 V19 / V17 参考哈希；继续前请确认这是你自己的 40HX 显示补丁 ROM。' 'Yellow'
   }
 

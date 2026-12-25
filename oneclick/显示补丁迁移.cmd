@@ -4,7 +4,7 @@ rem 需要管理员（会弹 UAC）；不会改 ESP/EFI，也不会改驱动。
 chcp 936 >nul 2>&1
 setlocal
 cd /d "%~dp0"
-title 40HX 显示补丁迁移
+title 40HX 显示输出解锁（自动生成 V19 + 迁移）
 if not exist "%~dp0scripts\显示补丁迁移.ps1" goto nops1
 fltmc >nul 2>&1
 if errorlevel 1 net session >nul 2>&1
@@ -15,7 +15,7 @@ goto run
 echo ============================================================
 echo   CMP 40HX 显示补丁迁移（会弹 UAC）
 echo ============================================================
-echo   把 V17/V19 的 VBIOS 覆盖迁移到当前活动的 40HX 显示类键。
+echo   直接给原版 40HX VBIOS 会自动生成 V19 并迁移；已有 V17/V19 也可。
 echo   用于 DEVID 换 ID（1F0B 到 1F07/1F06）或官方驱动重装后。
 echo   J5 DVI 口解锁后实际输出 HDMI 2.0 信号，接 HDMI 显示器需要 DVI→HDMI 转接头。
 set "HXSELF=%~f0"
