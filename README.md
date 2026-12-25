@@ -209,6 +209,8 @@ scripts/make-inventory.sh       重新生成 INVENTORY.txt（md5 + 大小 + 相�
 INVENTORY.txt / LICENSE / THIRD_PARTY.md
 ```
 
+> **发布包不包含 `archive/`**：上面的 `archive/`、`scripts/`、根 `README.md` 和 `INVENTORY.txt` 只存在于源码仓库；正式发布的 `40hx-oneclick-*.zip` 只打包 `oneclick/` 下的运行时文件。正常安装请下载 Releases 里的 `40hx-oneclick.zip`，不要用仓库页的 `Code → Download ZIP` 当一键包。
+
 ---
 
 ## 原理
