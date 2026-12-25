@@ -1,5 +1,5 @@
 ﻿#Requires -Version 5.1
-# 部署合并版 EFI：v3 算力/Gen3 + ReBAR 在 Gen3 的 XVE/PLM 窗口内完成。
+# 部署合并版 EFI：v3 算力/Gen3 + ReBAR 在 Gen3 的 XVE/PLM 窗口内完成 + v3.1.5 +2 SM/RT core + 7-Gate 显示。
 # 不会走旧完整 ReBAR EFI。部署前会回滚旧的“v3 -> 旧 ReBAR”链。
 # 用法：
 #   启用合并Gen3-ReBAR.cmd          部署
@@ -11,7 +11,7 @@ $script:Here = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $M
 $script:CustomEfi = Join-Path $script:Here 'payload\gen3-custom\40HXUNLK.EFI'
 $script:CopyHelper = Join-Path $script:Here 'payload\gen3-custom\copy_efi_verified.ps1'
 $script:ChainScript = Join-Path $script:Here '启用旧ReBAR-Gen3.ps1'
-$script:CustomSha = 'e80d4e9fdc3426c2bbf8ca14e3b1193f261f81a65b3b3709940d8bd2221bada5'
+$script:CustomSha = '2fb5a8a3f4850b55920a26856d4e384dc86aff4d90ba448927b778a6840397a1'
 $script:LocalChain = Join-Path $script:Here 'state\rebar-chain.applied'
 $script:LocalMerged = Join-Path $script:Here 'state\merged-efi.applied'
 $script:Efi40 = '\EFI\40HX\40HXUNLK.EFI'

@@ -522,7 +522,7 @@ fn prepare_and_execute(
             .ok_or(Status::INVALID_PARAMETER)?;
         cmp40_efi_core::gen3::apply_gate_payload(slice).map_err(|_| Status::INVALID_PARAMETER)?;
         output.write(format_args!(
-            "GEN3_PAYLOAD 3gate=true sha256=e49997f3f9df80ee4853a32aeaff5349717fa4644f564c21b3901ffe7505825e\n"
+            "GEN3_PAYLOAD 7gate=true sha256=15e72e1acb212e7cab73b1dbaa681fe7f86197d6eb93df9a1cf34208e1dab3d1\n"
         ))?;
     }
     payload.map_iommu(iommu, false)?;

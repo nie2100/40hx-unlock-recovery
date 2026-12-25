@@ -1,4 +1,4 @@
-﻿# CMP 40HX 一键解锁（算力 + PCIe Gen3 + ReBAR 8 GiB）
+# CMP 40HX 一键解锁（算力 + PCIe Gen3 + ReBAR 8 GiB + RT core + +2 SM）
 
 > **三步**：解压 → 双击 `一键解锁40HX.bat`（先只读体检，再让你选）→ **完全关机**再开机
 > → 登录后等约 15 秒 → 双击 `解锁状态检查.bat` 看结论（绿=解锁成功 / 红=未解锁未达标 / 黄=未开启未实测）。
@@ -27,6 +27,12 @@
 > **`Re-Size BAR Support` 打开**（微星 Z370-A PRO + BIOS 2.D3 + 驱动 621.72 实测：只开 Above 4G 时
 > 64 位 MMIO 窗口只有约 2 GiB，8 GiB BAR1 放不下；打开后合并 EFI 首次选址 `0x400000000` 直接成功，
 > 算力 + Gen3 x16 + ReBAR 8 GiB 三全）。`解锁状态检查.bat` 会按颜色输出各项，并在末尾给出一行 `==== 结论 ====`。
+>
+> **2026-12-25 更新**：`payload\gen3-custom\40HXUNLK.EFI` 升级为 **7-Gate 显示解锁 + v3.1.5 的 +2 SM / RT core**
+> （sha256 `2fb5a8a3…`，510,464 B）：非缺陷芯片 34→36 SM（2304 CUDA cores）、RT core（DirectX 12 Ultimate / 12_2）打开，
+> 同时保留算力、Gen3 x16 与 ReBAR 8 GiB。是否开核看 EFI 日志 `GEN3_SHADOWS … ttu=1 ss_or=0 tpc_unlk=1 sms=36`
+> （`sms=34` = 缺陷 TPC，保持 34 SM，不是失败）。
+> **选项 1 会装 v3.0.0 官方 EFI 并覆盖 ESP 上的合并 EFI（丢掉 RT / +2SM / 显示解锁 / ReBAR 合并）；要这些功能请用选项 2 或 5 重新部署。**
 
 ---
 
@@ -54,7 +60,7 @@ payload\gen3\EFI\40HXUNLK.EFI      v3 官方解锁固件（Gen3 + 算力；ReBAR
 | BIOS | **`Above 4G memory/Crypto Currency mining`（= Above 4G Decoding）= Enabled**；**要 ReBAR 还要 `Re-Size BAR Support` = Enabled**（没有这项就只开 Above 4G）；CSM / Fast Boot 建议 Disabled；x16 槽 PCIe 速率设 Auto |
 | BitLocker | 关闭或暂停（改 ESP/启动项时避免恢复密钥） |
 | 显卡 | CMP 40HX（`VEN_10DE&DEV_1F0B`），NVIDIA 驱动已安装 |
-| GSP | 建议开启；如果关闭，安装脚本会写 `EnableGpuFirmware=1`，必须冷启动后才生效 |
+| GSP | 驱动默认即可（本包不检查/不写 GSP；`EnableGpuFirmware=1/0` 都实测可用） |
 | 快速启动 | 安装时会自动关闭 |
 | 安全软件 | 允许写 ESP/固件启动项；厂商安装器需要管理员。如被拦截，把本包目录、`payload\gen3`、`C:\ProgramData\CMP40HXGen3` 加进信任区 |
 
@@ -95,11 +101,11 @@ payload\gen3\EFI\40HXUNLK.EFI      v3 官方解锁固件（Gen3 + 算力；ReBAR
 
 | 选项 | 做什么 |
 |---|---|
-| **1** | 解锁算力 + PCIe Gen3（v3 EFI + Gen3 登录任务，不启用 ReBAR） |
-| **2** | 解锁算力 + PCIe Gen3 + ReBAR 8 GiB（安装 v3 后自动部署合并 EFI，修复官方 v3 在 Gen3 门外才执行 ReBAR、XVE 写入失败的问题） |
+| **1** | 解锁算力 + PCIe Gen3（安装 v3.0.0 官方 EFI + Gen3 登录任务，不启用 ReBAR）；**会覆盖 ESP 上的合并 EFI**（丢 RT / +2SM / 显示 / ReBAR 合并），之后要选 2 或 5 重新部署 |
+| **2** | 解锁算力 + PCIe Gen3 + ReBAR 8 GiB + RT core + +2 SM + 7-Gate 显示（v3.1.5 合并 EFI；安装 v3 后自动部署合并 EFI） |
 | **3** | 只修复 Gen3 的 Windows 侧设置（`GEN3.CFG` + `RMPcieLinkSpeed=0x5` + 登录任务）；**要求 Gen3 EFI 已装**，不改算力 EFI/启动项/ReBAR |
 | **4** | 改用**旧 ReBAR EFI**（链式：v3 Gen3 → 旧 ReBAR → Windows）；**要求先装好 v3 Gen3**，详见下面“旧 ReBAR 链”（回退方案） |
-| **5** | **单 EFI 合并 Gen3 + ReBAR**（手动重新部署：先回滚旧链，再部署 `payload\gen3-custom\40HXUNLK.EFI`） |
+| **5** | **单 EFI 合并版**（手动重新部署：先回滚旧链，再部署 `payload\gen3-custom\40HXUNLK.EFI`，含 Gen3 + ReBAR + RT core + +2 SM + 7-Gate 显示 + 算力） |
 | **f** | 强行安装（跳过本脚本的体检劝退；由 v3 安装器执行） |
 | **r** | 只体检，什么都不改 |
 | **u** | 撤销 ReBAR（选项 2/3 关 v3 策略；选项 4 会先回滚旧 ReBAR 链；选项 5 仍是 v3 `-norebar`；算力和 Gen3 保留） |
@@ -130,21 +136,25 @@ payload\gen3\EFI\40HXUNLK.EFI      v3 官方解锁固件（Gen3 + 算力；ReBAR
 > 如果任务还没跑完，`nvidia-smi` 的 `pcie.link.gen.current` 可能仍显示 Gen1（省电降速），以 `40HXCheck.exe`
 > 或 `解锁状态检查.bat` 读到的 Gen3 状态为准。
 
-### 合并 Gen3 + ReBAR 单 EFI（选项 5，2026-12-22 新增，推荐）
+### 合并单 EFI（选项 2 自动 / 选项 5 手动，含 Gen3 + ReBAR + RT core + +2 SM + 7-Gate 显示）
 
 官方 v3.0.0 在 `app/src/unlock.rs` 先调用 `gen3::execute`，Gen3 内部的 `restore_gates` 关闭
 三个 PLM gate 之后才调用 `rebar::execute`；此时 ReBAR 对 XVE/BAR 的配置写入不再可靠，本机日志
 表现为 ReBAR 的 `RESULT XveRejected`，BAR1 仍是 64 MiB。旧链选项 4 又把旧完整 ReBAR EFI
 接在后面，旧算力/Gen2 预置会把 Gen3 覆盖，最终只能 BAR1 8192 但最大 Gen2。
 
-选项 5 的合并 EFI 是在 v3.0.0 Rust EFI 源码上做的最小修改：
+合并 EFI 在 v3.0.0 Rust EFI 源码基础上做了三组修改：上一版的 ReBAR hook、cat3399 的
+7-Gate 显示解锁补丁、以及 v3.1.5 的 TPC +2 SM / RT core（TTU）：
 
 - `core/src/gen3.rs`：新增 `run_with_hook`，在 Gen3 XVE 策略已经设置、PLM gate
-  **尚未关闭** 时调用 hook；
-- `app/src/gen3.rs`：hook 里执行 ReBAR relocation；
-- `app/src/unlock.rs`：Gen3 开启时 ReBAR 由 Gen3 内部完成，不再在关门后再跑一次。
+  **尚未关闭** 时调用 hook；GATES 扩为 7 门（加 FLOORSWEEP / PMGR E5C4 / E2B0 / E2B4），
+  并执行 `run_display_probe`；按 v3.1.5 置 `OPT_SM_TTU_EN=1`、清 7 个 `OPT_SM_SPEED_SELECT_*`、
+  只清非缺陷且非 CP 的 TPC 禁用位（+2 SM）；
+- `app/src/gen3.rs`：hook 里执行 ReBAR relocation；`DISPLAY_PROBE` 日志与 J5 GPIO 初始化；
+  `GEN3_SHADOWS` 日志新增 `ttu` / `ss_or` / `tpc_unlk` / `sms` 字段；
+- `app/src/unlock.rs`：Gen3 开启时 ReBAR 由 Gen3 内部完成，不再在关门后再跑一次；payload 校验哈希为 7-Gate 版。
 
-也就是实际的执行次序是：
+对于原来的 Gen3 + ReBAR 部分，实际执行次序是：
 
 ```text
 v3 算力解锁 + Gen3 fuse shadow / XVE 策略
@@ -157,7 +167,7 @@ v3 算力解锁 + Gen3 fuse shadow / XVE 策略
 Gen2 预置。生成的单 EFI 在：
 
 - `payload\gen3-custom\40HXUNLK.EFI`（sha256
-  `e80d4e9fdc3426c2bbf8ca14e3b1193f261f81a65b3b3709940d8bd2221bada5`）
+  `2fb5a8a3f4850b55920a26856d4e384dc86aff4d90ba448927b778a6840397a1`，510,464 B）
 
 部署入口：
 
@@ -172,13 +182,22 @@ Gen2 预置。生成的单 EFI 在：
 
 注意：
 
-- 若之前用选项 1 覆盖过合并 EFI，需要重新选 2/5 部署；选项 1 会覆盖合并 EFI。
+- 若之前用选项 1 覆盖过合并 EFI，需要重新选 2/5 部署；选项 1 会覆盖合并 EFI（装 v3.0.0 官方 EFI，没有 RT / +2SM / 显示 / ReBAR 合并）。
+- 新合并 EFI（2026-12-25）在旧版基础上：**+2 SM**（只对非缺陷芯片生效，34→36 SM）、**RT core**
+  （`OPT_SM_TTU_EN=1`，DirectX 12 Ultimate / 12_2）、**7-Gate 显示解锁**（含 J5 GPIO 初始化；ASUS CG161P 的
+  J1 原生 DP 还需 Windows 侧 V19 VBIOS/注册表覆盖，不在 EFI 内）；不包含 v3.1.5 的 DEVID swap。
+- 验证是否开核/RT（看 ESP `\EFI\40HX\LOGS\` 最新日志，或 `收集EFI日志.cmd`）：
+  `GEN3_SHADOWS restored=… ttu=1 ss_or=0 tpc_unlk=1 sms=36` → 36 SM + RT 已开；
+  `sms=34` → 芯片的 TPC 有缺陷，EFI 保持禁用（34 SM，正常现象）；
+  `DISPLAY_PROBE ran=true` → 7-Gate 显示探针已执行。
+  Windows 侧可用 `dxdiag` 看 Feature Levels 是否含 `12_2`。
 - 2026-12-22 16:25 的合并 EFI 已加入 down-search，处理 X99 上 `0xA00000000` 不被路由导致的
   `ApertureRejected`：从当前桥窗口基址向下按 8 GiB 逐块尝试，每个候选都实际做 aperture 校验。
   若日志里仍是其它失败原因（`XveRejected` / `NoWindow` / `NoBridge`），请运行
   `收集EFI日志.cmd` 把 `logs\ESP-*.zip` 发回，根据日志继续调整。
 - 该合并 EFI 由 v3.0.0 源码（MIT，Cyridd/cmpunlocker）重新编译，采用其中的 C
-  ReBAR/BAR1 relocation 逻辑；不是旧 `40HXUNLK-REBAR.EFI` 的完整副本。
+  ReBAR/BAR1 relocation 逻辑，并合并 v3.1.5 的 +2 SM / RT core 与 cat3399/cmp40hx-display-unlock
+  （MIT）的 7-Gate 显示补丁；不是旧 `40HXUNLK-REBAR.EFI` 的完整副本。
 
 ### 旧 ReBAR 链（选项 4，2026-12-22 新增，回退方案）
 
@@ -230,6 +249,7 @@ Gen2 预置。生成的单 EFI 在：
 | 官方图形自检 | 管理员运行 `payload\gen3\40HXCheck.exe` | dp4a / WMMA FP16 正常、PCIe Gen3 x16、GSP 正常、没有代码 43 |
 | 状态命令行 | `40HXInstaller.exe -status -lang zh` | `GPU ... PCIe Gen3 x16 (max Gen3)` + `unlocked=true` |
 | ReBAR（选了 2 / 4 / 5） | `解锁状态检查.bat` 或 `40HXCheck.exe` | BAR1 从 64 MiB 变为 8192 MiB（检查里显示绿色）；选项 5 应同时保持 PCIe Gen3 x16 |
+| 开核 +2 SM / RT core（合并 EFI） | ESP `\EFI\40HX\LOGS\` 最新日志（或 `收集EFI日志.cmd`） | `GEN3_SHADOWS … ttu=1 ss_or=0 tpc_unlk=1 sms=36`、`DISPLAY_PROBE ran=true`；`sms=34` = 该芯片 TPC 缺陷，保持 34 SM；Windows `dxdiag` Feature Levels 含 `12_2` 即 RT 生效 |
 
 > 选项 2 实际部署的是**合并 EFI**（选项 5 的同款），ReBAR 仍是**实验性**功能，需要平台支持；失败会回滚为 64 MiB，不会影响算力和 Gen3。
 > 选项 4 是旧完整 C 版 ReBAR EFI 的链式回退（见上），已知会让最大链路退回 Gen2。
@@ -254,7 +274,7 @@ Gen2 预置。生成的单 EFI 在：
 收集EFI日志.cmd/.ps1           收 ESP 上的 v3/合并 EFI 日志与配置（只读，出 zip）
 README.md / 排查指引.md        说明 / 按现象与退出码排查（Gen3 版）
 payload\gen3\                  v3.0.0：40HXInstaller.exe / 40HXUninstaller.exe / 40HXCheck.exe / EFI / SHA256SUMS
-payload\gen3-custom\            合并 Gen3+ReBAR EFI（40HXUNLK.EFI，sha256 e80d4e9f…）+ 改后源码 + copy_efi_verified.ps1
+payload\gen3-custom\            合并 EFI（40HXUNLK.EFI，510,464 B，sha256 2fb5a8a3…；Gen3 + ReBAR + RT core + +2 SM + 7-Gate 显示）+ 改后源码 + copy_efi_verified.ps1
 payload\EFI\40HXUNLK-REBAR-CHAIN.EFI  旧 ReBAR EFI 的链式改写版（仅选项 4 回退用）
 ```
 
@@ -335,8 +355,9 @@ payload\gen3\40HXInstaller.exe -gen3 -lang zh
 - **Gen3 安装器 / EFI / ReBAR**：`CMP40HX-Windows-v3.0.0`（Cyridd/cmpunlocker fork；MIT 源码，
   见 `payload\gen3\README.md`、`payload\gen3\FORK_CHANGES.md` 与 `THIRD_PARTY.md`）。
 - **合并版单 EFI**：`payload\gen3-custom\40HXUNLK.EFI` 由 v3.0.0 Rust 源码重新编译，修改了
-  `app/src/gen3.rs`、`app/src/unlock.rs`、`core/src/gen3.rs`，使 ReBAR 在 Gen3 XVE 策略后、
-  PLM gate 关闭前执行；源码为 MIT，见 `THIRD_PARTY.md`。
+  `app/src/gen3.rs`、`app/src/unlock.rs`、`core/src/gen3.rs`、`core/src/rebar.rs`、`app/src/rebar.rs`：
+  使 ReBAR 在 Gen3 XVE 策略后、PLM gate 关闭前执行；合并 Cyridd/cmpunlocker v3.1.5 的 +2 SM / RT core
+  与 cat3399/cmp40hx-display-unlock（MIT）的 7-Gate 显示补丁；源码为 MIT，见 `THIRD_PARTY.md`。
 - **旧 Gen2 方案与早期 OnlyEFI**：`PZH1gdmu/CMP40HX-Unlock`、`BardKing-CN/CMP40HX-Unlock-OnlyEFI`
   （MIT；历史保留，新入口不再使用）。
 - **旧 ReBAR 链**：`payload\EFI\40HXUNLK-REBAR-CHAIN.EFI` 由旧
@@ -381,3 +402,7 @@ payload\gen3\40HXInstaller.exe -gen3 -lang zh
     实测本机 Gen3 x16：FP32 8.47 TFLOPS / FP16 15.57 / Tensor 67.8 / 显存 382.5 GB/s，H2D 11.9 / D2H 12.7 GB/s；
   - 退出码：0 全绿 / 2 有红色项 / 3 核心通过但实测未完成（缺 csc.exe 等）。
   安装流程不再检查/不再写 GSP（`Ensure-GspEnabled` 已移除；GSP 开关保持驱动默认 —— Z370 实测 `EnableGpuFirmware=0` 也能三全）。
+- **2026-12-25**：`payload\gen3-custom\40HXUNLK.EFI` 升级为 **7-Gate 显示 + v3.1.5 的 +2 SM / RT core 合并版**
+  （sha256 `2fb5a8a3…`，510,464 B；旧版 `e80d4e9f…` 移入 `archive/移出一键包-20261225/`）。本机 ASUS CMP 40HX
+  （`10DE:1F0B`、VBIOS `90.06.67.00.04`、驱动 621.72）实测：`GEN3_SHADOWS … ttu=1 ss_or=0 tpc_unlk=1 sms=36`，
+  CUDA 读到 36 SM、`dxdiag` Feature Levels `12_2`、Gen3 任务 SUCCESS、ReBAR Active。注意选项 1 会覆盖合并 EFI。

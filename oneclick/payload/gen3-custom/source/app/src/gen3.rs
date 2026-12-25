@@ -163,17 +163,48 @@ pub fn execute(
     } else {
         gen3::run(&mut backend, snapshot, shadows)
     };
+    if report.result.is_ok() {
+        // J5 (DVI-D / AUX0 / I2C3) minimum init: route GPIO[14] HPD, power up the
+        // AUX0 hybrid pad as I2C, and leave I2C3_OVR released so Windows can read EDID.
+        backend.mmio.write32(0x0000_d740, 0x0000_010e);
+        let sp0 = backend.mmio.read32(0x0000_d97c);
+        backend.mmio.write32(0x0000_d97c, sp0 & !1u32);
+        backend.mmio.write32(0x0000_d970, 0x0000_e3a1);
+        backend.mmio.write32(0x0000_d074, 0x0000_0003);
+    }
+    let j5_d740 = backend.mmio.read32(0x0000_d740);
+    let j5_d970 = backend.mmio.read32(0x0000_d970);
+    let j5_d074 = backend.mmio.read32(0x0000_d074);
     if report.result.is_err() {
         output.diagnostic();
     }
     output.retain_trace("GEN3", backend.trace)?;
     output.write(format_args!(
-        "GEN3_SHADOWS restored={} en={:x} g3={:x} g23={:x} bg3={:x} priv_sec={:x} gsp_dbg={:x} scp_sec2={:08x} scp_gsp={:08x} wdata={:x}\n",
+        "DISPLAY_PROBE ran={} pdisp_cls={:08x} pdisp_cap={:08x} stat_disp={:08x} stat_head={:08x} clk_e8d0={:08x} uphy_ctl={:08x} uphy_cfg={:08x} wdata_end={:x} j5_d740={:08x} j5_d970={:08x} j5_d074={:08x}\n",
+        report.display.ran,
+        report.display.post_pmc.pdisp_cls,
+        report.display.post_pmc.pdisp_cap,
+        report.display.post_pmc.stat_disp,
+        report.display.post_pmc.stat_head,
+        report.display.clk_e8d0,
+        report.display.uphy_ctl,
+        report.display.uphy_cfg_status,
+        report.display.wdata_end,
+        j5_d740,
+        j5_d970,
+        j5_d074,
+    ))?;
+    output.write(format_args!(
+        "GEN3_SHADOWS restored={} en={:x} g3={:x} g23={:x} bg3={:x} ttu={:x} ss_or={:x} tpc_unlk={} sms={} priv_sec={:x} gsp_dbg={:x} scp_sec2={:08x} scp_gsp={:08x} wdata={:x}\n",
         report.shadows_restored,
         report.en_sw,
         report.disable_gen3,
         report.boot_gen23_dis,
         report.boot_gen3_dis,
+        report.sm_ttu_en,
+        report.sm_speed_select_or,
+        report.tpc_unlocked,
+        report.active_sms,
         report.priv_sec_en,
         report.gsp_dbg_dis,
         report.sec2_scp,

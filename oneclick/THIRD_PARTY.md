@@ -10,7 +10,7 @@
 | 上游 | https://github.com/Cyridd/cmpunlocker （MIT；`FORK_CHANGES.md` 说明该 Windows/UEFI 树源自 PZH1gdmu/CMP40HX-Unlock，并加入 Rust FULL EFI、Gen3 fuse shadow、policy-aware ReBAR 等改动） |
 | 许可 | **MIT**（Cyridd/cmpunlocker 及上游 PZH1gdmu/CMP40HX-Unlock 的 MIT 声明；本包原样保留其 `README.md`、`FORK_CHANGES.md`、`SHA256SUMS.txt`） |
 | 本包使用方式 | **运行** `40HXInstaller.exe` 安装 EFI + Gen3 策略/任务；**运行** `40HXUninstaller.exe` 卸载；可选运行 `40HXCheck.exe` 图形自检。v3.0.0 原二进制未修改，只原样复制到 `payload\gen3\`。另原样复制其 `copy_efi_verified.ps1` 到 `payload\gen3-custom\`，供旧 ReBAR 链脚本做带校验的 EFI 替换 |
-| 合并版单 EFI | `payload\gen3-custom\40HXUNLK.EFI`：用 v3.0.0 Rust EFI 源码重新编译（MIT），在 `core/src/gen3.rs` 增加 `run_with_hook` 并在 `app/src/gen3.rs` 的 Gen3 XVE 策略后、PLM gate 关闭前执行 ReBAR；`app/src/unlock.rs` 去掉关门后的重复 ReBAR。修改后的三个源文件放在 `payload\gen3-custom\source\` |
+| 合并版单 EFI | `payload\gen3-custom\40HXUNLK.EFI`（2026-12-25，sha256 `2fb5a8a3…`，510,464 B）：用 v3.0.0 Rust EFI 源码重新编译（MIT），增加 `run_with_hook` 使 ReBAR 在 Gen3 XVE 策略后、PLM gate 关闭前执行，并合并 v3.1.5 的 +2 SM（非缺陷 TPC）/ RT core（`OPT_SM_TTU_EN`）与 7-Gate 显示解锁补丁（cat3399/cmp40hx-display-unlock，MIT）；不包含 v3.1.5 的 DEVID swap。修改后的五个源文件放在 `payload\gen3-custom\source\` |
 | 包内文件与冻结 sha256 | `40HXInstaller.exe` `c5d9eef1…2bb1`；`40HXUninstaller.exe` `521c97b7…8429`（见 `payload\gen3\SHA256SUMS.txt`）；`40HXCheck.exe` `22ca6b7d…a21cf`；`EFI\40HXUNLK.EFI` `ae142531…2f055` |
 | 与旧 Gen2 的关系 | 2026-12-22 起，`一键解锁40HX.bat` / `.ps1` **改为调用 v3 Gen3 方案**。旧 Gen2 的 WinRing0/inpoutx64 路线不再被主入口使用；旧 OnlyEFI 仍留在 `payload\EFI\` 供历史/回滚参考 |
 | Gen3 原理 | v3 Rust FULL EFI 在开机阶段清三个 Gen3 disable fuse shadow；Windows 侧 `RMPcieLinkSpeed=0x5` + 登录任务 `40HX PCIe Gen3 Bring-up` 通过 `nvlddmkm` RM 请求 Gen3 x16；**不加载第三方内核驱动** |
@@ -90,7 +90,7 @@
 
 - 本包会以 base64 内嵌旧 Gen2 驱动；`payload\sha256.txt` 里是逐文件 MD5 与字节数，可自行校验。
 - 新 Gen3 载荷（`payload\gen3\*.exe` 与 `EFI\40HXUNLK.EFI`）是原样复制的 v3.0.0 文件，SHA-256 见 `payload\gen3\SHA256SUMS.txt`，主脚本每次安装前会校验。
-- `payload\gen3-custom\40HXUNLK.EFI` 是基于 v3.0.0 源码修改后重新编译的合并版，不再与 v3.0.0 的 EFI 二进制相同；其来源仍是同一个 MIT 项目，源码修改和构建说明见 `payload\gen3-custom\source\`。
+- `payload\gen3-custom\40HXUNLK.EFI` 是基于 v3.0.0 源码修改后重新编译的合并版（含 v3.1.5 的 +2 SM / RT core 与 cat3399/cmp40hx-display-unlock 的 7-Gate 显示补丁，MIT），不再与 v3.0.0 的 EFI 二进制相同；源码修改和构建说明见 `payload\gen3-custom\source\`。
 - 若你是上述任一项目的作者并认为本包的分发方式不妥，请提 issue，我们会立即调整或移除相应内容。
 
 ## 6. 许可继承与衍生边界（2026-10-10 许可合规改造）
