@@ -3,6 +3,8 @@
 > **三步**：解压 → 双击 `一键解锁40HX.bat`（先只读体检，再让你选）→ **完全关机**再开机
 > → 登录后等约 15 秒 → 双击 `解锁状态检查.bat` 看结论（绿=解锁成功 / 红=未解锁未达标 / 黄=未开启未实测）。
 >
+> **2026-12-25e（当前版本）**：更正 J1 显示说明——**J1 原生 DP 直连 4K60（594 MHz）已验证**；当前实时拓扑为 J1→HD TO USB DP 4K60 + J5 HDMI→TCL 4K60。菜单、脚本、工具与 v317 EFI 与 v20261225d 相同。
+>
 > **2026-12-25d**：安装菜单已精简为 5 项（1 原生+ReBAR、2 DEVID+ReBAR、3 只修 Gen3、4 原生无 ReBAR、5 DEVID 无 ReBAR）；旧编号映射和 DDU 流程见“安装”。
 >
 > 当前自定义 EFI（`oneclick/payload/gen3-custom/40HXUNLK.EFI`）：sha256
@@ -35,7 +37,7 @@
 | ReBAR | BAR1 64 MiB | 8 GiB（可选，实验性） |
 | RT core | 0 | 34 个（`OPT_SM_TTU_EN=1`，DirectX 12 Ultimate / 12_2） |
 | SM / CUDA cores | 34 SM / 2176 | 36 SM / 2304（**仅非缺陷芯片**；缺陷 TPC 保持禁用，仍 34 SM） |
-| 显示输出（仅 ASUS CG161P 等带接口的板） | 无 | 7-Gate 显示探针 + J5 DVI-D→HDMI / J1 DP；Windows 侧还需 V19 VBIOS/注册表覆盖（**J1 DP 实测支持热插拔**） |
+| 显示输出（仅 ASUS CG161P 等带接口的板） | 无 | 7-Gate 显示探针 + J5 DVI-D→HDMI / J1 DP；Windows 侧还需 V19 VBIOS/注册表覆盖（**J1 原生 DP 直连 4K60 已验证；J1 DP 实测支持热插拔**） |
 | 官方驱动 + DEVID（选项 2/5） | 1F0B / 魔改驱动 | 换 ID 为 1F07（RTX 2070，36 SM）或 1F06（RTX 2060 SUPER，34 SM），装官方 NVIDIA 驱动 + 算力 + Gen3（可选 ReBAR）；先接核显/备用显示再冷启动，换 ID 后先用 DDU 卸旧驱动再装官方驱动 |
 
 > `+2 SM` 是否成功取决于芯片的 TPC 缺陷位，EFI 自动判断：日志里 `tpc_unlk=1 sms=36` = 开核成功；
@@ -45,7 +47,7 @@
 > **光追与 DX12 Feature Level 12_2**：RT core 提供硬件光线追踪（光追）；DX12 Feature Level 12_2（DX12 Ultimate）是 Windows API 特性等级，包含光追以及 Mesh Shader、VRS 等。本包开启 RT core 后 `dxdiag` 可报告 12_2；两者相关但不等同。
 >
 > 显示解锁的 J5/J1 已在本机 ASUS CMP 40HX 验证（Windows 侧启用 cat3399 的 V17/V19 VBIOS 覆盖 + 16 个 RM 键）：
-> J5 DVI→HDMI 4K60 可用；J1 原生 DP 在官方 621.14 + DEVID 1F07 + V19 下实测可出图（当前经 DP→HD TO USB 接收链路，EDID 正常）；本机实测 **J1 DP 支持热插拔**（拔掉再插上系统可识别）。本包只内置 EFI 的 7-Gate 探针；**不内置 VBIOS**，提供 `显示补丁迁移.cmd` 把用户自己的 V17/V19
+> J5 DVI→HDMI 4K60 可用；**J1 原生 DP 直连 4K60（594 MHz）已验证**（Windows + V19，实测 0 次 HPD 掉线）；当前实时拓扑为 J5→TCL HDMI 4K60（594 MHz）与 J1→HD TO USB DP 4K60（297 MHz）同时活动；本机实测 **J1 DP 支持热插拔**（拔掉再插上系统可识别）。本包只内置 EFI 的 7-Gate 探针；**不内置 VBIOS**，提供 `显示补丁迁移.cmd` 把用户自己的 V17/V19
 > VBIOS 与 16 个 RM 键迁移到当前活动显示类键（换 ID 或重装官方驱动后类键会重建）。上游资料见
 > [cat3399/cmp40hx-display-unlock](https://github.com/cat3399/cmp40hx-display-unlock)。
 
