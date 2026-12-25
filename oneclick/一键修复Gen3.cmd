@@ -1,6 +1,6 @@
 @echo off
 rem 40HX PCIe Gen3 Windows 侧设置修复（GEN3.CFG + RMPcieLinkSpeed=0x5 + Gen3 登录任务）
-rem 需要系统里已经装有 v317 的 40HX 解锁 EFI（旧 v3.0.0/v315 请先按当前模式选 1/2 原生或 6/7 官方重装）。不会改算力 EFI，也不会动 ReBAR。
+rem 需要系统里已经装有 v317 的 40HX 解锁 EFI（旧 v3.0.0/v315 请先按当前模式选 1/4 原生或 2/5 官方重装）。不会改算力 EFI，也不会动 ReBAR。
 chcp 936 >nul 2>&1
 setlocal
 cd /d "%~dp0"

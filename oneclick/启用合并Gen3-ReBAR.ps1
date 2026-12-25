@@ -43,7 +43,7 @@ function Get-MainBootGuid {
 function Set-RebarLoadOption {
   $guid = Get-MainBootGuid
   if (-not $guid) {
-    Say '[失败] 找不到 40HX Unlock 启动项；请先选 1 或 2 安装 v3 Gen3' Red
+    Say '[失败] 找不到 40HX Unlock 启动项；请先按当前模式安装 v317（原生 1/4，官方 2/5）再手动部署' Red
     return $false
   }
   $value = '40HXUNLK.EFI --experimental-rebar'
@@ -199,7 +199,7 @@ if ($Restore) {
     }
     if (-not $failed) {
       if (Test-Path -LiteralPath $script:LocalMerged) { Remove-Item -LiteralPath $script:LocalMerged -Force -ErrorAction SilentlyContinue }
-      Say '[OK] 已恢复部署前 v3 EFI（旧 ReBAR 链未恢复；需要时再运行选项 4）。' Green
+      Say '[OK] 已恢复部署前 v3 EFI（旧 ReBAR 链未恢复；需要时再运行 启用旧ReBAR-Gen3.cmd，已不在主菜单）。' Green
     }
   } finally {
     if (-not (Dismount-EspDiag) -or $script:EspLeak) { Say '[注意] ESP 未干净卸载' Yellow }
@@ -268,7 +268,7 @@ try {
     } catch { Say ('[注意] 写配置失败: ' + $_.Exception.Message) Yellow; $failed = $true }
   }
   if (-not $failed) {
-    # 官方安装器选 1 时会写 loadoptions=norebar，它会覆盖 REBAR.CFG=1；
+    # 官方安装器选 1/4（不启用 ReBAR）时会写 loadoptions=norebar，它会覆盖 REBAR.CFG=1；
     # 合并版必须在 BCD 里清掉 norebar，显式开启 ReBAR 才会真正执行。
     if (-not (Set-RebarLoadOption)) { $failed = $true }
   }
@@ -288,5 +288,5 @@ Say '现在请【完全关机】再开机，不是重启。' Cyan
 Say '开机跑码完后进 Windows，等约 15 秒，再运行 解锁状态检查.bat。' Cyan
 Say '期望：PCIe Gen3 x16 + BAR1 8192 MiB。' Cyan
 Say '如果 ReBAR 仍失败，请运行 收集EFI日志.cmd 并把新日志发回。' Yellow
-Say '回退：恢复合并前EFI.cmd；旧链可再运行一键解锁40HX.bat 选项 4。' Yellow
+Say '回退：恢复合并前EFI.cmd；旧链需要时再运行 启用旧ReBAR-Gen3.cmd（已不在菜单）。' Yellow
 exit 0

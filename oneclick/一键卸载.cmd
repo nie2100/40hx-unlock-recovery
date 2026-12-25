@@ -14,8 +14,8 @@ echo   CMP 40HX 一键卸载（算力 + PCIe Gen3 + ReBAR）
 echo ============================================================
 echo   会移除：v3 解锁 EFI、固件启动项、算力/Gen3 设置与任务、
 echo           ReBAR 策略、旧 Gen2 任务/驱动，并清理旧 Gen2 ReBAR 启动项。
-echo   如果启用了选项 4 的旧 ReBAR 链，会先恢复原 Windows Boot Manager。
-echo   如果部署了选项 5 的合并 EFI，会先恢复合并前的 v3 EFI。
+echo   如果启用了旧 ReBAR 链（旧版选项 4 / 独立辅助脚本），会先恢复原 Windows Boot Manager。
+echo   如果手动部署过合并 EFI（旧版选项 5 / 独立辅助脚本），会先恢复合并前的 v3 EFI。
 echo   官方驱动 + DEVID 模式：卸载器会删除 DEVID.CFG；下次开机 ID 回到 1F0B，需重装 1F0B 驱动。
 echo   卸载后请重启一次。
 echo.
@@ -41,7 +41,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0启用旧ReBAR-Gen3.ps1" 
 if errorlevel 1 echo [注意] 旧 ReBAR 链回滚未全部成功（继续卸载）。
 :run_merged
 if not exist "%~dp0state\merged-efi.applied" goto run_uninstall
-echo [*] 恢复选项 5 合并 EFI 之前的 v3 EFI...
+echo [*] 恢复手动合并 EFI 之前的 v3 EFI...
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0启用合并Gen3-ReBAR.ps1" -Restore -Yes
 if errorlevel 1 echo [注意] 合并 EFI 恢复未全部成功（继续卸载）。
 :run_uninstall

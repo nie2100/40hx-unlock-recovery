@@ -14,7 +14,7 @@
 | 包内文件与冻结 sha256 | `40HXInstaller.exe` `7c605921…ef1254`；`40HXUninstaller.exe` `100c51c3…268f835`；`40HXCheck.exe` `8370d6a0…bb0d6c`；v3.1.5 上游 `EFI\40HXUNLK.EFI` `43fd2722…95c89f`（见 `payload\gen3\SHA256SUMS.txt`）；自定义 v317 `eb73d5dd…b2652b` |
 | 与旧 Gen2 的关系 | 2026-12-22 起，`一键解锁40HX.bat` / `.ps1` **改为调用 v3 Gen3 方案**。旧 Gen2 的 WinRing0/inpoutx64 路线不再被主入口使用；旧 OnlyEFI 仍留在 `payload\EFI\` 供历史/回滚参考 |
 | Gen3 原理 | v3 Rust FULL EFI 在开机阶段清三个 Gen3 disable fuse shadow；v317 还包含 7-Gate 显示、RT、DEVID 与 port_tls；Windows 侧 `RMPcieLinkSpeed=0x5` + 登录任务 `40HX PCIe Gen3 Bring-up` 通过 `nvlddmkm` RM 请求 Gen3 x16；**不加载第三方内核驱动** |
-| ReBAR | v317 EFI 内置 8 GiB BAR1 重定位（在 Gen3 XVE 策略后、PLM gate 关闭前）；通过 `\EFI\40HX\REBAR.CFG` 开关；选项 2/7 用 v3.1.5 `-rebar` 启用，选项 5 可手动重部署；选项 4 旧链仅旧 v3.0.0 EFI 使用 |
+| ReBAR | v317 EFI 内置 8 GiB BAR1 重定位（在 Gen3 XVE 策略后、PLM gate 关闭前）；通过 `\EFI\40HX\REBAR.CFG` 开关；选项 1/2 用 v3.1.5 `-rebar` 启用；旧链/手动合并脚本保留为独立辅助，不再进菜单；旧链仅旧 v3.0.0 EFI 使用 |
 | 官方驱动 + DEVID | v317 按有效 SM 数写 DEVID：36 SM→`1F07`（RTX 2070），34 SM→`1F06`（RTX 2060 SUPER）；上游验证官方 621.01，本机 621.14 + 1F07 实测 Gen3/显示/算力。旧 1F0B 驱动换 ID 后不再绑定 |
 | 显示 V17/V19 | `cat3399/cmp40hx-display-unlock`（MIT）。本包**不内置 VBIOS**；`显示补丁迁移.ps1` 由用户提供自己的 V17/V19，把 `vbios` + 上游 16 个 RM 键写到当前 40HX 显示类键。J1 DP 实测支持热插拔 |
 
@@ -112,7 +112,7 @@
 | Windows 侧 helper（**全部为历史记录，2026-10-12 起不再分发**）：`Status.cmd` / `Uninstall_Auto.cmd` / `CMP40HXGen2.exe` / `AutoRetrain.cmd` | 上游 **CMP40HX-Unlock-OnlyEFI v0.1.1** 发布包的 `windows\` 目录（其源码为包内 `source/windows/CMP40HXGen2_prod.c`） | 曾按原样分发（未重编译、未改写），现已全部移除（功能由本仓自写的安装器/状态自检/卸载器覆盖）；历史 md5 留档：`CMP40HXGen2.exe` `1490de9bd90105e6ebc73e50abecc5cf`、`AutoRetrain.cmd` `0021c1978b749ee7e55834e2aa7ef59a`、`Status.cmd` `6e3f7dbd75d2e59fd824c195b7278477`（仓内上游原包存档 `payload/onlyefi-v0.1.1/` 与历史快照 `payload/windows-live/` 仍含，仅作来源证据） |
 | `payload\EFI\40HXUNLK.EFI`（OnlyEFI v0.1.1） | 上游 CMP40HX-Unlock-OnlyEFI | 按原样分发（安装器还会用 sha256 核对是不是这份固件） |
 | ReBAR 版解锁固件 `payload\EFI\40HXUNLK-REBAR.EFI`（编译自 Cyridd/cmpunlocker 的 `unlock40x_v70.c` + 我们追加的 Gen2 预埋与 ReBAR 代码） | 上游 **Cyridd/cmpunlocker**（MIT）+ 本仓库自写增量 | 上游部分仍是 MIT（保留其版权声明与许可文本）；我们自写的增量部分归本仓库（保留所有权利） |
-| 链式旧 ReBAR 固件 `payload\EFI\40HXUNLK-REBAR-CHAIN.EFI`（旧 ReBAR 的链式改写版：内部链向 `bootmgfw.efi` 的文件名等长替换为 `bootwin1.efi`） | 旧 ReBAR EFI（同上，MIT + 本仓库增量）+ 本仓库的 12 字节文件名替换 | 上游/旧部分仍是 MIT；只改引导文件名，不改变旧 ReBAR 的 ReBAR/算力逻辑。供选项 4“v3 Gen3 -> 旧 ReBAR -> Windows”使用 |
+| 链式旧 ReBAR 固件 `payload\EFI\40HXUNLK-REBAR-CHAIN.EFI`（旧 ReBAR 的链式改写版：内部链向 `bootmgfw.efi` 的文件名等长替换为 `bootwin1.efi`） | 旧 ReBAR EFI（同上，MIT + 本仓库增量）+ 本仓库的 12 字节文件名替换 | 上游/旧部分仍是 MIT；只改引导文件名，不改变旧 ReBAR 的 ReBAR/算力逻辑。供旧版选项 4/独立脚本“v3 Gen3 -> 旧 ReBAR -> Windows”使用 |
 | Windows 侧 4 处借鉴做法（GSP 硬件绑定判定 / Secure Boot 点名 / ReBAR 读出 / UAC 提权路径） | 思路来自上游 **Cyridd/cmpunlocker**（MIT） | 结论与思路沿用，代码为本仓库自行实现 |
 | 一键包安装器、**唯一入口 `一键解锁40HX.bat`/`.ps1`（只读体检 → 推荐矩阵 → 菜单/强制解锁；2026-12-22 起调用 v3 Gen3 方案）**、新状态自检、旧 Gen2 开机任务与多源自愈、首选路径 `40hx-retrain-inpout.ps1`（含并入的 Gen2 Stage2）、GSP 三态判定、各修复工具、全部文档 | 本仓库自写（`Copyright (c) 2026 nie2100`，**保留所有权利**、禁止转售） | 上游没有这些；其中 "Above 4G 的免驱动只读判据（CIM MMIO 窗口）" 与推荐/强制逻辑均为本项目自研。新 Gen3 入口依赖第 0 节 v3 安装器/EFI |
 | `WinRing0x64.sys` / `inpoutx64.sys` / `inpoutx64.dll` | 各自原作者 | 自带数字签名，按 base64 文本原样分发 |

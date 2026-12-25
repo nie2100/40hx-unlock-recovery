@@ -3,6 +3,8 @@
 > **三步**：解压 → 双击 `一键解锁40HX.bat`（先只读体检，再让你选）→ **完全关机**再开机
 > → 登录后等约 15 秒 → 双击 `解锁状态检查.bat` 看结论（绿=解锁成功 / 红=未解锁未达标 / 黄=未开启未实测）。
 >
+> **2026-12-25d**：安装菜单已精简为 5 项（1 原生+ReBAR、2 DEVID+ReBAR、3 只修 Gen3、4 原生无 ReBAR、5 DEVID 无 ReBAR）；旧编号映射和 DDU 流程见“安装”。
+>
 > 当前自定义 EFI（`oneclick/payload/gen3-custom/40HXUNLK.EFI`）：sha256
 > `eb73d5ddcbb48e4f0b9f9e72e8f1f4269864340378491848dea2d16bc6b2652b`，513,024 B。
 > 由 Cyridd/cmpunlocker v3.0.0 基线合入 v3.1.5（TTU/RT core、+2 SM、speed-select、DEVID）+ cat3399 7-Gate 显示补丁 +
@@ -34,11 +36,13 @@
 | RT core | 0 | 34 个（`OPT_SM_TTU_EN=1`，DirectX 12 Ultimate / 12_2） |
 | SM / CUDA cores | 34 SM / 2176 | 36 SM / 2304（**仅非缺陷芯片**；缺陷 TPC 保持禁用，仍 34 SM） |
 | 显示输出（仅 ASUS CG161P 等带接口的板） | 无 | 7-Gate 显示探针 + J5 DVI-D→HDMI / J1 DP；Windows 侧还需 V19 VBIOS/注册表覆盖（**J1 DP 实测支持热插拔**） |
-| 官方驱动 + DEVID（选项 6/7） | 1F0B / 魔改驱动 | 换 ID 为 1F07（RTX 2070，36 SM）或 1F06（RTX 2060 SUPER，34 SM），装官方 NVIDIA 驱动 + Gen3（可选 ReBAR）；先接核显/备用显示再冷启动 |
+| 官方驱动 + DEVID（选项 2/5） | 1F0B / 魔改驱动 | 换 ID 为 1F07（RTX 2070，36 SM）或 1F06（RTX 2060 SUPER，34 SM），装官方 NVIDIA 驱动 + Gen3（可选 ReBAR）；先接核显/备用显示再冷启动，换 ID 后先用 DDU 卸旧驱动再装官方驱动 |
 
 > `+2 SM` 是否成功取决于芯片的 TPC 缺陷位，EFI 自动判断：日志里 `tpc_unlk=1 sms=36` = 开核成功；
 > `sms=34` = 这颗芯片的 TPC 有缺陷，EFI 按设计保持禁用（不是失败）。
 >
+>
+> **光追与 DX12 Feature Level 12_2**：RT core 提供硬件光线追踪（光追）；DX12 Feature Level 12_2（DX12 Ultimate）是 Windows API 特性等级，包含光追以及 Mesh Shader、VRS 等。本包开启 RT core 后 `dxdiag` 可报告 12_2；两者相关但不等同。
 >
 > 显示解锁的 J5/J1 已在本机 ASUS CMP 40HX 验证（Windows 侧启用 cat3399 的 V17/V19 VBIOS 覆盖 + 16 个 RM 键）：
 > J5 DVI→HDMI 4K60 可用；J1 原生 DP 在官方 621.14 + DEVID 1F07 + V19 下实测可出图（当前经 DP→HD TO USB 接收链路，EDID 正常）；本机实测 **J1 DP 支持热插拔**（拔掉再插上系统可识别）。本包只内置 EFI 的 7-Gate 探针；**不内置 VBIOS**，提供 `显示补丁迁移.cmd` 把用户自己的 V17/V19
@@ -55,7 +59,7 @@
 | Secure Boot | **必须关闭**（EFI 未签名；开着会静默不执行） |
 | BIOS | **Above 4G Decoding = Enabled**；要 ReBAR 还要 **Re-Size BAR Support = Enabled**；CSM / Fast Boot 建议 Disabled；x16 槽 PCIe 速率设 Auto |
 | BitLocker | 关闭或暂停（改 ESP/启动项时避免恢复密钥） |
-| 显卡 | CMP 40HX。原生模式：`10DE:1F0B` + 1F0B 驱动（魔改 621.72 实测）；官方模式（选项 6/7）：DEVID 换 ID 成 `10DE:1F07` / `1F06` + 官方 NVIDIA 驱动 621.01+（本机 621.14 实测） |
+| 显卡 | CMP 40HX。原生模式：`10DE:1F0B` + 1F0B 驱动（魔改 621.72 实测）；官方模式（选项 2/5）：DEVID 换 ID 成 `10DE:1F07` / `1F06` + 官方 NVIDIA 驱动 621.01+（本机 621.14 实测）；换 ID 冷启动后先用 DDU 卸载旧 NVIDIA/魔改驱动，再装官方驱动 |
 | 显示 | 官方驱动模式下，换 ID 前先把显示器接主板核显/备用输出；换 ID 后 40HX 在装官方驱动前是状态码 28（3D 视频控制器），无法出图。使用 V17/V19 显示覆盖的，装完官方驱动后运行 `显示补丁迁移.cmd` |
 | GSP | 驱动默认即可（`EnableGpuFirmware=1/0` 都实测可用；本包不再强制改它） |
 | 快速启动 | 安装时会自动关闭 |
@@ -77,27 +81,29 @@
 
 | 选项 | 做什么 |
 |---|---|
-| **1** | 算力 + PCIe Gen3（装 v317 EFI + Gen3 登录任务，不启用 ReBAR；保留 RT/+2SM/7-Gate/DEVID 支持；不再覆盖回 v3.0.0） |
-| **2** | **推荐（原生 1F0B 模式）**：算力 + Gen3 + ReBAR 8 GiB + RT core + +2 SM + 7-Gate 显示（v317 EFI，用 v3.1.5 `-rebar` 启用内置 ReBAR） |
-| **3** | 只修 Windows 侧 Gen3 设置（`GEN3.CFG` + `RMPcieLinkSpeed=0x5` + 登录任务）；要求 ESP 上已是 v317 EFI；不改 EFI/启动项/ReBAR。**官方驱动装好后必选一次** |
-| **4** | 旧 ReBAR 链（仅旧 v3.0.0 EFI 的回退方案；v317 已内置 ReBAR，不要再选 4；已知会让最大链路回到 Gen2） |
-| **5** | 手动重新部署 v317 合并 EFI（先回滚旧链，再部署 `payload\gen3-custom\40HXUNLK.EFI` + 校验，适用于修复/回滚备份；等同选项 2 的 EFI） |
-| **6** | 官方驱动 + DEVID 换 ID（算力 + Gen3，不带 ReBAR，**不带显示补丁**；需自行安装官方驱动并按流程接回显示） |
-| **7** | 官方驱动 + DEVID 换 ID + ReBAR 8 GiB（同上，并开 ReBAR） |
-| **f / r / u / x** | 强行安装 / 只体检 / 撤销 ReBAR（保留算力与 Gen3）/ 先去 BIOS 改设置 |
-| **选项 6/7 的前提** | 先把显示器接到核显或备用输出、下载官方 NVIDIA 驱动；进入后会再次要求输入 `DEVID`（批处理 `7 force` 仍会要求输入）；若用 `-Choice 6/7 -Yes` 全非交互，还必须同时给 `-Force`。换 ID 后必须完全关机再开机，再装官方驱动，装好后回来选 3 |
+| **1** | **原生 1F0B + ReBAR 8 GiB**（需已装 1F0B 魔改驱动）：算力 + Gen3 + RT/光追（DX12 Feature Level 12_2）+ +2 SM（仅非缺陷）+ 7-Gate 显示探针（v317 EFI；`-rebar`） |
+| **2** | **DEVID 换 ID（官方驱动）+ ReBAR 8 GiB**：换 ID 成 1F07/1F06；冷启动后先用 DDU 卸旧 NVIDIA/魔改驱动，再装官方驱动；Gen3 + RT/光追 + 开核 + 7-Gate |
+| **3** | 只修 Windows 侧 Gen3 设置（`GEN3.CFG` + `RMPcieLinkSpeed=0x5` + 登录任务）；要求 ESP 已是 v317 EFI；不改 EFI/ID/ReBAR。**官方驱动装好后必选一次** |
+| **4** | **原生 1F0B（不启用 ReBAR）**（需已装 1F0B 魔改驱动）：算力 + Gen3 + RT/光追 + +2 SM + 7-Gate |
+| **5** | **DEVID 换 ID（官方驱动，不启用 ReBAR）**：流程同 2，但不启用 ReBAR |
+| **r / u / x** | 只体检 / 撤销 ReBAR（保留算力与 Gen3）/ 先去 BIOS 改设置 |
+| **其它** | 强制安装：批处理在选项号后加 `force`（如 `1 force`），或 ps1 用 `-Force`；有阻塞项时会跳过体检劝退（v3 安装器/BIOS 前提仍可能失败）；旧 ReBAR 链/手动合并 EFI 已移出菜单，需要时直接运行对应 `.cmd` |
+
+> 旧版编号 → 新版：旧 2→新 1，旧 7→新 2，旧 3→新 3，旧 1→新 4，旧 6→新 5；旧 4/5（旧链/手动合并）改由对应 `.cmd` 单独运行。
+> **2/5 换 ID 冷启动后，先用 DDU 完全卸载旧 NVIDIA/魔改驱动，再装官方 NVIDIA 驱动（上游流程）；不要直接覆盖安装。** 1/4 原生选项会关闭 DEVID；如果当前是 1F07 官方模式，会先提示切回 1F0B 没有正向收益，确认后才执行。
+
 
    直接回车 = 采纳推荐项。首次约 1 分钟，会弹管理员授权。
 3. **完全关机再开机**（开始菜单 → 关机，不是“重启”，最好拔掉电源线等 10 秒）；开机会先闪一段
    40HX 解锁固件的跑码界面 → 进 Windows **等约 15 秒** → 双击 **`解锁状态检查.bat`**。
 
-> 选项 1/2/6/7 都调用 `payload\gen3\40HXInstaller.exe -y -efi payload\gen3-custom\40HXUNLK.EFI`：写
+> 选项 1/2/4/5 都调用 `payload\gen3\40HXInstaller.exe -y -efi payload\gen3-custom\40HXUNLK.EFI`：写
 > `\EFI\40HX\40HXUNLK.EFI`、更新 `\EFI\Boot\bootx64.efi` 兜底（原文件备份为 `bootx64.efi.40hx.bak`）、
 > 注册/更新 `40HX Unlock` 启动项并置首位、注册登录任务 `40HX PCIe Gen3 Bring-up`（登录后约 15 秒运行）、
-> 写 `RMPcieLinkSpeed=0x5` 与 `GEN3.CFG`、关闭快速启动、清理旧 Gen2 残留。选项 2/7 再传 `-rebar`，选项 6/7 再传 `-devid-swap`。
+> 写 `RMPcieLinkSpeed=0x5` 与 `GEN3.CFG`、关闭快速启动、清理旧 Gen2 残留。选项 1/2 再传 `-rebar`；选项 2/5 再传 `-devid-swap`，选项 1/4 再传 `-nodevid-swap`。
 > 选项 3 之后需要传 `-efi`（本包 `一键修复Gen3.cmd` 已自动传）用 `-gen3-enable` 补设置。
 >
-> 选项 6/7 的官方驱动流程详见 [`oneclick/README.md`](oneclick/README.md#官方驱动--devid-换-id选项-67)：换 ID（完全关机）→ 装官方驱动 →
+> 选项 2/5 的官方驱动流程详见 [`oneclick/README.md`](oneclick/README.md#官方驱动--devid-换-id选项-25)：换 ID（完全关机）→ DDU 卸载旧驱动 → 装官方驱动 →
 > 重跑选项 3 修 Gen3（再完全关机）→ 使用 V17/V19 显示覆盖的运行 `显示补丁迁移.cmd` → 解锁状态检查。
 
 ---
@@ -116,7 +122,7 @@
 
 > `nvidia-smi` 的 `pcie.link.gen.current` 空闲时可能显示 1（省电降速），**别当失败**；看最大链路、实测带宽或状态结论。
 > v317 EFI 的日志 `GEN3_SHADOWS` 新增 `ttu` / `ss_or` / `tpc_unlk` / `sms` / `devid_swap` / `devid` 字段；没有这些字段或 `ttu=0` = 还是旧 EFI，
-> 用选项 1/2/5/7 重新部署。
+> 用选项 1/2/4/5 重新部署。
 >
 > **实测前请最小化 Chrome/浏览器，关闭视频、直播、游戏、渲染等 GPU 占用程序**：Chrome 开着实测会被拖低（本机曾占 GPU 33–36%）。
 > v317 的 `解锁状态检查.ps1` 会检测 GPU 占用并自动等待最多 20 秒；最小化 Chrome 后本机实测 FP32 8.93 / FP16 17.18 / Tensor 71.28 TFLOPS、
@@ -142,15 +148,15 @@
 
 | 现象 | 怎么办 |
 |---|---|
-| **开核 / RT 没生效或不显示那几行日志** | ① 看日志是否有 `GEN3_SHADOWS … ttu=1 …`：没有 = ESP 还是旧 EFI → 按当前模式重装（原生选 1/2，官方驱动选 6/7；选项 5 可手动）；② `sms=34` = 芯片 TPC 缺陷，保持 34 SM（正常）；③ `DISPLAY_PROBE ran=true` 才是 7-Gate 已执行 |
+| **开核 / RT 没生效或不显示那几行日志** | ① 看日志是否有 `GEN3_SHADOWS … ttu=1 …`：没有 = ESP 还是旧 EFI → 按当前模式重装（原生选 1/4，官方驱动选 2/5；旧手动辅助脚本仍可单独运行）；② `sms=34` = 芯片 TPC 缺陷，保持 34 SM（正常）；③ `DISPLAY_PROBE ran=true` 才是 7-Gate 已执行 |
 | **ReBAR 没到 8192 MiB（BAR1 仍 64）** | ① 查 BIOS：`Above 4G memory/Crypto Currency mining` 与 `Re-Size BAR Support` 都开、CSM 关；改完完全关机再开；② 仍不行：`收集EFI日志.cmd` 看 `CMPUNLOCKER-REBAR: RESULT <原因>`（`ApertureRejected`/`NoWindow`/`XveRejected`） |
 | **Gen3 任务已注册但最大链路还是 Gen2/Gen1；BIOS 看不到 `40HX Unlock`** | 部分微星固件不认自定义 UEFI 启动项（`{fwbootmgr} displayorder` 每次被改回只剩 `{bootmgr}`）。管理员执行 `bcdedit /set {bootmgr} path \EFI\40HX\40HXUNLK.EFI`（EFI 跑完自己 chainload `\EFI\Microsoft\Boot\bootmgfw.efi`）；回滚 `…path \EFI\Microsoft\Boot\bootmgfw.efi`。**当前 v317 包能识别这种启动链：BootOrder 第一项的路径是 40HXUNLK.EFI（Windows Boot Manager）即视为主链，不再要求单独的 `40HX Unlock` 项；Windows 更新/BCD 重置后需重设该 path** |
 | **装完黑屏 1~2 分钟 / 设备管理器 40HX 代码 43** | `设备管理器 → 显示适配器 → 右键 40HX → 禁用设备 → 停 3~5 秒 → 启用设备` → 完全关机再开机 → 再跑 `解锁状态检查.bat` |
 | **开机后算力又掉了 / ESP 没有本次开机的日志** | 这次开机解锁固件没被执行：确认 `40HX Unlock` 在启动顺序第一、Fast Boot 关、CSM 关、完全关机（不是重启） |
 | **显示类键换了（换主板/换槽/换 ID/重装官方驱动后 max 只有 Gen2、任务 exit 1）** | Windows 会给新实例建新的显示类键。先跑 `一键解锁40HX.bat` 选 3（写新类键的 `RMPcieLinkSpeed=5` 并重建任务）；若用了 V17/V19 显示覆盖，再跑 `显示补丁迁移.cmd` 把 VBIOS/16 个 RM 键迁到当前类键，最后完全关机。`EnableGpuFirmware=0/1` 都可正常解锁、Gen3、ReBAR，别反复改 |
 | **7-Gate 跑了但显示器没画面 / J1 DP 没信号** | 本包 EFI 做显示探针；Windows 侧必须把用户的 V17/V19 VBIOS + 16 个 RM 键写到当前活动显示类键（换 ID/重装官方驱动后会重建）。先接回核显/备用输出，运行 `显示补丁迁移.cmd` 提供你现有的 VBIOS，再完全关机。**J1 DP 实测支持热插拔**（拔掉再插上系统可识别）；若 J1 无信号，先检查显示器输入源/DP 线并等待几秒；J5 DVI→HDMI 是可用的备用输出。若换 ID 后还没有官方驱动，设备会是状态码 28，先装驱动。详见 `oneclick/README.md` 与 `cat3399/cmp40hx-display-unlock` |
-| **开核 / RT 没生效或日志没有 `ttu`/`sms`** | 新包所有标准安装选项都会部署 v317；若仍没有这些字段，说明 ESP 上还是旧 v3.0.0/v315 EFI。重新运行 `一键解锁40HX.bat` 选 **1**、**2** 或 **7** 部署 v317；选 5 也可手动部署 |
-| **选 6/7 换 ID 后设备变成“3D 视频控制器”、代码 28** | 正常现象：旧 1F0B/魔改驱动不再绑定，必须安装官方 NVIDIA 驱动。先把显示器接核显/备用输出，完全关机再开机让 EFI 换 ID，装官方驱动（本机 621.14 实测），然后回来选 3 修 Gen3，再完全关机。`-nodevid-swap` 可回退（见下） |
+| **开核 / RT 没生效或日志没有 `ttu`/`sms`** | 新包所有标准安装选项都会部署 v317；若仍没有这些字段，说明 ESP 上还是旧 v3.0.0/v315 EFI。重新运行 `一键解锁40HX.bat` 选 **1**、**2**、**4** 或 **5** 部署 v317；旧手动辅助脚本仍可单独运行 |
+| **选 2/5 换 ID 后设备变成“3D 视频控制器”、代码 28** | 正常现象：旧 1F0B/魔改驱动不再绑定。先把显示器接核显/备用输出，完全关机再开机让 EFI 换 ID，然后用 **DDU 完全卸载旧 NVIDIA/魔改驱动** 再装官方驱动（本机 621.14 实测），回来选 3 修 Gen3，再完全关机。`-nodevid-swap` 可回退（见下） |
 | **状态检查算力/显存/带宽偏低（但解锁项是绿色）** | 先最小化 Chrome/浏览器并关闭视频、游戏、渲染等 GPU 占用程序；Chrome 开着会占 33–36% GPU，导致基准偏低。v317 状态检查会检测占用并等待最多 20 秒，仍占用时结果会提示不可按真实算力看 |
 | **ACE 提示 / 游戏要“重启修复”** | 本方案不加载第三方驱动、不碰 ACE（旧 Gen2 方案才需要 ACE 修复，已归档） |
 | **要远程排查/出报告** | 双击 `收集EFI日志.cmd`（只读，收 ESP 固件日志、`DEVID.CFG` 等出 zip）+ 截图 `解锁状态检查.bat` 输出发回；按现象/退出码查 `oneclick/排查指引.md` |
@@ -164,8 +170,8 @@
 官方驱动不再绑定，需要重新安装 1F0B 驱动（并重新迁移显示覆盖）才能恢复显示/算力。
 
 - 只关 ReBAR、保留算力与 Gen3：`一键解锁40HX.bat` 选 `u`。
-- 恢复选项 5 手动部署前的 EFI：`恢复合并前EFI.cmd`（选项 2/7 不走这层备份，重装/卸载即可）。
-- 走旧链（选项 4）后回原生引导：`恢复Gen3原引导.cmd`。
+- 恢复手动合并 EFI 之前的 v3 EFI：`恢复合并前EFI.cmd`（旧版选项 5 / 独立辅助脚本；当前 1/2/4/5 不走这层备份，重装/卸载即可）。
+- 旧 ReBAR 链（旧版选项 4 / 单独运行 `启用旧ReBAR-Gen3.cmd`）回原生引导：`恢复Gen3原引导.cmd`。
 - 只想改 Windows 侧 Gen3：`一键修复Gen3.cmd`。
 - 关闭 DEVID 回 1F0B（官方模式回退）：管理员运行
   `payload\gen3\40HXInstaller.exe -nodevid-swap -lang zh -efi payload\gen3-custom\40HXUNLK.EFI`，完全关机再开机，
@@ -179,18 +185,18 @@
 ```
 README.md                       本文（项目总览）
 oneclick/                       ★ 一键包（装机器只用这里）
-   一键解锁40HX.bat            唯一入口：体检 + 菜单（1/2/3/4/5/6/7/f/r/u/x）
+   一键解锁40HX.bat            唯一入口：体检 + 菜单（1/2/3/4/5/r/u/x）
    显示补丁迁移.ps1 / .cmd      把 V17/V19 VBIOS + 16 个 RM 键迁到当前 40HX 显示类键
    解锁状态检查.bat / .ps1     只读状态检查（彩色 + CUDA 实测算力/带宽）
    一键修复Gen3.cmd            只修 Windows 侧 Gen3 设置
    一键卸载.cmd                卸载（先回滚链/合并 EFI，再调 v3 卸载器）
-   启用合并Gen3-ReBAR.cmd/.ps1 手动部署 v317 合并 EFI（选项 5；选项 2/7 改用安装器 -rebar）
-   启用旧ReBAR-Gen3.cmd/.ps1   旧 ReBAR 链（选项 4；仅旧 v3.0.0 EFI 用，遇到 v317 会拒绝）
+   启用合并Gen3-ReBAR.cmd/.ps1 旧版手动入口：部署 v317 合并 EFI（已不在菜单；当前 1/2 已内置 ReBAR）
+   启用旧ReBAR-Gen3.cmd/.ps1   旧版 ReBAR 链（已不在菜单；仅旧 v3.0.0 EFI 用，遇到 v317 会拒绝）
    恢复合并前EFI.cmd / 恢复Gen3原引导.cmd
    收集EFI日志.cmd/.ps1        收 ESP 的 EFI 日志（只读）
    payload\gen3\               v3.1.5 官方工具：40HXInstaller/40HXCheck/40HXUninstaller + EFI + SHA256SUMS（SHA 校验）
    payload\gen3-custom\        ★ v317 自定义 EFI（eb73d5dd…，513,024 B）+ 改后源码 + copy_efi_verified.ps1
-   payload\EFI\40HXUNLK-REBAR-CHAIN.EFI   旧 ReBAR EFI 链式改写版（选项 4 回退）
+   payload\EFI\40HXUNLK-REBAR-CHAIN.EFI   旧 ReBAR EFI 链式改写版（旧版选项 4/独立旧链回退）
    README.md / 排查指引.md / LICENSE / THIRD_PARTY.md
 archive/                        旧方案与历史文件（见 archive/README.md）
    oneclick-旧Gen2-20261219a/   2026-12-19 Gen2 一键包（WinRing0/inpoutx64 + PostBind）
@@ -216,7 +222,7 @@ INVENTORY.txt / LICENSE / THIRD_PARTY.md
   （健康芯片 34→36 SM；缺陷 TPC 保持禁用）。未写 `FUSE_WDATA`、未发 `CMD_WRITE`。
 - **官方驱动 + DEVID**：EFI 按有效 SM 数把 `FUSE_OPT_PCIE_DEVIDA/B` 写成 0x1F07（36 SM → RTX 2070）或
   0x1F06（34 SM → RTX 2060 SUPER）；`DEVID.CFG=1` 才启用。换 ID 后旧 1F0B 驱动不再绑定，官方 NVIDIA
-  驱动（上游验证 621.01；本机 621.14）直接接管；Gen3 Windows 侧策略需对新类键重跑选 3。
+  驱动（上游验证 621.01；本机 621.14）直接接管；冷启动后按上游流程先用 DDU 卸载旧 NVIDIA/魔改驱动，再装官方驱动；Gen3 Windows 侧策略需对新类键重跑选 3。
   本仓库的 port_tls 修复让 Gen2 身份校验接受 1F06/1F07，因此换 ID 后仍会播种端口 TLS（`port_tls=true`）。
 - **7-Gate 显示**：EFI 把 Gen3 的 3 个 PLM 门扩为 7 个（加 `FLOORSWEEP`、PMGR `E5C4`/`E2B0`/`E2B4`），
   执行 `DISPLAY_PROBE`（清显示熔丝影子 + J5 GPIO 初始化）；J5 HDMI/J1 DP 的 Windows 侧 VBIOS/注册表
@@ -225,7 +231,7 @@ INVENTORY.txt / LICENSE / THIRD_PARTY.md
 - **ReBAR 8 GiB**：只能在开机 EFI 阶段做。v317 EFI 用 `run_with_hook` 把 ReBAR 放到 Gen3 XVE 策略写完、
   PLM gate 尚未关闭的窗口：把 XVE sizeField 置 13（8 GiB）、重编 64 位 BAR1 与上游桥预取窗口，读 VRAM 校验通过
   才保留；首个候选失败时从桥窗口向下按 8 GiB 逐块 down-search（X99 平台用得到）。失败整体回滚，算力/Gen3 不受影响。
-  选项 2/7 通过 v3.1.5 `-rebar` 写 `REBAR.CFG` 启用；选项 5 可手动部署同一个 v317 EFI。
+  选项 1/2 通过 v3.1.5 `-rebar` 写 `REBAR.CFG` 启用；旧手动合并脚本保留为高级入口。
 - **为什么归档 Gen2**：Gen2 方案要在 Windows 侧加载 `WinRing0x64.sys` / `inpoutx64.sys` 直接改 PCIe 寄存器再重训，
   被 ACE / 杀软 / 易受攻击驱动策略围追堵截；Gen3 方案在 EFI 阶段完成且带宽翻倍。
 

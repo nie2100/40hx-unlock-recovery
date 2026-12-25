@@ -145,7 +145,7 @@ elseif ($st.Bar1 -gt 0) { Item 'OFF' 'ReBAR 8 GiB' ('BAR1 = ' + $st.Bar1 + ' MiB
 else { Item 'OFF' 'ReBAR 8 GiB' '读不到' }
 
 if ($st.TaskReg -eq $true) { Item 'OK' 'Gen3 任务' '已注册（40HX PCIe Gen3 Bring-up）' }
-elseif ($st.TaskReg -eq $false) { Item 'NG' 'Gen3 任务' '未注册 —— 重跑 一键解锁40HX.bat 选 3/一键修复Gen3.cmd（或按当前模式选 1/2 原生 / 6/7 官方 重装）' }
+elseif ($st.TaskReg -eq $false) { Item 'NG' 'Gen3 任务' '未注册 —— 重跑 一键解锁40HX.bat 选 3/一键修复Gen3.cmd（或按当前模式重装：原生选 1/4，官方选 2/5）' }
 else { Item 'OFF' 'Gen3 任务' '读不到（需管理员 / v3 状态不可用）' }
 
 if ($st.RmPcie -match '0x5|^5$|0x05') { Item 'OK' 'RMPcieLinkSpeed' ($st.RmPcie + '（Gen3 请求）') }

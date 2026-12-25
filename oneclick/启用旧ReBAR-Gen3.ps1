@@ -363,7 +363,7 @@ function Copy-EfiVerified {
 function Ensure-RecoveryEntry {
   $entries = @(Get-AllBootEntries)
   $main = @($entries | Where-Object { $_.Entry.Description -eq $script:MainDesc }) | Select-Object -First 1
-  if (-not $main) { Bad '找不到 40HX Unlock 启动项（请先运行 一键解锁40HX.bat 选 1 或 2 装好 v3 Gen3）'; return $false }
+  if (-not $main) { Bad '找不到 40HX Unlock 启动项（本旧链只用于旧 v3.0.0 EFI；新包 1-5 均部署 v317，不需要旧链）'; return $false }
   $mainPath = Get-EntryPath $main.Entry
   if ($mainPath -notmatch '40HXUNLK\.EFI') { Bad ('40HX Unlock 启动项没有指向 40HXUNLK.EFI: ' + $mainPath); return $false }
   $rec = @($entries | Where-Object { $_.Entry.Description -eq $script:RecoveryDesc }) | Select-Object -First 1
@@ -524,8 +524,8 @@ try {
     # 验证 v3 已装
     $v3Sha = Get-FileSha256 $v3
     if ($v3Sha -eq 'eb73d5ddcbb48e4f0b9f9e72e8f1f4269864340378491848dea2d16bc6b2652b') {
-    Bad ('ESP 上的 EFI 是 v317 合并版（已内置 ReBAR 顺序修复），旧 ReBAR 链已不需要 → 请改用 一键解锁40HX.bat 选 2/7（或 5 重新部署 v317）'); $failed = $true
-  } elseif ($v3Sha -ne $script:V3Sha) { Bad ('ESP 上的 v3 Gen3 EFI 哈希不符或不存在: ' + $v3Sha + ' → 请先运行 一键解锁40HX.bat 选 1/2'); $failed = $true }
+    Bad ('ESP 上的 EFI 是 v317 合并版（已内置 ReBAR 顺序修复），旧 ReBAR 链已不需要 → 请改用 一键解锁40HX.bat 选 1/2 启用 ReBAR 或选 4/5 关闭 ReBAR'); $failed = $true
+  } elseif ($v3Sha -ne $script:V3Sha) { Bad ('ESP 上的 v3 Gen3 EFI 哈希不符或不存在: ' + $v3Sha + ' → 请先按当前模式重装 v317（原生 1/4，官方 2/5）'); $failed = $true }
     $chainSha = Get-FileSha256 $script:ChainFile
     if ($chainSha -ne $script:ChainSha) { Bad ('旧 ReBAR 链文件缺失或哈希不符: ' + $script:ChainFile); $failed = $true }
     if (-not (Test-Path -LiteralPath $script:CopyHelper)) { Bad ('缺少 EFI 复制校验器: ' + $script:CopyHelper); $failed = $true }
@@ -534,7 +534,7 @@ try {
     if (-not (Initialize-FwAccess)) { Bad '无法获得固件变量访问权限（安全软件/UEFI 保护？）'; $failed = $true; throw 'fw' }
     $entries = @(Get-AllBootEntries)
     $main = @($entries | Where-Object { $_.Entry.Description -eq $script:MainDesc }) | Select-Object -First 1
-    if (-not $main) { Bad '找不到 40HX Unlock 启动项 → 请先运行 一键解锁40HX.bat 选 1/2'; $failed = $true; throw 'main' }
+    if (-not $main) { Bad '找不到 40HX Unlock 启动项 → 请先按当前模式重装 v317（原生 1/4，官方 2/5）'; $failed = $true; throw 'main' }
     $mainPath = Get-EntryPath $main.Entry
     if ($mainPath -notmatch '40HXUNLK\.EFI') { Bad ('40HX Unlock 启动项路径不对: ' + $mainPath); $failed = $true; throw 'mainpath' }
 
