@@ -871,10 +871,10 @@ function Show-SetupHints {
   elseif ($H.DiskStyle -ne 'GPT') { [void]$nice.Add('读不到系统盘分区样式 → 请自行确认是 GPT；MBR 必须先转 GPT') }
   if (-not $H.GpuDetected) { [void]$must.Add('没检测到 CMP 40HX → 插紧/换槽；NVIDIA 驱动没装也要先装') }
   if ($H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') {
-    if ($H.DevCode -eq '28') { [void]$must.Add('设备状态码 = 28（没有匹配驱动）' + $(if ($H.IsSwapped) { ' → 用 DDU 卸载旧 NVIDIA/魔改驱动，再安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）；装好后重跑本入口选 3 修复 Gen3' } else { ' → 装回 1F0B 魔改驱动' })) }
+    if ($H.DevCode -eq '28') { [void]$must.Add('设备状态码 = 28（没有匹配驱动）' + $(if ($H.IsSwapped) { ' → 用 DDU 卸载旧 NVIDIA/魔改驱动，再安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）；装好后重跑一键解锁选 3 修复 Gen3' } else { ' → 装回 1F0B 魔改驱动' })) }
     else { [void]$must.Add('设备状态码 = ' + $H.DevCode + '（43 = 驱动没起来）→ 设备管理器里「禁用设备→启用设备」，再【完全关机】再开机') }
   }
-  if ($H.IsSwapped) { [void]$nice.Add('当前是官方驱动 + DEVID 模式（' + $H.DevId + '）；用 V17/V19 显示覆盖的，装完官方驱动后运行 显示补丁迁移.cmd 把显示覆盖迁到新类键') }
+  if ($H.IsSwapped) { [void]$nice.Add('当前是官方驱动 + DEVID 模式（' + $H.DevId + '）；需要解锁 DP、DVI 输出口的，装完官方驱动后运行 显示补丁迁移.cmd 把显示覆盖迁到新类键') }
   elseif ($H.GpuDetected) { [void]$nice.Add('想改用官方驱动（不再用魔改驱动）：重跑本入口选 2（带 ReBAR）或 5（不带 ReBAR）开始 DEVID 流程；先把显示器接核显/备用输出，换 ID 后准备 DDU 和官方驱动') }
   if ($H.Above4G.State -eq 'no') { [void]$nice.Add('Above 4G Decoding 无证据 → 想开 ReBAR 就先在 BIOS 打开 Above 4G memory/Crypto Currency mining（必要时关 CSM）') }
   if ($H.Above4G.State -eq 'unknown') { [void]$nice.Add('Above 4G Decoding 读不到 → 不确定时先别选 ReBAR；选 4 更稳，想试就选 1（DEVID 模式则选 2）') }
@@ -913,10 +913,10 @@ function Get-Advice {
   if ($H.DiskStyle -eq 'MBR') { return @{ Recommended = 'r'; Why = '系统盘是 MBR' + $H.DiskLabel + ' → 先用根目录 MBR转GPT.cmd 转 GPT（先备份/暂停 BitLocker；转换后重启进 BIOS 关闭 CSM/改 UEFI），再回来重跑本入口。' } }
   if ($H.DiskStyle -ne 'GPT') { return @{ Recommended = 'r'; Why = '读不到系统盘分区样式 → 请先确认是 GPT；如果是 MBR，先跑 MBR转GPT.cmd（见 README/排查指引）。' } }
   if ($H.IsSwapped -and $H.DevOk -and $H.DevCode -eq '28') {
-    return @{ Recommended = 'r'; Why = 'DEVID 已换 ID（' + $H.DevId + '）但还没有匹配驱动 → 用 DDU 卸载旧 NVIDIA/魔改驱动，再安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）；装好后重跑本入口选 3 修复 Gen3。' }
+    return @{ Recommended = 'r'; Why = 'DEVID 已换 ID（' + $H.DevId + '）但还没有匹配驱动 → 用 DDU 卸载旧 NVIDIA/魔改驱动，再安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）；装好后重跑一键解锁选 3 修复 Gen3。' }
   }
   if ($H.IsSwapped -and $H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') {
-    return @{ Recommended = 'r'; Why = '设备状态码 = ' + $H.DevCode + ' → 先修设备/驱动；装好官方驱动后重跑本入口选 3。' }
+    return @{ Recommended = 'r'; Why = '设备状态码 = ' + $H.DevCode + ' → 先修设备/驱动；装好官方驱动后重跑一键解锁选 3。' }
   }
   if ($H.IsSwapped) {
     return @{ Recommended = '3'; Why = 'DEVID 已换 ID（' + $H.DevId + '，官方驱动）：选 3 只刷新 Gen3 注册表/任务并请求链路；不重装 EFI/驱动。' }
@@ -1188,15 +1188,16 @@ function Invoke-Uninstall {
 # ---------------------------------------------------------------------------
 function Get-DevidFlowLines {
   return @(
-    '准备：显示器先接主板核显/备用输出；准备 DDU、官方 NVIDIA 驱动（621.01+，本机 621.14 实测）；要用 V17/V19 显示覆盖的，先准备自己的 VBIOS（本包不内置）。',
+    '准备：显示器先接主板核显/备用输出；准备 DDU、官方 NVIDIA 驱动（621.01+，本机 621.14 实测）；需要解锁 DP、DVI 输出口的，先准备自己的 V17/V19 VBIOS（本包不内置）。',
     '1) 双击 一键解锁40HX.bat，选 2（带 ReBAR）或 5（不带 ReBAR）；按提示输入 DEVID 确认。脚本写 v317 EFI、Gen3 策略和 DEVID.CFG=1（选 2 还写 REBAR.CFG=1）。',
     '2) 【完全关机】再开机（不是“重启”）；EFI 把 PCI ID 换成 1F07（36 SM）或 1F06（34 SM）。',
     '3) 进 Windows 后 40HX 会变成“3D 视频控制器”/设备状态码 28，暂时不能出图或跑 CUDA——这是换 ID 后的正常现象。',
     '4) 用 DDU 完全卸载旧 NVIDIA/魔改驱动（按 DDU 提示操作；必要时重启）。不要直接覆盖安装。',
     '5) 安装官方 NVIDIA 驱动；设备名应为 NVIDIA GeForce RTX 2070 / RTX 2060 SUPER，设备状态码 0。不要再用 1F0B 魔改驱动。',
-    '6) 重跑本入口选 3（或双击 一键修复Gen3.cmd），给新的 1F07/1F06 显示类键写 Gen3 设置/任务，并请求一次 Gen3。',
-    '7) 使用 V17/V19 显示覆盖的：运行 显示补丁迁移.cmd 迁到新类键；官方驱动下不要继续用旧 1F0B 类键的显示覆盖，不用显示覆盖的跳过。',
-    '8) 再【完全关机】再开机；登录后等约 15 秒，双击 解锁状态检查.bat。选 2 时确认 BAR1 = 8192 MiB；选 5 不启用 ReBAR。J1 DP 实测支持热插拔。'
+    '6) 重跑一键解锁选 3（或 一键修复Gen3.cmd），给新的 1F07/1F06 显示类键写 Gen3 设置/任务，并请求一次 Gen3。',
+    '7) 需要解锁 DP、DVI 输出口的：运行 显示补丁迁移.cmd 迁到新类键（需要自己的 V17/V19 VBIOS）；官方驱动下不要继续用旧 1F0B 类键的显示覆盖，不接显示器的跳过。',
+    '8) 再【完全关机】再开机；登录后等约 15 秒，双击 解锁状态检查.bat。选 2 时确认 BAR1 = 8192 MiB；选 5 不启用 ReBAR。J1 DP 实测支持热插拔。',
+    'DVI 口注意：J5 DVI 口解锁后实际输出的是 HDMI 2.0 信号；接 HDMI 显示器需要 DVI→HDMI 转接头才能正常使用（J1 是 DP 输出）。'
   )
 }
 

@@ -1,6 +1,6 @@
 014ac1e5bd011b010934c7782de365e7       320  .gitattributes
 e7d256869cfdb324473675d09028f119      6423  LICENSE
-bcb909b71dce93f78febe3fe8a59f224     32629  README.md
+450c0439f85e7cfad150a6fc1587e22f     33510  README.md
 6a810200e90ea75429e36c479893e0c8     16550  THIRD_PARTY.md
 aa031f9a2089a7dfed24bcac9f591339      2594  archive/README.md
 cc4a3adb52affbf9789a2af60fc95836      1025  archive/oneclick-旧Gen2-20261219a/GSP体检.cmd
@@ -318,7 +318,7 @@ d0e1d59162592f48968adc4704f34885      8911  archive/移出一键包-20261225/gen
 44a0aeba0f4fccce2819a7fd116bb5a7     17555  archive/移出一键包-20261225/gen3-custom-20261224b/source/core/src/rebar.rs
 e7d256869cfdb324473675d09028f119      6423  oneclick/LICENSE
 1b363ff47e420d47c96413a6c87c90fb      2184  oneclick/MBR转GPT.cmd
-37f6de1a70c708fe1efe58e3c579672e     48741  oneclick/README.md
+347bc849d423ec3445a00dfd34020e56     49834  oneclick/README.md
 49082e51b71ebc4c8d69ccb6b964e47a     16617  oneclick/THIRD_PARTY.md
 a8ef20d5a1e8d3a3ba97ddc81b257b2d    373492  oneclick/payload/EFI/40HXUNLK-REBAR-CHAIN.EFI
 19d4ff76196a96d6d377afe0defb554c    513024  oneclick/payload/gen3-custom/40HXUNLK.EFI
@@ -345,11 +345,11 @@ ddbb288acbdebb1fe95ce719aa95feaf      2088  oneclick/payload/gen3/copy_efi_verif
 2b7e7b97ee1917de888627d2d07a970b     12455  oneclick/payload/gen3/make_usb_efi.bat
 6e0c6102e79ea0f95ef30974e595c2cf      3384  oneclick/payload/gen3/verify_source.ps1
 80e184509fb5ba9b7b40c6095f37896f     10817  oneclick/scripts/MBR转GPT.ps1
-a2a851d9f56122623bdaec1fc3e97156     86140  oneclick/scripts/一键解锁40HX.ps1
+260e4928d0fd5e0a2e23c8b97e2941a5     86369  oneclick/scripts/一键解锁40HX.ps1
 21c02635796714ba448763a640c1768f     14855  oneclick/scripts/启用合并Gen3-ReBAR.ps1
 3528021d7bdf954852ce59831ae0d429     34413  oneclick/scripts/启用旧ReBAR-Gen3.ps1
 dcf9579b0eba7018214bf251b58e3b29      8212  oneclick/scripts/收集EFI日志.ps1
-21a60b7d02a82ea195804e7e5e03714b      9995  oneclick/scripts/显示补丁迁移.ps1
+186f7c1ba459f0487675bf71c7986d76     10052  oneclick/scripts/显示补丁迁移.ps1
 f7d3ffe9609cb2fc3ced7b7f3a29e16e     33536  oneclick/scripts/解锁状态检查.ps1
 395becbaf9f818a6877d299dde7cc66c      1423  oneclick/一键修复Gen3.cmd
 5930c099baf10af80cc3a7110062fe46      2746  oneclick/一键卸载.cmd
@@ -358,8 +358,8 @@ de6dabfe547299080c8d8f7e911f7301       937  oneclick/启用合并Gen3-ReBAR.cmd
 ead468ce8af6b3d973553f2e95361b18      1443  oneclick/启用旧ReBAR-Gen3.cmd
 de92990cbd05169c049117b69c1d801a      1320  oneclick/恢复Gen3原引导.cmd
 406f5d88b4faba93218706fc3e94565b       858  oneclick/恢复合并前EFI.cmd
-4ae2610317a7de4cebda96bc78aeab01     15037  oneclick/排查指引.md
+b903e9635be558aa2163320fd30666f0     15126  oneclick/排查指引.md
 56e05d8c96514b411b828a768a81b0ba       836  oneclick/收集EFI日志.cmd
-b0cd3ae5f7c963bb1abdff910530fb6b      1278  oneclick/显示补丁迁移.cmd
+3d5c0e3d83ec2a8124fa4d0028078422      1363  oneclick/显示补丁迁移.cmd
 3488131ff577a81962ae374f00521a95       971  oneclick/解锁状态检查.bat
 cd11ade0c41673676a6fdd5d50197619       526  scripts/make-inventory.sh

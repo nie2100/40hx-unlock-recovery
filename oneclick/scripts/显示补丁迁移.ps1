@@ -158,7 +158,7 @@ try {
   if ($done -eq 0) { Fail '没有写入任何类键' }
   Say ('完成：已迁移 ' + $done + ' 个 40HX 显示类键。') 'Green'
   Say '必须【完全关机】再开机（不是“重启”），Windows 才会用新 VBIOS/注册表重新初始化显示。' 'Yellow'
-  Say 'J1 DP（原生 DisplayPort）在本机 V19 + 7-Gate 方案下实测支持热插拔（拔掉再插上系统可识别）；J5 DVI→HDMI 可作备用。' 'Yellow'
+  Say 'J1 DP（原生 DisplayPort）在本机 V19 + 7-Gate 方案下实测支持热插拔（拔掉再插上系统可识别）；J5 DVI 口实际输出 HDMI 2.0 信号，接 HDMI 显示器需 DVI→HDMI 转接头。' 'Yellow'
   Say '如果以后更新/重装官方驱动导致显示类键重建，需要重新运行本工具迁移。' 'Gray'
   Say ('本次日志: ' + $script:Log) 'Gray'
   exit 0

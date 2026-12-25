@@ -17,6 +17,7 @@ echo   CMP 40HX 显示补丁迁移（会弹 UAC）
 echo ============================================================
 echo   把 V17/V19 的 VBIOS 覆盖迁移到当前活动的 40HX 显示类键。
 echo   用于 DEVID 换 ID（1F0B 到 1F07/1F06）或官方驱动重装后。
+echo   J5 DVI 口解锁后实际输出 HDMI 2.0 信号，接 HDMI 显示器需要 DVI→HDMI 转接头。
 set "HXSELF=%~f0"
 powershell -NoProfile -Command "Start-Process -FilePath $env:HXSELF -Verb RunAs"
 exit /b 0
