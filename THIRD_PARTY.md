@@ -16,7 +16,7 @@
 | Gen3 原理 | v3 Rust FULL EFI 在开机阶段清三个 Gen3 disable fuse shadow；v317 还包含 7-Gate 显示、RT、DEVID 与 port_tls；Windows 侧 `RMPcieLinkSpeed=0x5` + 登录任务 `40HX PCIe Gen3 Bring-up` 通过 `nvlddmkm` RM 请求 Gen3 x16；**不加载第三方内核驱动** |
 | ReBAR | v317 EFI 内置 8 GiB BAR1 重定位（在 Gen3 XVE 策略后、PLM gate 关闭前）；通过 `\EFI\40HX\REBAR.CFG` 开关；选项 1/2 用 v3.1.5 `-rebar` 启用；旧链/手动合并脚本保留为独立辅助，不再进菜单；旧链仅旧 v3.0.0 EFI 使用 |
 | 官方驱动 + DEVID | v317 按有效 SM 数写 DEVID：36 SM→`1F07`（RTX 2070），34 SM→`1F06`（RTX 2060 SUPER）；上游验证官方 621.01，本机 621.14 + 1F07 实测 Gen3/显示/算力。旧 1F0B 驱动换 ID 后不再绑定 |
-| 显示 V17/V19 | `cat3399/cmp40hx-display-unlock`（MIT）。本包**不内置成品 VBIOS**；`scripts\生成显示VBIOS.ps1` 用用户自己的原版 VBIOS 生成 V19（见 0b 节），`scripts\显示补丁迁移.ps1` 把 V17/V19 的 `vbios` + 上游 16 个 RM 键写到当前 40HX 显示类键。J1 DP 实测支持热插拔 |
+| 显示 V17/V19 | `cat3399/cmp40hx-display-unlock`（MIT）。本包**不内置成品 VBIOS**；`scripts\显示补丁迁移.ps1` 优先通过系统 NVIDIA NvAPI 读取当前运行 VBIOS（或使用用户提供的原版），交给 `scripts\生成显示VBIOS.ps1` 生成 V19（见 0b 节），再把 V17/V19 的 `vbios` + 上游 16 个 RM 键写到当前 40HX 显示类键。J1 DP 实测支持热插拔 |
 
 > 因此“本包完全不调用厂商安装器”只适用于旧 Gen2 主线；新 Gen3 入口会调用本包内 v3.1.5 安装器。Gen3 依赖 v3 EFI，无法继续用旧 OnlyEFI 实现。
 
@@ -27,7 +27,7 @@
 | 上游 | https://github.com/cat3399/cmp40hx-display-unlock/blob/main/poc/vbios/patch_vbios.py |
 | 许可 | **MIT**；Copyright (c) 2026 cat3399 and contributors；许可全文在 `payload\vbios\LICENSE`（同时保留在 `LICENSE` 的上游 MIT 段） |
 | 本包文件 | `scripts\生成显示VBIOS.ps1`（PowerShell 移植，Copyright (c) 2026 nie2100，MIT）；`生成显示VBIOS.cmd` 是入口包装 |
-| 用法 | 输入用户自己的原版 ASUS CMP 40HX VBIOS：327168 字节镜像，或 1047040 字节整颗闪存备份（自动取 0x28600 起 327168 字节）；输出 327168 字节的 V19/V17/V16 |
+| 用法 | 输入原版 ASUS CMP 40HX VBIOS：327168 字节镜像，或 1047040 字节整颗闪存备份（自动取 0x28600 起 327168 字节）；可由收尾通过 NvAPI 自动读取，也可由用户提供；输出 327168 字节的 V19/V17/V16 |
 | 边界 | 不内置原版或成品 VBIOS，不刷写 SPI；生成的 ROM 留在用户本机，不随包分发。输入和输出都做哈希/结构校验。 |
 
 ## 1. 上游项目（本包旧 Gen2 路线的基础）

@@ -5,6 +5,7 @@ Copyright (c) 2026 the CMP40HX-Unlock authors (GitHub: PZH1gdmu)            （�
 Copyright (c) 2026 the CMP40HX-Unlock-OnlyEFI authors (GitHub: BardKing-CN) （上游，MIT）
 Copyright (c) 2026 Cyridd                                             （上游，MIT）
 Copyright (c) 2026 cat3399 and contributors                           （上游显示补丁，MIT）
+Copyright (c) 2026 nie2100                                               （生成显示VBIOS.ps1 的 PowerShell 移植，MIT）
 
 ================================================================================
 第一部分  本仓库自写部分：保留所有权利（禁止转售）
@@ -19,7 +20,7 @@ Copyright (c) 2026 nie2100，保留所有权利（All rights reserved）。
         也禁止删除或替换本文件、`THIRD_PARTY.md` 与各文件里的版权头。
   想把本包用于商业分发或集成进自己的产品：先联系作者取得书面许可。
 
-这部分**不在下面的 MIT 授权范围内**。
+这部分**不在下面的 MIT 授权范围内**；MIT 文件（见第二部分）除外。
 
 ================================================================================
 第二部分  上游部分：MIT（授权永久有效，且不因第一部分而改变）
@@ -28,7 +29,7 @@ Copyright (c) 2026 nie2100，保留所有权利（All rights reserved）。
 范围：来自 **CMP40HX-Unlock**（GitHub: PZH1gdmu）、**CMP40HX-Unlock-OnlyEFI**（GitHub: BardKing-CN）、
 **cmpunlocker**（GitHub: Cyridd）与 **cmp40hx-display-unlock**（GitHub: cat3399，7-Gate 显示解锁补丁）
 的代码与二进制（含 `40HXUNLK.EFI`、`Status.cmd` 等；`CMP40HXGen2.exe`、`AutoRetrain.cmd` 曾随一键包分发，2026-10-10 起已随"停 ACE 降级链"从一键包移除、不再随包分发 —— 仓内 `payload/onlyefi-v0.1.1/` 上游原包存档与 `payload/windows-live/` 历史快照仍含这两个文件，仅作来源证据/历史记录），
-以及本仓库对它们的修改（含 `payload\EFI\40HXUNLK-REBAR-CHAIN.EFI` 链式改写版；`payload\gen3\` 的 v3.1.5 工具与上游 EFI；`payload\gen3-custom\copy_efi_verified.ps1` 为 v3.1.5 原样复制的 MIT 脚本；`payload\gen3-custom\40HXUNLK.EFI`（v317）为基于 v3.0.0 Rust EFI 源码 + v3.1.5 的 TPC +2 SM / RT core / DEVID + cat3399 7-Gate 显示补丁 + 本仓库 ReBAR/port_tls 修复重新编译的合并版，修改后的源文件在 `payload\gen3-custom\source\`；`显示补丁迁移.ps1` 中使用的 V17/V19 参数和 16 个 RM 键来自 cat3399/cmp40hx-display-unlock，其 VBIOS 仍由用户自行提供、本包不内置；历史归档中的旧 EFI 亦同）。
+以及本仓库对它们的修改（含 `scripts\生成显示VBIOS.ps1`——cat3399 的 `poc/vbios/patch_vbios.py` 的 PowerShell 移植，原脚本与移植均按 MIT；`payload\EFI\40HXUNLK-REBAR-CHAIN.EFI` 链式改写版；`payload\gen3\` 的 v3.1.5 工具与上游 EFI；`payload\gen3-custom\copy_efi_verified.ps1` 为 v3.1.5 原样复制的 MIT 脚本；`payload\gen3-custom\40HXUNLK.EFI`（v317）为基于 v3.0.0 Rust EFI 源码 + v3.1.5 的 TPC +2 SM / RT core / DEVID + cat3399 7-Gate 显示补丁 + 本仓库 ReBAR/port_tls 修复重新编译的合并版，修改后的源文件在 `payload\gen3-custom\source\`；`显示补丁迁移.ps1` 中使用的 V17/V19 参数和 16 个 RM 键来自 cat3399/cmp40hx-display-unlock；VBIOS 由该脚本优先通过系统 NVIDIA NvAPI 读取当前运行映像，或由用户提供原版文件，本包不内置 VBIOS；历史归档中的旧 EFI 亦同）。
 这些部分按 **MIT** 提供 —— 其原始版权声明与许可全文就在下面
 （MIT 要求随副本保留版权声明与许可文本，故一并放在本文件里）。
 
@@ -42,6 +43,7 @@ Copyright (c) 2026 the CMP40HX-Unlock authors (GitHub: PZH1gdmu)
 Copyright (c) 2026 the CMP40HX-Unlock-OnlyEFI authors (GitHub: BardKing-CN)
 Copyright (c) 2026 Cyridd
 Copyright (c) 2026 cat3399 and contributors
+Copyright (c) 2026 nie2100 (PowerShell port of patch_vbios.py)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -82,5 +84,11 @@ original copyright notice and the MIT permission notice are reproduced above.
 
 This project's own work (listed in the first section above and in THIRD_PARTY.md
 section 4) is NOT covered by that MIT grant.
+
+================================================================================
+附录  系统组件（不随包分发，不是本仓库授权的一部分）
+================================================================================
+
+`显示补丁迁移.ps1` 可能调用本机 NVIDIA 驱动已安装的 `nvapi64.dll`（NvAPI）只读获取当前运行的 VBIOS 映像。`nvapi64.dll`、`nvflash64.exe` 及其他 NVIDIA 专有工具不随本包分发，也不受本文件第一部分（本仓库自写部分）或第二部分（上游 MIT）授权；其使用受 NVIDIA 自身许可约束。本仓库不授予这些系统组件的任何权利。
 
 若你是上游作者 / 权利人或认为本文件记录有误，请提 issue：核实后我们立即修正、或按要求移除相应内容。

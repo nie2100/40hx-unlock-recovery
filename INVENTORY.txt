@@ -1,7 +1,7 @@
 014ac1e5bd011b010934c7782de365e7       320  .gitattributes
-94b58289174c13a959a041eb92387d8c      6786  LICENSE
+31881b6f458b4e8fbb0723dfe020ed94      7519  LICENSE
 1f1a956585cbaf374a71f21d4dcf824e     32063  README.md
-0a86b57fea9b5f4e1c501eacdd5c0f1c     17757  THIRD_PARTY.md
+f36fccb28155f2597e99e7971447d6f8     17880  THIRD_PARTY.md
 aa031f9a2089a7dfed24bcac9f591339      2594  archive/README.md
 cc4a3adb52affbf9789a2af60fc95836      1025  archive/oneclick-旧Gen2-20261219a/GSP体检.cmd
 041a1958ced3557eb9a3ee1913f7d973    223416  archive/oneclick-旧Gen2-20261219a/Install-40HXUnlock.ps1
@@ -316,10 +316,10 @@ d0e1d59162592f48968adc4704f34885      8911  archive/移出一键包-20261225/gen
 376d0ec386a972dec0bf4c83a384f9ab     22276  archive/移出一键包-20261225/gen3-custom-20261224b/source/app/src/unlock.rs
 7b5ed287061ce9e70329dc9ea0c3b411     20483  archive/移出一键包-20261225/gen3-custom-20261224b/source/core/src/gen3.rs
 44a0aeba0f4fccce2819a7fd116bb5a7     17555  archive/移出一键包-20261225/gen3-custom-20261224b/source/core/src/rebar.rs
-94b58289174c13a959a041eb92387d8c      6786  oneclick/LICENSE
+31881b6f458b4e8fbb0723dfe020ed94      7519  oneclick/LICENSE
 1b363ff47e420d47c96413a6c87c90fb      2184  oneclick/MBR转GPT.cmd
 4614d47aba3e9794d027778ab1299825     38165  oneclick/README.md
-61cb5e8c8dd1011f09b514702ec943b1     17824  oneclick/THIRD_PARTY.md
+f32b068668911ef40a34c3cef864fb9e     17947  oneclick/THIRD_PARTY.md
 a8ef20d5a1e8d3a3ba97ddc81b257b2d    373492  oneclick/payload/EFI/40HXUNLK-REBAR-CHAIN.EFI
 19d4ff76196a96d6d377afe0defb554c    513024  oneclick/payload/gen3-custom/40HXUNLK.EFI
 81a970272befead4f4d30449ba0de3a3      1064  oneclick/payload/gen3-custom/SHA256.txt
