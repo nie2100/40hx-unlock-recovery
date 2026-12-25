@@ -36,7 +36,7 @@
 | RT core | 0 | 34 个（`OPT_SM_TTU_EN=1`，DirectX 12 Ultimate / 12_2） |
 | SM / CUDA cores | 34 SM / 2176 | 36 SM / 2304（**仅非缺陷芯片**；缺陷 TPC 保持禁用，仍 34 SM） |
 | 显示输出（仅 ASUS CG161P 等带接口的板） | 无 | 7-Gate 显示探针 + J5 DVI-D→HDMI / J1 DP；Windows 侧还需 V19 VBIOS/注册表覆盖（**J1 DP 实测支持热插拔**） |
-| 官方驱动 + DEVID（选项 2/5） | 1F0B / 魔改驱动 | 换 ID 为 1F07（RTX 2070，36 SM）或 1F06（RTX 2060 SUPER，34 SM），装官方 NVIDIA 驱动 + Gen3（可选 ReBAR）；先接核显/备用显示再冷启动，换 ID 后先用 DDU 卸旧驱动再装官方驱动 |
+| 官方驱动 + DEVID（选项 2/5） | 1F0B / 魔改驱动 | 换 ID 为 1F07（RTX 2070，36 SM）或 1F06（RTX 2060 SUPER，34 SM），装官方 NVIDIA 驱动 + 算力 + Gen3（可选 ReBAR）；先接核显/备用显示再冷启动，换 ID 后先用 DDU 卸旧驱动再装官方驱动 |
 
 > `+2 SM` 是否成功取决于芯片的 TPC 缺陷位，EFI 自动判断：日志里 `tpc_unlk=1 sms=36` = 开核成功；
 > `sms=34` = 这颗芯片的 TPC 有缺陷，EFI 按设计保持禁用（不是失败）。
@@ -82,7 +82,7 @@
 | 选项 | 做什么 |
 |---|---|
 | **1** | **原生 1F0B + ReBAR 8 GiB**（需已装 1F0B 魔改驱动）：算力 + Gen3 + RT/光追（DX12 Feature Level 12_2）+ +2 SM（仅非缺陷）+ 7-Gate 显示探针（v317 EFI；`-rebar`） |
-| **2** | **DEVID 换 ID（官方驱动）+ ReBAR 8 GiB**：换 ID 成 1F07/1F06；冷启动后先用 DDU 卸旧 NVIDIA/魔改驱动，再装官方驱动；Gen3 + RT/光追 + 开核 + 7-Gate |
+| **2** | **DEVID 换 ID（官方驱动）+ ReBAR 8 GiB**：换 ID 成 1F07/1F06；冷启动后先用 DDU 卸旧 NVIDIA/魔改驱动，再装官方驱动；算力 + Gen3 + RT/光追 + 开核 + 7-Gate |
 | **3** | 只修 Windows 侧 Gen3 设置（`GEN3.CFG` + `RMPcieLinkSpeed=0x5` + 登录任务）；要求 ESP 已是 v317 EFI；不改 EFI/ID/ReBAR。**官方驱动装好后必选一次** |
 | **4** | **原生 1F0B（不启用 ReBAR）**（需已装 1F0B 魔改驱动）：算力 + Gen3 + RT/光追 + +2 SM + 7-Gate |
 | **5** | **DEVID 换 ID（官方驱动，不启用 ReBAR）**：流程同 2，但不启用 ReBAR |
