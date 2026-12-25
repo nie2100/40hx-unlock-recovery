@@ -1,6 +1,6 @@
 014ac1e5bd011b010934c7782de365e7       320  .gitattributes
 e7d256869cfdb324473675d09028f119      6423  LICENSE
-8d8960496b9c37d0513dad0f79da1774     30338  README.md
+bcb909b71dce93f78febe3fe8a59f224     32629  README.md
 6a810200e90ea75429e36c479893e0c8     16550  THIRD_PARTY.md
 aa031f9a2089a7dfed24bcac9f591339      2594  archive/README.md
 cc4a3adb52affbf9789a2af60fc95836      1025  archive/oneclick-旧Gen2-20261219a/GSP体检.cmd
@@ -318,7 +318,7 @@ d0e1d59162592f48968adc4704f34885      8911  archive/移出一键包-20261225/gen
 44a0aeba0f4fccce2819a7fd116bb5a7     17555  archive/移出一键包-20261225/gen3-custom-20261224b/source/core/src/rebar.rs
 e7d256869cfdb324473675d09028f119      6423  oneclick/LICENSE
 1b363ff47e420d47c96413a6c87c90fb      2184  oneclick/MBR转GPT.cmd
-0258e19910c583df6259630d26103aa5     46215  oneclick/README.md
+37f6de1a70c708fe1efe58e3c579672e     48741  oneclick/README.md
 49082e51b71ebc4c8d69ccb6b964e47a     16617  oneclick/THIRD_PARTY.md
 a8ef20d5a1e8d3a3ba97ddc81b257b2d    373492  oneclick/payload/EFI/40HXUNLK-REBAR-CHAIN.EFI
 19d4ff76196a96d6d377afe0defb554c    513024  oneclick/payload/gen3-custom/40HXUNLK.EFI
@@ -345,7 +345,7 @@ ddbb288acbdebb1fe95ce719aa95feaf      2088  oneclick/payload/gen3/copy_efi_verif
 2b7e7b97ee1917de888627d2d07a970b     12455  oneclick/payload/gen3/make_usb_efi.bat
 6e0c6102e79ea0f95ef30974e595c2cf      3384  oneclick/payload/gen3/verify_source.ps1
 80e184509fb5ba9b7b40c6095f37896f     10817  oneclick/scripts/MBR转GPT.ps1
-b5f0588ec734a0250d1a1e8f9d3eff16     85824  oneclick/scripts/一键解锁40HX.ps1
+a2a851d9f56122623bdaec1fc3e97156     86140  oneclick/scripts/一键解锁40HX.ps1
 21c02635796714ba448763a640c1768f     14855  oneclick/scripts/启用合并Gen3-ReBAR.ps1
 3528021d7bdf954852ce59831ae0d429     34413  oneclick/scripts/启用旧ReBAR-Gen3.ps1
 dcf9579b0eba7018214bf251b58e3b29      8212  oneclick/scripts/收集EFI日志.ps1

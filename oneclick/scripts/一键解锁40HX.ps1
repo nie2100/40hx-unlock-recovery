@@ -1186,17 +1186,28 @@ function Invoke-Uninstall {
 # ---------------------------------------------------------------------------
 # 菜单与下一步
 # ---------------------------------------------------------------------------
+function Get-DevidFlowLines {
+  return @(
+    '准备：显示器先接主板核显/备用输出；准备 DDU、官方 NVIDIA 驱动（621.01+，本机 621.14 实测）；要用 V17/V19 显示覆盖的，先准备自己的 VBIOS（本包不内置）。',
+    '1) 双击 一键解锁40HX.bat，选 2（带 ReBAR）或 5（不带 ReBAR）；按提示输入 DEVID 确认。脚本写 v317 EFI、Gen3 策略和 DEVID.CFG=1（选 2 还写 REBAR.CFG=1）。',
+    '2) 【完全关机】再开机（不是“重启”）；EFI 把 PCI ID 换成 1F07（36 SM）或 1F06（34 SM）。',
+    '3) 进 Windows 后 40HX 会变成“3D 视频控制器”/设备状态码 28，暂时不能出图或跑 CUDA——这是换 ID 后的正常现象。',
+    '4) 用 DDU 完全卸载旧 NVIDIA/魔改驱动（按 DDU 提示操作；必要时重启）。不要直接覆盖安装。',
+    '5) 安装官方 NVIDIA 驱动；设备名应为 NVIDIA GeForce RTX 2070 / RTX 2060 SUPER，设备状态码 0。不要再用 1F0B 魔改驱动。',
+    '6) 重跑本入口选 3（或双击 一键修复Gen3.cmd），给新的 1F07/1F06 显示类键写 Gen3 设置/任务，并请求一次 Gen3。',
+    '7) 使用 V17/V19 显示覆盖的：运行 显示补丁迁移.cmd 迁到新类键；官方驱动下不要继续用旧 1F0B 类键的显示覆盖，不用显示覆盖的跳过。',
+    '8) 再【完全关机】再开机；登录后等约 15 秒，双击 解锁状态检查.bat。选 2 时确认 BAR1 = 8192 MiB；选 5 不启用 ReBAR。J1 DP 实测支持热插拔。'
+  )
+}
+
 function Show-NextSteps {
   param([string]$Pick, $H)
   Ln ''
   Ln '==== 下一步 ====' 'Cyan'
   if (Test-DevidOption $Pick) {
-    Ln '1. 先确认显示器已接核显/备用输出，并准备好 DDU 和官方 NVIDIA 驱动（支持 RTX 2070 / RTX 2060 SUPER）'
-    Ln '2. 【完全关机】再开机；EFI 把 ID 换成 1F07（36 SM）或 1F06（34 SM）'
-    Ln '3. 换 ID 冷启动后，用 DDU 完全卸载旧 NVIDIA/魔改驱动，再安装官方 NVIDIA 驱动（不要再用魔改驱动）'
-    Ln '4. 装好官方驱动后，重跑本入口选 3 修复 Gen3，再完全关机一次'
-    Ln '5. 使用 V17/V19 显示覆盖的：官方驱动装好后运行 显示补丁迁移.cmd，再冷启动；J1 DP 实测支持热插拔'
-    Ln '   （若体检已显示已换 ID 且官方驱动状态码 0：无需重复 DDU/安装驱动，直接选 3 修 Gen3）'
+    foreach ($line in Get-DevidFlowLines) { Ln ('  ' + $line) }
+    Ln '  ★ 若本次体检已显示“DEVID 已换 ID 且官方驱动状态码 0”：可跳过第 4-5 步，直接选 3 修 Gen3。'
+    Ln '  ★ 同一台机器若还有真正的 RTX 2070/2060 SUPER：不要用 DEVID 模式（设备 ID 相同会误匹配）。'
   } elseif (Test-NativeOption $Pick) {
     if ($H -and $H.IsSwapped) {
       Ln '1. 本次从 DEVID/官方驱动切回原生：先把显示器接到核显/备用输出，并准备 1F0B 魔改驱动'
@@ -1224,21 +1235,17 @@ function Write-NextStepsFile {
     $p = Join-Path $script:Here '下一步-重启后看这里.txt'
     $check = 'powershell -NoProfile -ExecutionPolicy Bypass -File "' + $script:ScriptDir + '\一键解锁40HX.ps1" -Choice check'
     if (Test-DevidOption $Pick) {
+      $flowLines = @()
+      foreach ($line in Get-DevidFlowLines) { $flowLines += ('  ' + $line) }
       $linesDev = @(
         ('CMP 40HX 官方驱动 + DEVID 换 ID 已部署 —— 下一步（模式 ' + $Pick + '，' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '）'),
         '',
         '★ 换 ID 后旧 1F0B/魔改驱动不再绑定，40HX 会变成“3D 视频控制器”（状态码 28）；装官方驱动前不能出图/跑算力。',
-        '  · 请先把显示器接到主板核显或备用显示输出；准备好 DDU 和官方 NVIDIA 驱动（支持 RTX 2070 / RTX 2060 SUPER）。',
-        '  · 采用官方驱动，不要再用 1F0B 魔改驱动。',
         '',
-        '步骤：',
-        '  1) 完全关机再开机（不是“重启”）。EFI 把设备 ID 换成 1F07（36 SM）或 1F06（34 SM）。',
-        '  2) 用 DDU 完全卸载旧 NVIDIA/魔改驱动（按 DDU 提示操作；必要时重启）。',
-        '  3) 安装官方 NVIDIA 驱动；设备名变为 RTX 2070 / RTX 2060 SUPER。',
-        '  4) 重跑本入口选 3 修复 Gen3（或双击 一键修复Gen3.cmd）；再完全关机再开机。',
-        '  5) 登录后等待约 15 秒，双击 解锁状态检查.bat；使用 V17/V19 覆盖的再运行 显示补丁迁移.cmd。',
-        '    （若体检已显示已换 ID 且官方驱动状态码 0：跳过 2-3 步；若驱动异常/状态码 28，按 DDU→官方驱动处理。）',
-        '     J1 DP 实测支持热插拔；J5 DVI→HDMI 可作备用。',
+        '完整流程：'
+      ) + $flowLines + @(
+        '  ★ 若本次体检已显示“DEVID 已换 ID 且官方驱动状态码 0”：可跳过第 4-5 步，直接选 3 修 Gen3。',
+        '  ★ 同一台机器若还有真正的 RTX 2070/2060 SUPER：不要用 DEVID 模式（设备 ID 相同会误匹配）。',
         '',
         ('本次结果：' + $Text),
         ('本次日志：' + $script:LogPath),
@@ -1348,6 +1355,7 @@ if ($Choice -eq 'menu') {
     Ln '  5  DEVID 换 ID（官方驱动），不启用 ReBAR'
     Ln '     1/2/4/5 共同：算力 + Gen3 + RT/光追（DX12 Feature Level 12_2）+ +2 SM（仅非缺陷）+ 7-Gate 显示探针'
     Ln '     显示输出需 V17/V19 补丁；2/5 换 ID 后先用 DDU 卸载旧驱动，再装官方驱动'
+    Ln '     2/5 是官方驱动路线，步骤较多：选择后本入口会打印完整流程，README 顶部也有摘要'
     Ln ''
     Ln '---- 其它 ----' 'Cyan'
     Ln '  r  只体检（什么都不改）'
@@ -1430,16 +1438,14 @@ if (Test-RebarOption $Choice) {
 
 if (Test-DevidOption $Choice) {
   Ln ''
-  Ln '---- 选项 2/5（DEVID 换 ID + 官方驱动）必须知情的事 ----' 'Yellow'
+  Ln '---- 选项 2/5（DEVID 换 ID + 官方驱动）完整流程 ----' 'Yellow'
   if ($H.IsSwapped) {
     Ln ('  当前已经是 DEVID 换 ID 状态（设备 ' + $H.DevId + '）；选 2/5 会重装 v317 EFI/Gen3 策略/DEVID 标记，不会更换驱动。')
     Ln '  官方驱动正常（状态码 0）时，只想刷新 Gen3 请选 3；若状态码 28 或驱动异常，准备 DDU 和官方驱动后重新处理。'
-  } else {
-    Ln '  1) 换 ID 后旧 1F0B/魔改驱动不再绑定，40HX 会变成“3D 视频控制器”（状态码 28），直到安装官方 NVIDIA 驱动。'
-    Ln '  2) 请先把显示器接到主板核显或备用显示输出，并准备 DDU 和官方 NVIDIA 驱动（支持 RTX 2070 / RTX 2060 SUPER）。'
-    Ln '  3) 必须完全关机再开机，ID 才会变成 1F07（36 SM）或 1F06（34 SM）；冷启动后先用 DDU 完全卸载旧 NVIDIA/魔改驱动，再装官方驱动。'
-    Ln '  4) 装好官方驱动后回来选 3 修 Gen3；用 V17/V19 显示覆盖的再运行 显示补丁迁移.cmd 迁移到新类键。'
   }
+  foreach ($line in Get-DevidFlowLines) { Ln ('  ' + $line) }
+  Ln '  ★ 若本次体检已显示“DEVID 已换 ID 且官方驱动状态码 0”：可跳过第 4-5 步，直接选 3 修 Gen3。'
+  Ln '  ★ 同一台机器若还有真正的 RTX 2070/2060 SUPER：不要用 DEVID 模式（设备 ID 相同会误匹配）。'
   if (-not $DryRun) {
     if ($Yes) {
       if (-not $Force) { Bad '非交互模式装选项 2/5 必须显式 -Force（先确认显示器/备用输出、DDU 和官方驱动已准备好）'; Set-Rc 2 'need-force'; exit 2 }
