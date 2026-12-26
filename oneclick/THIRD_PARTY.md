@@ -85,7 +85,7 @@
 
 `MBR转GPT.cmd` / `scripts\MBR转GPT.ps1`（微软 `mbr2gpt` 官方工具的安全包装：MBR 系统盘转 GPT，先预检/校验，失败不改盘，并在转换后做 BCD 体检）、
 `Install-40HXUnlock.ps1`（旧 Gen2 主线）、`一键解锁40HX.bat` / `scripts\一键解锁40HX.ps1`（唯一入口：只读体检 → 推荐 → 菜单；2026-12-22 起调用 v3 Gen3 方案）、
-`一键修复Gen3.cmd`、`一键卸载.cmd`、`解锁状态检查.bat` / `scripts\解锁状态检查.ps1`（2026-12-24 起：彩色状态检查 + CUDA 算力/带宽实测）、`显示补丁迁移.cmd` / `scripts\显示补丁迁移.ps1`、
+`一键修复Gen3.cmd`、`一键卸载.cmd`、`解锁状态检查.bat` / `scripts\解锁状态检查.ps1`（2026-12-24 起：彩色状态检查 + CUDA 算力/带宽实测；2026-12-26 起：NVAPI 视频输出口解锁检测 + 自动提权）、`显示补丁迁移.cmd` / `scripts\显示补丁迁移.ps1`、
 `scripts\启用旧ReBAR-Gen3.ps1` / `启用旧ReBAR-Gen3.cmd` / `恢复Gen3原引导.cmd`（旧 ReBAR 链式切换，2026-12-22 新增）、
 `payload\windows\40hx-retrain-inpout.ps1`（旧 Gen2 Stage2 与 PASS/FAIL 判定）、`RunPostBind.cmd`、`ACE-Toggle.ps1`、`Unpack-Drivers.ps1`、
 `一键修复Gen2.*`、`试跑REBAR.*`、`验证REBAR.ps1`（旧 Gen2 工具）、`工具-测试与修复\**`、`文档\**` 等 —— 2026-12-24 精简后这些已移出本包，存入仓库 `archive/移出一键包-20261224/`；

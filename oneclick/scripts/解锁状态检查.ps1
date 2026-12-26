@@ -4,8 +4,10 @@
 #   · 算力解锁（SS0，unlocked=true）        · 算力实测（CUDA FP32/FP16/Tensor/显存带宽）
 #   · PCIe 链路（Gen3 x16）                 · PCIe 速度检测（实测 H2D/D2H 带宽）
 #   · ReBAR 8 GiB（BAR1）                   · Gen3 登录任务 / RMPcieLinkSpeed / 设备状态码
-# 颜色：解锁成功项 = 绿色；未解锁/未达标项 = 红色；未开启/未实测项 = 黄色
+#   · 视频输出口解锁（NVAPI allOut / 连接 / EDID）
+# 颜色：解锁成功项 = 绿色；未解锁/未达标项 = 红色；未开启/未实测项（含可选显示输出未解锁）= 黄色
 # 退出码：0 = 核心项全绿（算力 + PCIe Gen3）；2 = 有未解锁/未达标项；3 = 只读到部分信息
+# 需要管理员：Gen3 任务在非管理员下会被读成未注册（误报）；从 解锁状态检查.bat 启动会自动请求 UAC。
 # =============================================================================
 $ErrorActionPreference = 'Continue'
 $script:ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
@@ -29,13 +31,21 @@ function Item([string]$Status, [string]$Label, [string]$Text) {
   elseif ($Status -eq 'OFF') { $script:Yellow++; Say ('  [--]  ' + $Label + ' : ' + $Text) 'Yellow' }
   else { Say ('        ' + $Label + ' : ' + $Text) 'Gray' }
 }
+function Get-OutputMaskNames([long]$Mask) {
+  $names = @()
+  if ($Mask -band 0x400) { $names += 'J1 DP' }
+  if ($Mask -band 0x100) { $names += 'J5 DVI' }
+  if ($names.Count -gt 0) { return ($names -join ' / ') }
+  if ($Mask -ne 0) { return ('其他位=0x' + $Mask.ToString('x')) }
+  return '无'
+}
 
 Say ''
 Say '============================================================' 'Cyan'
-Say '           40HX 解锁状态检查（算力 / Gen3 / ReBAR）' 'Cyan'
+Say '           40HX 解锁状态检查（算力 / Gen3 / ReBAR / 显示输出）' 'Cyan'
 Say '============================================================' 'Cyan'
 $isAdmin = Test-Admin
-if ($isAdmin) { Say '  管理员: 是' 'Gray' } else { Say '  管理员: 否（只读体检照常跑；固件启动项读不到）' 'Yellow' }
+if ($isAdmin) { Say '  管理员: 是' 'Gray' } else { Say '  管理员: 否（Gen3 任务可能被误读成未注册；请用 解锁状态检查.bat 启动以自动请求管理员）' 'Yellow' }
 
 # ---------------------------------------------------------------- v3 状态
 $st = @{ Available = $false; Gpu = $false; Unlocked = $null; PcieCur = -1; PcieMax = -1; Width = -1; Bar1 = -1; TaskReg = $null; RmPcie = ''; SecureBoot = $null }
@@ -151,6 +161,177 @@ if ($st.RmPcie -match '0x5|^5$|0x05') { Item 'OK' 'RMPcieLinkSpeed' ($st.RmPcie 
 elseif ($st.RmPcie) { Item 'NG' 'RMPcieLinkSpeed' ($st.RmPcie + ' —— 应为 0x5（跑 一键修复Gen3.cmd）') }
 else { Item 'OFF' 'RMPcieLinkSpeed' '读不到' }
 
+# ---------------------------------------------------------------- 显示输出解锁（NVAPI）
+$disp = @{ Ok = $false; Err = ''; Name = ''; DevId = ''; AllOut = -1; Conn = -1; Active = -1; EdidOk = -1; ConnErr = 0; ActErr = 0 }
+if (-not $devId) {
+  $disp.Err = '没有检测到 40HX 设备'
+} else {
+  try {
+    if (-not ('NvApiDisplayReader' -as [type])) {
+      Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+
+public class NvDisplayState {
+  public bool Found;
+  public int Status;
+  public string Name = "";
+  public uint DeviceId;
+  public uint SubsystemId;
+  public uint AllOutputs;
+  public uint ConnectedOutputs;
+  public uint ActiveOutputs;
+  public uint EdidOkOutputs;
+  public int ConnStatus;
+  public int ActStatus;
+}
+
+public static class NvApiDisplayReader {
+  [DllImport("nvapi64.dll", CallingConvention = CallingConvention.Cdecl)]
+  private static extern IntPtr nvapi_QueryInterface(uint id);
+
+  [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int InitFn();
+  [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int EnumFn(IntPtr[] handles, out uint count);
+  [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int PciFn(IntPtr gpu, out uint dev, out uint sub, out uint rev, out uint ext);
+  [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int NameFn(IntPtr gpu, IntPtr name);
+  [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int MaskFn(IntPtr gpu, out uint mask);
+  [UnmanagedFunctionPointer(CallingConvention.Cdecl)] private delegate int EdidFn(IntPtr gpu, uint displayMask, IntPtr edid);
+
+  public static NvDisplayState Read() {
+    NvDisplayState res = new NvDisplayState();
+    IntPtr initPtr = nvapi_QueryInterface(0x0150E828u);
+    IntPtr enumPtr = nvapi_QueryInterface(0xE5AC921Fu);
+    IntPtr pciPtr = nvapi_QueryInterface(0x2DDFB66Eu);
+    IntPtr namePtr = nvapi_QueryInterface(0xCEEE8E9Fu);
+    IntPtr allPtr = nvapi_QueryInterface(0x7D554F8Eu);
+    IntPtr connPtr = nvapi_QueryInterface(0x1730BFC9u);
+    IntPtr actPtr = nvapi_QueryInterface(0xE3E89B6Fu);
+    IntPtr edidPtr = nvapi_QueryInterface(0x37D32E69u);
+    if (initPtr == IntPtr.Zero || enumPtr == IntPtr.Zero || pciPtr == IntPtr.Zero ||
+        namePtr == IntPtr.Zero || allPtr == IntPtr.Zero || connPtr == IntPtr.Zero ||
+        actPtr == IntPtr.Zero || edidPtr == IntPtr.Zero) { res.Status = -100; return res; }
+
+    InitFn init = (InitFn)Marshal.GetDelegateForFunctionPointer(initPtr, typeof(InitFn));
+    int rc = init();
+    if (rc != 0) { res.Status = rc; return res; }
+
+    EnumFn enumerate = (EnumFn)Marshal.GetDelegateForFunctionPointer(enumPtr, typeof(EnumFn));
+    PciFn getPci = (PciFn)Marshal.GetDelegateForFunctionPointer(pciPtr, typeof(PciFn));
+    NameFn getName = (NameFn)Marshal.GetDelegateForFunctionPointer(namePtr, typeof(NameFn));
+    MaskFn getAll = (MaskFn)Marshal.GetDelegateForFunctionPointer(allPtr, typeof(MaskFn));
+    MaskFn getConn = (MaskFn)Marshal.GetDelegateForFunctionPointer(connPtr, typeof(MaskFn));
+    MaskFn getAct = (MaskFn)Marshal.GetDelegateForFunctionPointer(actPtr, typeof(MaskFn));
+    EdidFn getEdid = (EdidFn)Marshal.GetDelegateForFunctionPointer(edidPtr, typeof(EdidFn));
+
+    IntPtr[] handles = new IntPtr[64];
+    uint count = 0;
+    rc = enumerate(handles, out count);
+    if (rc != 0) { res.Status = rc; return res; }
+
+    int chosen = -1;
+    uint chosenDev = 0, chosenSub = 0;
+    int alt = -1, altCount = 0;
+    uint altDev = 0, altSub = 0;
+    for (uint i = 0; i < count && i < 64u; i++) {
+      uint dev, sub, rev, ext;
+      if (handles[i] == IntPtr.Zero) continue;
+      if (getPci(handles[i], out dev, out sub, out rev, out ext) != 0) continue;
+      uint vendor = dev & 0xFFFFu;
+      uint device = (dev >> 16) & 0xFFFFu;
+      if (vendor != 0x10DEu) continue;
+      bool hit = (device == 0x1F0Bu) || ((device == 0x1F06u || device == 0x1F07u) && sub == 0x88041043u);
+      if (hit) { chosen = (int)i; chosenDev = device; chosenSub = sub; break; }
+      if (device == 0x1F06u || device == 0x1F07u) { alt = (int)i; altDev = device; altSub = sub; altCount++; }
+    }
+    if (chosen < 0) {
+      if (altCount == 1) { chosen = alt; chosenDev = altDev; chosenSub = altSub; }
+      else { res.Status = -101; return res; }
+    }
+
+    IntPtr nb = Marshal.AllocHGlobal(64);
+    try {
+      for (int k = 0; k < 64; k++) Marshal.WriteByte(nb, k, 0);
+      if (getName(handles[chosen], nb) == 0) res.Name = Marshal.PtrToStringAnsi(nb) ?? "";
+    } finally { Marshal.FreeHGlobal(nb); }
+
+    uint all, conn, active;
+    if (getAll(handles[chosen], out all) != 0) { res.Status = -102; return res; }
+    int connRc = getConn(handles[chosen], out conn);
+    int actRc = getAct(handles[chosen], out active);
+    res.Found = true;
+    res.DeviceId = chosenDev;
+    res.SubsystemId = chosenSub;
+    res.AllOutputs = all;
+    res.ConnStatus = connRc;
+    res.ActStatus = actRc;
+    if (connRc == 0) res.ConnectedOutputs = conn;
+    if (actRc == 0) res.ActiveOutputs = active;
+
+    uint edidOk = 0;
+    uint[] bits = new uint[] { 0x100u, 0x200u, 0x400u, 0x800u, 0x1000u, 0x2000u, 0x4000u, 0x8000u };
+    IntPtr eb = Marshal.AllocHGlobal(280);
+    try {
+      foreach (uint bit in bits) {
+        if ((all & bit) == 0) continue;
+        for (int k = 0; k < 280; k++) Marshal.WriteByte(eb, k, 0);
+        Marshal.WriteInt32(eb, 0, (int)((3u << 16) | 272u));
+        if (getEdid(handles[chosen], bit, eb) == 0) {
+          int sz = Marshal.ReadInt32(eb, 260);
+          if (sz > 0) edidOk |= bit;
+        }
+      }
+    } finally { Marshal.FreeHGlobal(eb); }
+    res.EdidOkOutputs = edidOk;
+    res.Status = 0;
+    return res;
+  }
+}
+'@
+    }
+    $d = [NvApiDisplayReader]::Read()
+    if ($d.Found -and $d.Status -eq 0) {
+      $disp.Ok = $true
+      $disp.Name = [string]$d.Name
+      $disp.DevId = ('{0:X4}' -f $d.DeviceId)
+      $disp.AllOut = [int64]$d.AllOutputs
+      $disp.Conn = if ($d.ConnStatus -eq 0) { [int64]$d.ConnectedOutputs } else { -1 }
+      $disp.Active = if ($d.ActStatus -eq 0) { [int64]$d.ActiveOutputs } else { -1 }
+      $disp.ConnErr = [int]$d.ConnStatus
+      $disp.ActErr = [int]$d.ActStatus
+      $disp.EdidOk = [int64]$d.EdidOkOutputs
+    } elseif ($d.Status -eq -100) {
+      $disp.Err = 'nvapi64.dll 不支持所需显示接口'
+    } elseif ($d.Status -eq -101) {
+      $disp.Err = '无法唯一识别 40HX 的 NvAPI GPU 句柄'
+    } elseif ($d.Status -eq -102) {
+      $disp.Err = 'NvAPI_GPU_GetAllOutputs 调用失败'
+    } else {
+      $disp.Err = 'NvAPI 返回 ' + $d.Status
+    }
+  } catch {
+    $disp.Err = $_.Exception.Message
+  }
+}
+Say ''
+Say '==== 显示输出解锁（DP / DVI）====' 'Cyan'
+if ($disp.Ok) {
+  $allOut = $disp.AllOut
+  if (($allOut -band 0x500) -ne 0) {
+    Item 'OK' '视频输出口解锁' ('allOut=0x' + $allOut.ToString('x') + ' —— 已解锁（' + (Get-OutputMaskNames $allOut) + '）')
+  } else {
+    Item 'OFF' '视频输出口解锁' ('allOut=0x' + $allOut.ToString('x') + ' —— 未解锁（锁定时通常为 0x1；需要 DP/DVI 显示时运行 官方驱动收尾.cmd 后完全关机再开机；不接显示器可忽略）')
+  }
+  $conn = $disp.Conn
+  $act = $disp.Active
+  $ed = $disp.EdidOk
+  $connTxt = if ($conn -ge 0) { 'conn=0x' + $conn.ToString('x') + '（' + (Get-OutputMaskNames $conn) + '）' } else { 'conn=读不到（NvAPI 返回 ' + $disp.ConnErr + '）' }
+  $actTxt = if ($act -ge 0) { 'active=0x' + $act.ToString('x') + '（' + (Get-OutputMaskNames $act) + '）' } else { 'active=读不到（NvAPI 返回 ' + $disp.ActErr + '）' }
+  Item 'INFO' '视频输出口连接' ($connTxt + ' / ' + $actTxt + ' / EDID 可读=0x' + $ed.ToString('x') + '（' + (Get-OutputMaskNames $ed) + '）')
+  Item 'INFO' 'NvAPI 设备' ($disp.Name + '（' + $disp.DevId + '）')
+} else {
+  Item 'OFF' '视频输出口解锁' ('读不到（' + $disp.Err + '）；需要显示时先确认 40HX 驱动正常，再运行 官方驱动收尾.cmd')
+}
+
 # ---------------------------------------------------------------- 实测：算力 + PCIe 带宽（CUDA 现场编译）
 Say ''
 Say '==== 实测（CUDA，现场编译运行）====' 'Cyan'
@@ -244,9 +425,14 @@ $stateOk = ($st.Unlocked -eq $true) -and ($st.PcieMax -ge 3) -and ($st.Width -ge
 $measured = $bench.Ok
 $hasRed = ($script:Red -gt 0)
 $rebarOn = ($st.Bar1 -eq 8192)
+$dispUnlocked = ($disp.Ok -and (($disp.AllOut -band 0x500) -ne 0))
 if ((-not $hasRed) -and $stateOk -and $measured) {
   $head = '全绿 -- 算力满血 + PCIe Gen3 x16'
+  if ($dispUnlocked) { $head = $head + ' + 显示输出已解锁' }
   if ($rebarOn) { $head = $head + ' + ReBAR 8 GiB' } else { $head = $head + '（ReBAR 未开，属可选功能）' }
+  if (-not $dispUnlocked) {
+    if ($disp.Ok) { $head = $head + '；显示输出未解锁（不接显示器可忽略）' } else { $head = $head + '；显示输出未确认' }
+  }
   Say ('  ' + $head) 'Green'
 } elseif ($hasRed) {
   Say ('  有未解锁/未达标项（红色）：' + ($script:RedList -join '、')) 'Red'

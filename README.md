@@ -132,7 +132,7 @@
 
 | 检查 | 怎么查 | 期望 |
 |---|---|---|
-| 快捷状态 | 右键 `解锁状态检查.bat` → 以管理员身份运行（只读；非管理员运行时可能把 Gen3 任务读成未注册） | 绿=解锁成功项 / 红=未解锁未达标项 / 黄=未开启未实测项；含 设备状态码 / 算力解锁 unlocked=true / PCIe 最大 Gen3 且宽度 x16 / ReBAR BAR1 8192 / Gen3 任务 / RMPcieLinkSpeed 0x5 / 算力实测（FP32≥7.0、FP16≥13、Tensor≥40、显存≥330）/ PCIe 带宽实测（H2D/D2H ≥9 GB/s）；末尾 `==== 结论 ====` 行 |
+| 快捷状态 | 双击 `解锁状态检查.bat`（自动请求 UAC 提权；只读） | 绿=解锁成功项 / 红=未解锁未达标项 / 黄=未开启未实测项；含 设备状态码 / 算力解锁 unlocked=true / 视频输出口解锁（NVAPI allOut；黄=未解锁，不接显示器可忽略）/ PCIe 最大 Gen3 且宽度 x16 / ReBAR BAR1 8192 / Gen3 任务 / RMPcieLinkSpeed 0x5 / 算力实测（FP32≥7.0、FP16≥13、Tensor≥40、显存≥330）/ PCIe 带宽实测（H2D/D2H ≥9 GB/s）；末尾 `==== 结论 ====` 行 |
 | 官方状态 | 管理员：`payload\gen3\40HXInstaller.exe -status -lang zh` | `GPU 40HX detected: true`、`PCIe Gen3 x16 (max Gen3) | BAR1 8192 MiB | dp4a=… TOPS WMMA_FP16=… TFLOPS unlocked=true` |
 | 官方驱动 + DEVID | `解锁状态检查.bat` 的设备 ID/驱动行 | 设备 ID `1F07`（RTX 2070，36 SM）或 `1F06`（RTX 2060 SUPER，34 SM）；官方驱动版本；状态码 0；日志有 `devid_swap=true devid=1f07` 与 `port_tls=true` |
 | ReBAR | `解锁状态检查.bat` 或 `nvidia-smi -q -d MEMORY` | BAR1 = 8192 MiB（未开是 64 MiB） |
@@ -206,7 +206,7 @@
 README.md                       本文（项目总览）
 oneclick/                       ★ 一键包（装机器只用这里）
    一键解锁40HX.bat            唯一入口：体检 + 菜单（1/2/3/4/5/r/u/x）
-   解锁状态检查.bat            只读状态检查（彩色 + CUDA 实测算力/带宽）
+   解锁状态检查.bat            只读状态检查（自动提权；彩色 + 显示输出解锁 + CUDA 实测算力/带宽）
    一键修复Gen3.cmd            只修 Windows 侧 Gen3 设置
    一键卸载.cmd                卸载（先回滚链/合并 EFI，再用 40HXInstaller -uninstall 清理）
    启用合并Gen3-ReBAR.cmd      旧版手动入口：部署 v317 合并 EFI（已不在菜单）
@@ -219,7 +219,7 @@ oneclick/                       ★ 一键包（装机器只用这里）
    MBR转GPT.cmd                MBR 系统盘转 GPT（mbr2gpt 官方工具的安全包装）
    scripts\
       一键解锁40HX.ps1        主实现：体检/菜单/安装/修复/DEVID/撤销/卸载
-      解锁状态检查.ps1        只读状态检查实现
+      解锁状态检查.ps1        只读状态检查实现（含 NVAPI 视频输出口解锁检测）
       生成显示VBIOS.ps1        PowerShell 移植的 VBIOS 生成实现
       显示补丁迁移.ps1        显示覆盖迁移实现
       启用合并Gen3-ReBAR.ps1  旧手动入口实现

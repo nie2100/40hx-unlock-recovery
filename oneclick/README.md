@@ -123,7 +123,7 @@ payload\gen3\EFI\40HXUNLK.EFI      v3.1.5 上游 EFI（本包实际安装会显�
    算力解锁和 Gen3 熔丝影子清除都在开机 EFI 阶段完成。
 2. 开机时若看到 `40HX Unlock` 跑码界面，属正常现象。
 3. 进入 Windows 后**等待约 15 秒**，让 `40HX PCIe Gen3 Bring-up` 任务把链路切到 Gen3 x16。
-4. 以管理员身份运行 `解锁状态检查.bat`（只读；绿/红/黄 + 末尾「结论」；非管理员运行时可能把 Gen3 任务读成未注册）。
+4. 双击 `解锁状态检查.bat`（会自动请求 UAC 提权；只读；绿/红/黄 + 末尾「结论」）。
 
 > 若选了 2/5（DEVID）：换 ID 冷启动后先用 **DDU 完全卸载旧 NVIDIA/魔改驱动**，再装官方 NVIDIA 驱动；不要直接覆盖安装。详细步骤见“官方驱动 + DEVID 换 ID”一节。
 
@@ -302,7 +302,7 @@ Gen2 预置。生成的单 EFI 在：
 
 | 检查 | 怎么查 | 期望 |
 |---|---|---|
-| 快捷状态 | 双击 `解锁状态检查.bat`（只读） | 颜色：绿=解锁成功项 / 红=未解锁未达标项 / 黄=未开启未实测项；逐项见 设备状态码 / 算力解锁 unlocked=true / PCIe 最大 Gen3 且宽度 x16 / ReBAR BAR1 8192 / Gen3 任务 / RMPcieLinkSpeed 0x5 / **算力检查实测**（FP32≥7.0、FP16≥13、Tensor≥40、显存≥330）/ **PCIe 速度检测实测**（H2D/D2H ≥9 GB/s = Gen3 x16）；末尾 `==== 结论 ====` 行 `全绿 -- 算力满血 + PCIe Gen3 x16 + ReBAR 8 GiB`（只选 4 没开 ReBAR 时为 `…（ReBAR 未开，属可选功能）`） |
+| 快捷状态 | 双击 `解锁状态检查.bat`（自动请求 UAC 提权；只读） | 颜色：绿=解锁成功项 / 红=未解锁未达标项 / 黄=未开启未实测项；逐项见 设备状态码 / 算力解锁 unlocked=true / 视频输出口解锁（NVAPI allOut；黄=未解锁，不接显示器可忽略）/ PCIe 最大 Gen3 且宽度 x16 / ReBAR BAR1 8192 / Gen3 任务 / RMPcieLinkSpeed 0x5 / **算力检查实测**（FP32≥7.0、FP16≥13、Tensor≥40、显存≥330）/ **PCIe 速度检测实测**（H2D/D2H ≥9 GB/s = Gen3 x16）；末尾 `==== 结论 ====` 行 `全绿 -- 算力满血 + PCIe Gen3 x16 + 显示输出已解锁 + ReBAR 8 GiB`（只选 4 没开 ReBAR 时为 `…（ReBAR 未开，属可选功能）`；显示输出未解锁时结论会标注） |
 | 状态命令行 | `40HXInstaller.exe -status -lang zh` | `GPU ... PCIe Gen3 x16 (max Gen3)` + `unlocked=true` |
 | ReBAR（选了 1 / 2） | `解锁状态检查.bat` | BAR1 从 64 MiB 变为 8192 MiB（检查里显示绿色）；应同时保持 PCIe Gen3 x16 |
 | 开核 +2 SM / RT core（v317 EFI） | ESP `\EFI\40HX\LOGS\` 最新日志（或 `收集EFI日志.cmd`） | `GEN3_SHADOWS … ttu=1 ss_or=0 tpc_unlk=1 sms=36`、`DISPLAY_PROBE ran=true`；`sms=34` = 该芯片 TPC 缺陷，保持 34 SM；Windows `dxdiag` Feature Levels 含 `12_2` 即 RT 生效 |
@@ -318,7 +318,7 @@ Gen2 预置。生成的单 EFI 在：
 
 ```
 一键解锁40HX.bat              唯一入口：提权、传参、体检、菜单（1/2/3/4/5/r/u/x）
-解锁状态检查.bat              只读状态检查：算力解锁 / PCIe Gen3 / ReBAR / 实测 算力 + PCIe 带宽
+解锁状态检查.bat              只读状态检查（自动提权）：算力解锁 / PCIe Gen3 / ReBAR / 视频输出口解锁 / 实测 算力 + PCIe 带宽
                               （绿=解锁成功项，红=未解锁未达标项，黄=未开启未实测项；末尾「结论」）
 一键修复Gen3.cmd              只修复 Windows 侧 Gen3 设置（RMPcieLinkSpeed + 登录任务）
 一键卸载.cmd                  先回滚旧 ReBAR 链 / 合并 EFI，再用 40HXInstaller -uninstall 并清理旧 Gen2 遗留
