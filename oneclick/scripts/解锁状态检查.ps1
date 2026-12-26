@@ -176,7 +176,7 @@ elseif ($st.Bar1 -gt 0) { Item 'OFF' 'ReBAR 8 GiB' ('BAR1 = ' + $st.Bar1 + ' MiB
 else { Item 'OFF' 'ReBAR 8 GiB' '读不到' }
 
 if ($st.TaskReg -eq $true) { Item 'OK' 'Gen3 任务' '已注册（40HX PCIe Gen3 Bring-up）' }
-elseif ($st.TaskReg -eq $false) { Item 'NG' 'Gen3 任务' '未注册 —— 重跑 一键解锁40HX.bat 选 3/一键修复Gen3.cmd（或按当前模式重装：原生选 1/4，官方选 2/5）' }
+elseif ($st.TaskReg -eq $false) { Item 'NG' 'Gen3 任务' '未注册 —— 运行 一键修复Gen3.cmd；或再次运行对应的一键解锁入口自动收尾（首次部署走对应入口）' }
 else { Item 'OFF' 'Gen3 任务' '读不到（需管理员 / v3 状态不可用）' }
 
 if ($st.RmPcie -match '0x5|^5$|0x05') { Item 'OK' 'RMPcieLinkSpeed' ($st.RmPcie + '（Gen3 请求）') }
@@ -341,7 +341,7 @@ if ($disp.Ok) {
   if (($allOut -band 0x500) -ne 0) {
     Item 'OK' 'NVAPI 输出能力' ('allOut=0x' + $allOut.ToString('x') + ' —— 硬件输出能力已解锁（' + (Get-OutputMaskNames $allOut) + '）；v3.2.0 显示 profile 需另行确认')
   } else {
-    Item 'OFF' 'NVAPI 输出能力' ('allOut=0x' + $allOut.ToString('x') + ' —— 未解锁（锁定时通常为 0x1；v3.2.0 显示输出需 DISPLAY.CFG opt-in：运行 官方驱动收尾.cmd 生成 V19 并调用 40HXInstaller.exe -display-enable/-display-enable-swap，会关闭 GSP；之后完全关机再开机；不接显示器可忽略）')
+    Item 'OFF' 'NVAPI 输出能力' ('allOut=0x' + $allOut.ToString('x') + ' —— 未解锁（锁定时通常为 0x1；v3.2.0 显示输出需 DISPLAY.CFG opt-in：首次部署时选择启用显示，装好驱动后再次运行对应入口自动收尾（生成 V19 并关闭 GSP）；之后完全关机再开机；不接显示器可忽略）')
   }
   $conn = $disp.Conn
   $act = $disp.Active
@@ -350,9 +350,9 @@ if ($disp.Ok) {
   $actTxt = if ($act -ge 0) { 'active=0x' + $act.ToString('x') + '（' + (Get-OutputMaskNames $act) + '）' } else { 'active=读不到（NvAPI 返回 ' + $disp.ActErr + '）' }
   Item 'INFO' '视频输出口连接' ($connTxt + ' / ' + $actTxt + ' / EDID 可读=0x' + $ed.ToString('x') + '（' + (Get-OutputMaskNames $ed) + '）')
   Item 'INFO' 'NvAPI 设备' ($disp.Name + '（' + $disp.DevId + '）')
-  Item 'INFO' 'v3.2.0 显示 profile' '本脚本不读取 DISPLAY.CFG；启用/验收请运行 官方驱动收尾.cmd 或 40HXInstaller.exe -display-status'
+  Item 'INFO' 'v3.2.0 显示 profile' '本脚本不读取 DISPLAY.CFG；启用/重做显示运行 显示补丁迁移.cmd，验收用 40HXInstaller.exe -display-status'
 } else {
-  Item 'OFF' 'NVAPI 输出能力' ('读不到（' + $disp.Err + '）；需要显示时先确认 40HX 驱动正常，再运行 官方驱动收尾.cmd（V19 + -display-enable；会关闭 GSP）')
+  Item 'OFF' 'NVAPI 输出能力' ('读不到（' + $disp.Err + '）；需要显示时先确认 40HX 驱动正常，再运行 显示补丁迁移.cmd（V19 + -display-enable；会关闭 GSP）')
 }
 
 # ---------------------------------------------------------------- 实测：算力 + PCIe 带宽（CUDA 现场编译）

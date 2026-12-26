@@ -224,32 +224,43 @@ try {
     Fail ('这个 327KB ROM 不是上游 v3.2.0 接受的 V19（SHA256=' + $vbiosSha + '）；请用原版 VBIOS 生成 V19')
   }
 
-  # 只选当前在位的 40HX 显示设备。DEVID 换 ID 后官方驱动会把它枚举为 1F07/1F06 的 Display 设备；
-  # SUBSYS_88041043 或 CC_0302 用于避免误伤机器上的真正 RTX 2070/2060 SUPER。
+  # 只选当前在位的 40HX 显示设备。有原生 1F0B 时只认原生；否则优先 ASUS SUBSYS_88041043，
+  # 最后才按 CC_0302（3D 控制器）回退，避免同机真正的 RTX 2070/2060 SUPER 被误认。
   $all = @(Get-PnpDevice -PresentOnly -ErrorAction Stop | Where-Object { $_.InstanceId -match 'VEN_10DE&DEV_(1F0B|1F06|1F07)' })
-  $targets = New-Object System.Collections.ArrayList
+  $native = New-Object System.Collections.ArrayList
+  $asus = New-Object System.Collections.ArrayList
+  $cc = New-Object System.Collections.ArrayList
   foreach ($d in $all) {
     $hw = ''
     try { $hw = @((Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName 'DEVPKEY_Device_HardwareIds' -ErrorAction SilentlyContinue).Data) -join ',' } catch { }
-    if ($d.InstanceId -match 'SUBSYS_88041043' -or $hw -match 'CC_0302') { [void]$targets.Add($d) }
+    if ($d.InstanceId -match 'DEV_1F0B') { [void]$native.Add($d) }
+    elseif ($d.InstanceId -match 'SUBSYS_88041043') { [void]$asus.Add($d) }
+    elseif ($hw -match 'CC_0302') { [void]$cc.Add($d) }
   }
+  $targets = @()
+  if ($native.Count -gt 0) { $targets += $native }
+  if ($asus.Count -gt 0) { $targets += $asus }
+  if ($targets.Count -eq 0) { $targets = $cc }
   if ($targets.Count -eq 0) {
     $ids = (@($all | ForEach-Object { $_.InstanceId }) -join '; ')
     Fail ('没有找到在位的 40HX（SUBSYS_88041043 / CC_0302）设备。当前 NVIDIA 设备: ' + $(if ($ids) { $ids } else { '无' }) + '；如果刚换完 ID 还没装官方驱动，请先装驱动，设备正常后再启用显示。')
   }
-  $ids = @($targets | ForEach-Object { if ($_.InstanceId -match 'DEV_([0-9A-Fa-f]{4})') { $Matches[1].ToUpperInvariant() } } | Sort-Object -Unique)
-  if ($ids.Count -ne 1) { Fail ('检测到多个不同 ID 的 40HX 设备（' + ($ids -join '/') + '）；上游 v3.2.0 的 display 命令按当前活动显示设备工作，请只保留一张卡或手动处理') }
-  $devId = $ids[0]
+  if ($targets.Count -ne 1) {
+    $ids = (@($targets | ForEach-Object { $_.InstanceId }) -join '; ')
+    Fail ('检测到多个 40HX 候选设备（' + $ids + '）；为避免改错显示类键，请只保留一张 40HX 或手动处理')
+  }
+  $target = $targets[0]
+  if ($target.InstanceId -match 'DEV_([0-9A-Fa-f]{4})') { $devId = $Matches[1].ToUpperInvariant() } else { $devId = '' }
   if ($devId -eq '1F0B') { $action = '-display-enable' }
   elseif ($devId -in @('1F06','1F07')) { $action = '-display-enable-swap' }
   else { Fail ('不支持的设备 ID: ' + $devId) }
-  Say ('目标设备: ' + $targets[0].InstanceId) 'Cyan'
+  Say ('目标设备: ' + $target.InstanceId) 'Cyan'
   Say ('设备 ID: ' + $devId + '；将执行 40HXInstaller.exe ' + $action + '（会关闭 GSP）') 'Gray'
   # v3.2.0 不会覆盖旧版显示配置。没有上游备份却存在 vbios/RM 键时，先拒绝而不是让安装器写到一半才失败。
-  $st0 = Get-DisplayClassState $targets[0].InstanceId
+  $st0 = Get-DisplayClassState $target.InstanceId
   if ($st0.Error) { Fail ('无法检查当前显示类键，不能安全启用显示：' + $st0.Error) }
   if (-not $st0.Backup -and $st0.Blockers.Count -gt 0) {
-    Fail ('当前显示类键还保留旧版显示配置（' + $st0.ClassKey + '：' + ($st0.Blockers -join ', ') + '）；这通常是旧版 v317 显示补丁。v3.2.0 不能覆盖这些值，请先用 DDU 卸载并重装当前 NVIDIA 驱动（显示器接核显/备用输出），再运行 官方驱动收尾.cmd。')
+    Fail ('当前显示类键还保留旧版显示配置（' + $st0.ClassKey + '：' + ($st0.Blockers -join ', ') + '）；这通常是旧版 v317 显示补丁。v3.2.0 不能覆盖这些值，请先用 DDU 卸载并重装当前 NVIDIA 驱动（显示器接核显/备用输出），再再次运行对应的一键解锁入口自动收尾。')
   }
 
   if ($DryRun) { Say 'DryRun: 未调用安装器，未写 DISPLAY.CFG/注册表。' 'Yellow'; exit 0 }
@@ -267,7 +278,7 @@ try {
   if (Test-Path -LiteralPath $preLog) { try { Add-Content -LiteralPath $script:Log -Value ([IO.File]::ReadAllText($preLog)) -Encoding UTF8 } catch { } }
   if ($preCode -ne 0) { Fail ('启用前还原旧显示设置失败（exit=' + $preCode + '）。日志: ' + $preLog) }
 
-  $st1 = Get-DisplayClassState $targets[0].InstanceId
+  $st1 = Get-DisplayClassState $target.InstanceId
   if ($st1.Error) { Fail ('还原旧显示设置后无法检查显示类键：' + $st1.Error) }
   if ($st1.Blockers.Count -gt 0) {
     Fail ('还原旧显示设置后，类键仍有 v3.2.0 不能覆盖的值（' + $st1.ClassKey + '：' + ($st1.Blockers -join ', ') + '）。请用 DDU 卸载并重装当前 NVIDIA 驱动后再启用显示。')
@@ -288,7 +299,7 @@ try {
     $hint = ''
     if ($dispOut -match '(?i)refusing to overwrite existing') { $hint = '旧版显示配置仍在当前类键（vbios/RM 键）；请先用 DDU 卸载并重装当前 NVIDIA 驱动，再运行本工具。' }
     elseif ($dispOut -match '(?i)Restore the previous profile|display-disable') { $hint = '显示输出已经启用过；先运行 恢复显示设置.cmd（-display-disable）再重试。' }
-    elseif ($dispOut -match '(?i)Update FULL EFI|EFI at .* differs|Fuse') { $hint = 'ESP 上的 EFI 不是当前 v3.2.0：先重装本包（选 1/4 或 2/5）再启用显示。' }
+    elseif ($dispOut -match '(?i)Update FULL EFI|EFI at .* differs|Fuse') { $hint = 'ESP 上的 EFI 不是当前 v3.2.0：先用对应的一键解锁入口重新部署本包，再启用显示。' }
     elseif ($dispOut -match '(?i)does not match this command') { $hint = '当前设备 ID 与命令不匹配；确认 DEVID 状态后重试。' }
     Fail ('安装器显示命令失败（exit=' + $code + '）。' + $hint + ' 日志: ' + $dispLog)
   }

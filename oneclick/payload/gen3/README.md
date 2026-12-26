@@ -1,5 +1,5 @@
-﻿> **本一键包裁剪/集成说明**：本包只带 `40HXInstaller.exe`（上游 CMP40HX-Windows **v3.2.0 #51 更新构建**，sha256 `e91ff1e3…`）。上游的 `40HXCheck.exe` 与 `40HXUninstaller.exe` 已移除（自检请用一键包的 `解锁状态检查.bat`，卸载请用 `一键卸载.cmd`，内部调用 `40HXInstaller.exe -uninstall`）。安装器内置英文成功总结仍可能提到 `40HXCheck.exe`；本包已移除该程序，请以 `解锁状态检查.bat` 为准。
-> **显示输出（v3.2.0 改为 opt-in）**：需要 DP/DVI 输出时，请用本包的 `官方驱动收尾.cmd` 或 `显示补丁迁移.cmd`（用包内 PowerShell `生成显示VBIOS.ps1` 生成 V19，再调用上游 `-display-enable`/`-display-enable-swap`；会关闭 GSP；回滚用 `恢复显示设置.cmd` / `-display-disable`）。`display\*.py` 是上游参考脚本，可选，需要 Python。
+> **本一键包裁剪/集成说明**：本包只带 `40HXInstaller.exe`（上游 CMP40HX-Windows **v3.2.0 #51 更新构建**，sha256 `e91ff1e3…`）。上游的 `40HXCheck.exe` 与 `40HXUninstaller.exe` 已移除（自检请用一键包的 `解锁状态检查.bat`，卸载请用 `一键卸载.cmd`，内部调用 `40HXInstaller.exe -uninstall`）。安装器内置英文成功总结仍可能提到 `40HXCheck.exe`；本包已移除该程序，请以 `解锁状态检查.bat` 为准。
+> **显示输出（v3.2.0 改为 opt-in）**：需要 DP/DVI 输出时，请用本包对应入口首次部署时的显示选择 + 再次运行自动收尾，或运行 `显示补丁迁移.cmd`（用包内 PowerShell `生成显示VBIOS.ps1` 生成 V19，再调用上游 `-display-enable`/`-display-enable-swap`；会关闭 GSP；回滚用 `恢复显示设置.cmd` / `-display-disable`）。`display\*.py` 是上游参考脚本，可选，需要 Python。
 > 下文源自上游说明；指向已移除工具的步骤已替换为本包入口；历史变更见 `FORK_CHANGES.md`。
 
 # CMP 40HX Windows Unlock - Release Package

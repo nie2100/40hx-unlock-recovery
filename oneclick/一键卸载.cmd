@@ -14,10 +14,9 @@ echo   CMP 40HX 一键卸载（算力 + PCIe Gen3 + ReBAR）
 echo ============================================================
 echo   会移除：v3 解锁 EFI、固件启动项、算力/Gen3 设置与任务、
 echo           ReBAR 策略、旧 Gen2 任务/驱动，并清理旧 Gen2 ReBAR 启动项。
-echo   如果启用了旧 ReBAR 链（旧版选项 4 / 独立辅助脚本），会先恢复原 Windows Boot Manager。
 echo   官方驱动 + DEVID 模式：卸载流程会删除 DEVID.CFG；下次开机 ID 回到 1F0B，需重装 1F0B 驱动。
 echo   如果启用过显示输出（DISPLAY.CFG），安装器会尝试恢复显示设置。
-echo   卸载后请重启一次。
+echo   卸载后请完全关机再开机（不是重启）。
 echo.
 set /p "ANS=确认卸载请输入 YES 后回车（其它任意输入取消）: "
 if /i not "%ANS%"=="YES" goto cancel
@@ -35,20 +34,14 @@ powershell -NoProfile -Command "Start-Process -FilePath $env:HXSELF -ArgumentLis
 exit /b 0
 
 :run
-if not exist "%~dp0scripts\启用旧ReBAR-Gen3.ps1" goto run_uninstall
-if not exist "%~dp0state\rebar-chain.applied" goto run_uninstall
-echo [*] 检测旧 ReBAR 链：先恢复原 Windows 引导...
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\启用旧ReBAR-Gen3.ps1" -Rollback -Yes
-if errorlevel 1 echo [注意] 旧 ReBAR 链回滚未全部成功（继续卸载）。
-:run_uninstall
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\一键解锁40HX.ps1" -Choice uninstall -Yes
 set "RC=%ERRORLEVEL%"
 echo.
 echo 退出码 = %RC%
 if %RC% NEQ 0 (
-  echo [X] 卸载没有全部成功。请把本窗口截图和 logs\Gen3-*.log 或 ReBAR-Chain-*.log 发回。
+  echo [X] 卸载没有全部成功。请把本窗口截图和 logs\Gen3-*.log 发回。
 ) else (
-  echo [OK] 卸载流程完成。请重启一次确认。
+  echo [OK] 卸载流程完成。请完全关机再开机确认。
 )
 echo.
 if not "%NO_PAUSE%"=="1" pause

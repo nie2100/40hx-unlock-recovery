@@ -1,6 +1,8 @@
 @echo off
 rem 40HX PCIe Gen3 Windows 侧设置修复（RMPcieLinkSpeed=0x5 + Gen3 登录任务）
-rem 需要系统里已经装有 v3.2.0 的 40HX 解锁 EFI（旧版/v317 请先按当前模式选 1/4 原生或 2/5 官方重装）。不会改算力 EFI，也不会动 ReBAR。
+rem 用法：驱动更新/重装或换插槽后类键重建，导致只有 Gen2、Gen3 任务异常或 RMPcieLinkSpeed 不对时运行。
+rem 只修 Windows 侧 Gen3（RMPcieLinkSpeed=0x5 + 重建/触发登录任务）；不改 EFI、DEVID、ReBAR、显示输出。
+rem 需要管理员运行，且 ESP 上必须是当前 v3.2.0 EFI（旧版/v317 请先用对应的一键解锁入口重新部署）。
 chcp 936 >nul 2>&1
 setlocal
 cd /d "%~dp0"
