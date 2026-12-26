@@ -4,7 +4,7 @@
 #   · 算力解锁（SS0，unlocked=true）        · 算力实测（CUDA FP32/FP16/Tensor/显存带宽）
 #   · PCIe 链路（Gen3 x16）                 · PCIe 速度检测（实测 H2D/D2H 带宽）
 #   · ReBAR 8 GiB（BAR1）                   · Gen3 登录任务 / RMPcieLinkSpeed / 设备状态码
-#   · 视频输出口解锁（NVAPI allOut / 连接 / EDID）
+#   · 视频输出口硬件能力（NVAPI allOut / 连接 / EDID；不等同于 v3.2.0 已启用 DISPLAY.CFG）
 # 颜色：解锁成功项 = 绿色；未解锁/未达标项 = 红色；未开启/未实测项（含可选显示输出未解锁）= 黄色
 # 退出码：0 = 核心项全绿（算力 + PCIe Gen3）；2 = 有未解锁/未达标项；3 = 只读到部分信息
 # 需要管理员：Gen3 任务在非管理员下会被读成未注册（误报）；从 解锁状态检查.bat 启动会自动请求 UAC。
@@ -335,13 +335,13 @@ public static class NvApiDisplayReader {
   }
 }
 Say ''
-Say '==== 显示输出解锁（DP / DVI）====' 'Cyan'
+Say '==== 显示输出能力（NVAPI；v3.2.0 开关为 DISPLAY.CFG）====' 'Cyan'
 if ($disp.Ok) {
   $allOut = $disp.AllOut
   if (($allOut -band 0x500) -ne 0) {
-    Item 'OK' '视频输出口解锁' ('allOut=0x' + $allOut.ToString('x') + ' —— 已解锁（' + (Get-OutputMaskNames $allOut) + '）')
+    Item 'OK' 'NVAPI 输出能力' ('allOut=0x' + $allOut.ToString('x') + ' —— 硬件输出能力已解锁（' + (Get-OutputMaskNames $allOut) + '）；v3.2.0 显示 profile 需另行确认')
   } else {
-    Item 'OFF' '视频输出口解锁' ('allOut=0x' + $allOut.ToString('x') + ' —— 未解锁（锁定时通常为 0x1；需要 DP/DVI 显示时运行 官方驱动收尾.cmd 后完全关机再开机；不接显示器可忽略）')
+    Item 'OFF' 'NVAPI 输出能力' ('allOut=0x' + $allOut.ToString('x') + ' —— 未解锁（锁定时通常为 0x1；v3.2.0 显示输出需 DISPLAY.CFG opt-in：运行 官方驱动收尾.cmd 生成 V19 并调用 40HXInstaller.exe -display-enable/-display-enable-swap，会关闭 GSP；之后完全关机再开机；不接显示器可忽略）')
   }
   $conn = $disp.Conn
   $act = $disp.Active
@@ -350,8 +350,9 @@ if ($disp.Ok) {
   $actTxt = if ($act -ge 0) { 'active=0x' + $act.ToString('x') + '（' + (Get-OutputMaskNames $act) + '）' } else { 'active=读不到（NvAPI 返回 ' + $disp.ActErr + '）' }
   Item 'INFO' '视频输出口连接' ($connTxt + ' / ' + $actTxt + ' / EDID 可读=0x' + $ed.ToString('x') + '（' + (Get-OutputMaskNames $ed) + '）')
   Item 'INFO' 'NvAPI 设备' ($disp.Name + '（' + $disp.DevId + '）')
+  Item 'INFO' 'v3.2.0 显示 profile' '本脚本不读取 DISPLAY.CFG；启用/验收请运行 官方驱动收尾.cmd 或 40HXInstaller.exe -display-status'
 } else {
-  Item 'OFF' '视频输出口解锁' ('读不到（' + $disp.Err + '）；需要显示时先确认 40HX 驱动正常，再运行 官方驱动收尾.cmd')
+  Item 'OFF' 'NVAPI 输出能力' ('读不到（' + $disp.Err + '）；需要显示时先确认 40HX 驱动正常，再运行 官方驱动收尾.cmd（V19 + -display-enable；会关闭 GSP）')
 }
 
 # ---------------------------------------------------------------- 实测：算力 + PCIe 带宽（CUDA 现场编译）
@@ -451,10 +452,10 @@ $rebarOn = ($st.Bar1 -eq 8192)
 $dispUnlocked = ($disp.Ok -and (($disp.AllOut -band 0x500) -ne 0))
 if ((-not $hasRed) -and $stateOk -and $measured) {
   $head = '全绿 -- 算力满血 + PCIe Gen3 x16'
-  if ($dispUnlocked) { $head = $head + ' + 显示输出已解锁' }
+  if ($dispUnlocked) { $head = $head + ' + NVAPI 输出能力已解锁（v3.2.0 显示 profile 需另行确认）' }
   if ($rebarOn) { $head = $head + ' + ReBAR 8 GiB' } else { $head = $head + '（ReBAR 未开，属可选功能）' }
   if (-not $dispUnlocked) {
-    if ($disp.Ok) { $head = $head + '；显示输出未解锁（不接显示器可忽略）' } else { $head = $head + '；显示输出未确认' }
+    if ($disp.Ok) { $head = $head + '；NVAPI 输出能力未解锁（不接显示器可忽略）' } else { $head = $head + '；NVAPI 输出能力未确认' }
   }
   Say ('  ' + $head) 'Green'
 } elseif ($hasRed) {

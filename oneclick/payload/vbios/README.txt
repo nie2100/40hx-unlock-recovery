@@ -11,7 +11,10 @@
   输入支持：
     - 327168 字节（0x4FE00）VBIOS 镜像
     - 1047040 字节（0xFFA00）整颗闪存备份（自动取 0x28600 起 327168 字节）
-  默认生成 V19；也可指定 -PatchProfile v17 或 v16。
+  默认生成 V19（上游 v3.2.0 的 -display-enable 只接受上游已知的 V19）；
+  也支持 -PatchProfile v17 / v16，但 v17/v16 不被 v3.2.0 的显示启用流程接受。
   输出是 327168 字节的 Windows 显示覆盖 ROM，不是驱动，也不要刷回 SPI。
+  生成 V19 后，请用 官方驱动收尾.cmd / 显示补丁迁移.cmd 调用上游安装器的
+  -display-enable 或 -display-enable-swap（会关闭 GSP；回滚用 恢复显示设置.cmd）。
 
 本包不内置原版或成品 VBIOS；生成结果只在用户本机使用。

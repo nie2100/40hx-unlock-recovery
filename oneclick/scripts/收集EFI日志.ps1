@@ -119,7 +119,7 @@ try {
     Say ('[OK] 拷出 Rust EFI 日志: ' + $logsSrc) Green
   } else { Say '[注意] ESP 上没有 \EFI\40HX\LOGS 目录' Yellow }
 
-  foreach ($rel in @('\40hx_log.txt','\EFI\40HX\GEN3.CFG','\EFI\40HX\REBAR.CFG','\EFI\40HX\REBAR-CHAIN.CFG','\EFI\40HX\DEVID.CFG')) {
+  foreach ($rel in @('\40hx_log.txt','\EFI\40HX\GEN3.CFG','\EFI\40HX\REBAR.CFG','\EFI\40HX\REBAR-CHAIN.CFG','\EFI\40HX\DEVID.CFG','\EFI\40HX\DISPLAY.CFG')) {
     $src = Esp-Path $esp $rel
     if (Test-Path -LiteralPath $src) {
       $name = $rel.TrimStart('\').Replace('\','_')
@@ -137,14 +137,15 @@ try {
   Add-Hash $esp '\EFI\40HX\GEN3.CFG'
   Add-Hash $esp '\EFI\40HX\REBAR.CFG'
   Add-Hash $esp '\EFI\40HX\DEVID.CFG'
+  Add-Hash $esp '\EFI\40HX\DISPLAY.CFG'
   Add-Hash $esp '\EFI\Boot\bootx64.efi.40hx.bak'
   Add-Hash $esp '\EFI\Boot\bootx64.efi.pre-merge.bak'
   Add-Hash $esp '\EFI\40HX\40HXUNLK.EFI.pre-merge.bak'
-  $pkgEfi = Join-Path $script:Here 'payload\gen3-custom\40HXUNLK.EFI'
+  $pkgEfi = Join-Path $script:Here 'payload\gen3\files\40HXUNLK.EFI'
   if (Test-Path -LiteralPath $pkgEfi) {
     try {
       $ph = (Get-FileHash -LiteralPath $pkgEfi -Algorithm SHA256).Hash.ToLower()
-      [void]$hashLines.Add(('EXPECTED  v317  {0}  payload\gen3-custom\40HXUNLK.EFI' -f $ph))
+      [void]$hashLines.Add(('EXPECTED  v3.2.0  {0}  payload\gen3\files\40HXUNLK.EFI' -f $ph))
     } catch { }
   }
   $hashLines | Set-Content -LiteralPath (Join-Path $dest 'hashes.txt') -Encoding UTF8
@@ -171,6 +172,31 @@ try {
     $stTxt | Set-Content -LiteralPath (Join-Path $dest '40HX-status.txt') -Encoding UTF8
     try { Remove-Item -LiteralPath $stTmp -Force -ErrorAction SilentlyContinue } catch { }
     Say '[OK] 已保存 40HX-status.txt' Green
+  }
+
+  # 上游 v3.2.0 显示自检（只读；需管理员/已装驱动）。-silent 避免未启用显示时弹出模态框。
+  $dispStatusDest = Join-Path $dest 'display-status.txt'
+  try {
+    if (-not (Test-Path -LiteralPath $inst)) {
+      'ERROR: 缺少 payload\gen3\40HXInstaller.exe，未运行 -display-status。' | Set-Content -LiteralPath $dispStatusDest -Encoding UTF8
+      Say '[注意] 缺少安装器，未采集 display-status.txt' Yellow
+    } else {
+      $dlog = Join-Path $env:TEMP ('40hx_collect_display_' + $PID + '.txt')
+      try { Remove-Item -LiteralPath $dlog -Force -ErrorAction SilentlyContinue } catch { }
+      $dp = Start-Process -FilePath $inst -ArgumentList @('-display-status', '-lang', 'en', '-silent', '-log', ('"' + $dlog + '"')) -PassThru -WindowStyle Hidden -WorkingDirectory (Split-Path -Parent $inst) -ErrorAction Stop
+      $dTimedOut = $false
+      if (-not $dp.WaitForExit(120000)) { $dTimedOut = $true; try { $dp.Kill() } catch { } }
+      $dCode = if ($dTimedOut) { 'timeout' } else { [string]$dp.ExitCode }
+      $dout = ''
+      if (Test-Path -LiteralPath $dlog) { try { $dout = [IO.File]::ReadAllText($dlog, [Text.Encoding]::UTF8) } catch { } }
+      if (-not $dout.Trim()) { $dout = '（-display-status 无输出：可能 NVIDIA 驱动未就绪、显示输出未启用，或安装器无法枚举显示设备）' }
+      (('exit=' + $dCode + ' timedOut=' + $dTimedOut) + [Environment]::NewLine + $dout) | Set-Content -LiteralPath $dispStatusDest -Encoding UTF8
+      Say ('[OK] 已保存 display-status.txt（exit=' + $dCode + '）') Green
+      try { Remove-Item -LiteralPath $dlog -Force -ErrorAction SilentlyContinue } catch { }
+    }
+  } catch {
+    try { ('ERROR: ' + $_.Exception.Message) | Set-Content -LiteralPath $dispStatusDest -Encoding UTF8 } catch { }
+    Say ('[注意] display-status 失败: ' + $_.Exception.Message) Yellow
   }
 
   # Windows 侧驱动/任务证据（驱动没起来时，-status 可能读不到真实 SS0/PCIe）
@@ -253,5 +279,5 @@ if (-not $NoZip) {
 }
 Say ('[OK] 目录: ' + $dest) Green
 Say ''
-Say '请把上面的 zip（或目录）发回。重点文件是 EFI_40HX_LOGS 里的最新日志、40hx_log.txt、hashes.txt、driver.txt、40HX-status.txt、Gen3-task.txt。' Cyan
+Say '请把上面的 zip（或目录）发回。重点文件是 EFI_40HX_LOGS 里的最新日志、40hx_log.txt、hashes.txt、driver.txt、40HX-status.txt、Gen3-task.txt、display-status.txt。' Cyan
 exit 0

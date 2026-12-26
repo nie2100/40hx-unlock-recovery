@@ -30,8 +30,8 @@ set "RC=%ERRORLEVEL%"
 if %RC% NEQ 0 goto fail
 echo.
 echo [OK] 已生成：%OUT%
-echo 下一步：运行 显示补丁迁移.cmd，选择生成的 ROM；如果是 显示覆盖-V19.rom，迁移工具会默认选中，直接回车即可。
-echo 上游脚本与移植许可：payload\vbios\LICENSE（MIT）
+echo 下一步：运行 显示补丁迁移.cmd，选择生成的 V19；上游 v3.2.0 显示输出只接受 V19（v17/v16 仅供旧版/研究）。
+echo 上游脚本与移植许可：payload\vbios\LICENSE、payload\gen3\display\LICENSE（MIT）
 if not "%NO_PAUSE%"=="1" pause
 exit /b 0
 

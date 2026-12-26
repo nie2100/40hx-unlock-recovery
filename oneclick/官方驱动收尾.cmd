@@ -1,5 +1,5 @@
 @echo off
-rem 官方驱动收尾：自动完成 Gen3 修复 + 显示输出解锁（V19 生成并迁移）
+rem 官方驱动收尾：自动完成 Gen3 修复 + 显示输出解锁（V19 + 上游 -display-enable；会关闭 GSP）
 rem 需要已经装好官方驱动（设备状态码 0）并接回核显/备用输出。
 chcp 936 >nul 2>&1
 setlocal
@@ -18,7 +18,7 @@ goto run
 echo ============================================================
 echo   CMP 40HX 官方驱动收尾（会弹 UAC）
 echo ============================================================
-echo   自动完成：Gen3 修复 + 显示输出解锁（生成 V19 并迁移到当前类键）
+echo   自动完成：Gen3 修复 + 显示输出解锁（生成 V19 + 上游 -display-enable/-display-enable-swap；会关闭 GSP）
 echo   前提：官方驱动已装好（设备状态码 0），显示器先接回核显/备用输出。
 set "HXSELF=%~f0"
 powershell -NoProfile -Command "Start-Process -FilePath $env:HXSELF -ArgumentList 'elevated' -Verb RunAs"
@@ -36,7 +36,7 @@ set "RC=%ERRORLEVEL%"
 if %RC% NEQ 0 goto fail
 echo.
 echo ============================================================
-echo   官方驱动收尾 2/2：显示输出解锁（自动生成 V19 + 迁移）
+echo   官方驱动收尾 2/2：显示输出解锁（生成 V19 + 上游 -display-enable；会关闭 GSP）
 echo ============================================================
 call "%~dp0显示补丁迁移.cmd"
 set "RC=%ERRORLEVEL%"

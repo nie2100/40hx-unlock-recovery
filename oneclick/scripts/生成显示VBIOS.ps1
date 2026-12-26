@@ -23,8 +23,10 @@ $script:ExpectedLen = 0x4FE00
 $script:FlashLen = 0xFFA00
 $script:FlashImageOffset = 0x28600
 $script:ExpectedStockSha256 = '980b52f4220b63acab1f8d34ef018157c16a293402711a6a98cebf215ea9a7b4'
+$script:ExpectedStock2Sha256 = 'da1bf8b337ccf3a45228dd22b2e6576adf3940f598bf2c9acf191c53acfb5981'
 $script:ExpectedV17Sha256 = '6cf7c283cc58fcd564076a9f3056d0814d0e6f75c3431ab71ff6cd76ff32643a'
 $script:ExpectedV19Sha256 = 'dfe7ed94af32ba160c79ca43cbbfd66d9cb77dbb5741d1772b27299b0f838e84'
+$script:ExpectedV19Variant2Sha256 = 'b295b4acd7bfca82d3da5f86e55f896d4733e609009b1d0aa371d856c5355aec'
 
 function Get-Sha256Hex([byte[]]$Data) {
   $h = [System.Security.Cryptography.SHA256]::Create()
@@ -151,8 +153,13 @@ try {
 
   $stockSha = Get-Sha256Hex $inputBytes
   Write-Host ("Input  : {0} ({1} bytes, SHA256={2})" -f $inFull, $inputBytes.Length, $stockSha)
-  if ($stockSha -ne $script:ExpectedStockSha256) {
-    Write-Host 'WARNING: Input SHA256 differs from reference ASUS CMP 40HX dump; strict byte assertions will still run.'
+  $stockVariant = ''
+  if ($stockSha -eq $script:ExpectedStockSha256) { $stockVariant = 'reference' }
+  elseif ($stockSha -eq $script:ExpectedStock2Sha256) { $stockVariant = 'issue51' }
+  if (-not $stockVariant) {
+    Write-Host 'WARNING: Input SHA256 differs from the two known ASUS CMP 40HX dumps; strict byte assertions will still run.'
+  } elseif ($stockVariant -eq 'issue51' -and $PatchProfile -ne 'v19') {
+    throw '这个 ASUS CMP 40HX VBIOS 变体只支持 V19（-PatchProfile v19）'
   }
 
   [byte[]]$raw = New-Object byte[] $inputBytes.Length
@@ -335,8 +342,12 @@ try {
   Write-Host ("SHA256 : {0}" -f $outSha)
   if ($PatchProfile -eq 'v19' -and $outSha -eq $script:ExpectedV19Sha256) {
     Write-Host 'VERIFIED: Exact byte-for-byte match with reference proven V19 digest!'
+  } elseif ($PatchProfile -eq 'v19' -and $outSha -eq $script:ExpectedV19Variant2Sha256) {
+    Write-Host 'VERIFIED: Exact byte-for-byte match with reference proven V19 digest (issue #51 variant)!'
   } elseif ($PatchProfile -eq 'v17' -and $outSha -eq $script:ExpectedV17Sha256) {
     Write-Host 'VERIFIED: Exact byte-for-byte match with reference proven V17 digest!'
+  } else {
+    Write-Host 'WARNING: Output SHA256 is not a known reference digest; display enable may reject it.'
   }
   exit 0
 } catch {

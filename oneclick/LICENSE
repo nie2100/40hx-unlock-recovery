@@ -11,8 +11,9 @@ Copyright (c) 2026 nie2100                                               （生�
 第一部分  本仓库自写部分：保留所有权利（禁止转售）
 ================================================================================
 
-范围：一键包脚本（`一键解锁40HX.ps1`、`解锁状态检查.ps1`、`启用合并Gen3-ReBAR.ps1`、`启用旧ReBAR-Gen3.ps1`、
-`一键修复Gen3.ps1`、`收集EFI日志.ps1`、`显示补丁迁移.ps1`/`.cmd` 等）、`排查指引.md` 与全部文档，以及本仓库新增的说明文字。
+范围：一键包脚本（`一键解锁40HX.ps1`、`解锁状态检查.ps1`、`显示补丁迁移.ps1`、`生成显示VBIOS.ps1`、
+`收集EFI日志.ps1`、`启用旧ReBAR-Gen3.ps1`、`MBR转GPT.ps1`、`恢复显示设置.cmd`、`一键修复Gen3.cmd`（入口包装）、
+`一键卸载.cmd`、`显示补丁迁移.cmd`、`官方驱动收尾.cmd` 等）、`排查指引.md` 与全部文档，以及本仓库新增的说明文字。
 Copyright (c) 2026 nie2100，保留所有权利（All rights reserved）。
 
   允许：在你**自有的** CMP 40HX 设备上，按本仓库文档安装、使用、备份、修改（自用）。
@@ -27,9 +28,9 @@ Copyright (c) 2026 nie2100，保留所有权利（All rights reserved）。
 ================================================================================
 
 范围：来自 **CMP40HX-Unlock**（GitHub: PZH1gdmu）、**CMP40HX-Unlock-OnlyEFI**（GitHub: BardKing-CN）、
-**cmpunlocker**（GitHub: Cyridd）与 **cmp40hx-display-unlock**（GitHub: cat3399，7-Gate 显示解锁补丁）
+**cmpunlocker**（GitHub: Cyridd）与 **cmp40hx-display-unlock**（GitHub: cat3399，显示输出解锁补丁）
 的代码与二进制（含 `40HXUNLK.EFI`、`Status.cmd` 等；`CMP40HXGen2.exe`、`AutoRetrain.cmd` 曾随一键包分发，2026-10-10 起已随"停 ACE 降级链"从一键包移除、不再随包分发 —— 仓内 `payload/onlyefi-v0.1.1/` 上游原包存档与 `payload/windows-live/` 历史快照仍含这两个文件，仅作来源证据/历史记录），
-以及本仓库对它们的修改（含 `scripts\生成显示VBIOS.ps1`——cat3399 的 `poc/vbios/patch_vbios.py` 的 PowerShell 移植，原脚本与移植均按 MIT；`payload\EFI\40HXUNLK-REBAR-CHAIN.EFI` 链式改写版；`payload\gen3\` 的 v3.1.5 工具与上游 EFI；`payload\gen3-custom\copy_efi_verified.ps1` 为 v3.1.5 原样复制的 MIT 脚本；`payload\gen3-custom\40HXUNLK.EFI`（v317）为基于 v3.0.0 Rust EFI 源码 + v3.1.5 的 TPC +2 SM / RT core / DEVID + cat3399 7-Gate 显示补丁 + 本仓库 ReBAR/port_tls 修复重新编译的合并版，修改后的源文件在 `payload\gen3-custom\source\`；`显示补丁迁移.ps1` 中使用的 V17/V19 参数和 16 个 RM 键来自 cat3399/cmp40hx-display-unlock；VBIOS 由该脚本优先通过系统 NVIDIA NvAPI 读取当前运行映像，或由用户提供原版文件，本包不内置 VBIOS；历史归档中的旧 EFI 亦同）。
+以及本仓库对它们的使用与修改（含 `scripts\生成显示VBIOS.ps1`——cat3399 的 `poc/vbios/patch_vbios.py` 的 PowerShell 移植，原脚本与移植均按 MIT；`payload\gen3\` 的 v3.2.0（#51 更新构建）安装器、EFI 与 `display\*` 参考脚本为上游原样复制；`payload\gen3\copy_efi_verified.ps1` 为上游原样复制的 MIT 脚本；`scripts\显示补丁迁移.ps1` 是调用上游 `-display-enable`/`-display-enable-swap` 的包装，其 V19 参数与 16 个 RM 键来自 cat3399/cmp40hx-display-unlock；VBIOS 由该脚本优先通过系统 NVIDIA NvAPI 读取当前运行映像，或由用户提供原版文件，本包不内置 VBIOS；历史归档中的旧 EFI/旧链文件亦同）。
 这些部分按 **MIT** 提供 —— 其原始版权声明与许可全文就在下面
 （MIT 要求随副本保留版权声明与许可文本，故一并放在本文件里）。
 

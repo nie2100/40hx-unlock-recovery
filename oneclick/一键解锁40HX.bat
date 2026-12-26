@@ -10,9 +10,10 @@ rem   也可带参直跑（跳过菜单）：一键解锁40HX.bat 1（或 2 / 3 / 4 / 5 / r / u，末
 rem   实现脚本：scripts\一键解锁40HX.ps1（本 .bat 只负责提权、参数透传与结果文案）
 rem
 rem 2026-12-22：Gen2 方案（WinRing0/inpoutx64 + Gen2 开机任务）已替换为
-rem   CMP40HX-Windows-v3.0.0 的 Gen3 方案：
-rem   v3 EFI 清 Gen3 熔丝影子 + RMPcieLinkSpeed=0x5 + 40HX PCIe Gen3 Bring-up 登录任务
-rem   算力/Gen3 由 v3 EFI 提供；1 原生+ReBAR，2 官方+DEVID+ReBAR，3 只修Gen3，4 原生无ReBAR，5 官方+DEVID 无ReBAR；旧链/合并 EFI 改用独立 .cmd
+rem   CMP40HX-Windows v3.2.0（统一 Fuse 阶段）：
+rem   EFI 清 Fuse 影子 + RMPcieLinkSpeed=0x5 + 40HX PCIe Gen3 Bring-up 登录任务
+rem   算力/Gen3 由 EFI 提供；1 原生+ReBAR，2 官方+DEVID+ReBAR，3 只修Gen3，4 原生无ReBAR，5 官方+DEVID 无ReBAR
+rem   显示输出可选：装好驱动后运行 官方驱动收尾.cmd（V19 + -display-enable；会关闭 GSP）
 rem ============================================================================
 
 rem ---- 前置检查：单行 + 末尾标号，避免括号块在「目录名含 ) 或 &」时炸掉 ----
@@ -93,9 +94,10 @@ echo   算力解锁和 Gen3 熔丝影子清除都在开机 EFI 阶段完成；
 echo   进 Windows 后约 15 秒，任务 40HX PCIe Gen3 Bring-up 会把链路切到 Gen3 x16。
 echo   若本次选了 ReBAR，冷启动后解锁状态检查里 BAR1 应显示 8192 MiB。
 echo   做法：开始菜单-关机，最好拔电 10 秒再开机；开机后双击 解锁状态检查.bat 看结论。
+echo   需要 DP/DVI 显示：装好驱动后运行 官方驱动收尾.cmd（V19 + -display-enable；会关闭 GSP），再完全关机。
 echo   上面若列了"重启前请先处理"的事项，请先处理再重启。
-echo   选项 2/5（DEVID）：完全关机再开机后先用 DDU 卸载旧驱动，再装官方驱动，然后回来选 3。
-echo   回退：选项 1/2/3/4/5 用 一键卸载.cmd；旧 ReBAR 链/手动合并 EFI 已移出菜单，对应 .cmd 仍可单独运行。
+echo   选项 2/5（DEVID）：完全关机再开机后先用 DDU 卸载旧驱动，再装官方驱动，然后运行 官方驱动收尾.cmd（不接显示器可只选 3）。
+echo   回退：用 一键卸载.cmd；显示输出用 恢复显示设置.cmd；旧 ReBAR 链仅保留 恢复Gen3原引导.cmd 清理历史链。
 echo ============================================================
 echo.
 goto runend

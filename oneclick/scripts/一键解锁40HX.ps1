@@ -2,31 +2,24 @@
 # =============================================================================
 # 一键解锁40HX.ps1 —— CMP 40HX 算力 + PCIe Gen3 + ReBAR 一键入口
 #
-# 2026-12-22：把老的 PCIe Gen2 方案（WinRing0x64 + inpoutx64 直接改 PCIe 寄存器、
-# Gen2 PostBind 开机任务）整套替换成 CMP40HX-Windows-v3.0.0 的 Gen3 方案：
-#   · v3 Rust FULL EFI：开机清掉三个 Gen3 disable fuse shadow，并继续解锁算力
-#   · Windows 侧：RMPcieLinkSpeed=0x5 + 计划任务 40HX PCIe Gen3 Bring-up
-#     登录后 15 秒由 nvlddmkm RM 把链路切到 Gen3 x16；不加载任何第三方内核驱动
-#   · ReBAR：v3 EFI 自带实验性 8 GiB BAR1 重定位，通过 REBAR.CFG 开关
-#
-# 当前菜单（2026-12-25f）：
+# 当前方案：CMP40HX-Windows v3.2.0（上游 #51 更新构建；统一 volatile Fuse 阶段）
+#   · Rust FULL EFI：每次开机执行 Fuse 阶段（算力 / RT core / +2 SM / PCIe Gen3 能力）
+#   · Windows 侧：RMPcieLinkSpeed=0x5 + 计划任务 40HX PCIe Gen3 Bring-up；登录 15 秒后由 RM 切 Gen3
+#   · ReBAR：v3.2.0 EFI 的 opt-in 8 GiB BAR1 重定位（REBAR.CFG）
+#   · 显示输出：v3.2.0 改为 -display-enable（opt-in），需 V19 并关闭 GSP；本包由 官方驱动收尾.cmd 包装
+#   · DEVID：v3.2.0 原生支持；写入 DEVID 策略前需先还原显示设置（标准安装会自动 -display-disable）
+# 当前菜单：
 #   1 = 原生 1F0B + ReBAR 8 GiB（需已装 1F0B 魔改驱动）
 #   2 = DEVID 换 ID（官方驱动）+ ReBAR 8 GiB
 #   3 = 只修复 PCIe Gen3 的 Windows 侧设置（不改 EFI/ID/ReBAR）
 #   4 = 原生 1F0B，不启用 ReBAR（需已装 1F0B 魔改驱动）
 #   5 = DEVID 换 ID（官方驱动），不启用 ReBAR
-#   1/2/4/5 共同：算力 + Gen3 + RT/光追（DX12 Feature Level 12_2）+ +2 SM（仅非缺陷芯片）+ 7-Gate 显示探针
-#     显示输出由 官方驱动收尾.cmd 自动完成（Gen3 + 生成/迁移 V19）；2/5 冷启动换 ID 后先用 DDU 卸载旧驱动，再装官方驱动。
-#   u = 撤销 ReBAR（算力/Gen3 保留）；uninstall = 40HXInstaller.exe -uninstall + Gen2 清理
-#   旧 ReBAR 链/手动合并 EFI 已移出菜单，应急时直接运行对应 .cmd。
-# 2026-12-25f：包内移除 40HXCheck.exe / 40HXUninstaller.exe；自检改用 解锁状态检查.bat，卸载改用 40HXInstaller.exe -uninstall。
-# 2026-12-25d：安装菜单精简为 5 项；原生选项显式 -nodevid-swap，DEVID 选项显式 -devid-swap。
-# 2026-12-25c：更正 J1 DP 说明——本机实测支持热插拔。
-# 2026-12-25b：工具 v3.1.5 + 自定义 EFI v317；所有安装/修复命令显式传 -efi。
-#
-# 注意：Gen3 必须使用 v3 的 EFI（清 Gen3 熔丝影子）；原来的 OnlyEFI 没有 Gen3 能力。
-#       所以算力/ReBAR 的底层实现也由 v3 EFI 承担，但“算力解锁”和“ReBAR 8 GiB”
-#       这两个功能与菜单选择保持不变。旧 Gen2 引擎留在包里仅作历史回滚参考。
+#   1/2/4/5 共同：算力 + Gen3 + RT/光追（DX12 Feature Level 12_2）+ +2 SM（仅非缺陷芯片）
+#     显示输出需单独启用：装好驱动后运行 官方驱动收尾.cmd（生成 V19 + -display-enable；会关闭 GSP）。
+#     2/5 冷启动换 ID 后先用 DDU 卸载旧驱动，再装官方驱动。
+#   u = 撤销 ReBAR（算力/Gen3 保留）；uninstall = 安装器 -uninstall + Gen2 清理
+#   旧 ReBAR 链/合并 EFI 已退役；历史链可用 恢复Gen3原引导.cmd 回滚。
+# 说明：包内只带 40HXInstaller.exe；上游 40HXCheck/40HXUninstaller 已由本包入口替代。
 # =============================================================================
 [CmdletBinding()]
 param(
@@ -44,9 +37,9 @@ $script:ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Pare
 $script:Here = Split-Path -Parent $script:ScriptDir
 $script:Gen3Dir = Join-Path $script:Here 'payload\gen3'
 $script:InstallerSrc = Join-Path $script:Gen3Dir '40HXInstaller.exe'
-$script:EfiSrc = Join-Path $script:Gen3Dir 'EFI\40HXUNLK.EFI'
-$script:CustomEfi = Join-Path $script:Here 'payload\gen3-custom\40HXUNLK.EFI'
-$script:EfiArg = '"' + $script:CustomEfi + '"'
+$script:EfiSrc = Join-Path $script:Gen3Dir 'files\40HXUNLK.EFI'
+$script:CustomEfi = $script:EfiSrc
+$script:EfiArg = '"' + $script:EfiSrc + '"'
 $script:StableDir = Join-Path $env:ProgramData 'CMP40HXGen3\app'
 $script:StableInstaller = Join-Path $script:StableDir '40HXInstaller.exe'
 $script:StableEfi = Join-Path $script:StableDir '40HXUNLK.EFI'
@@ -63,9 +56,9 @@ $script:UninstallAborted = $false
 $script:FwGuid = '{8be4df61-93ca-11d2-aa0d-00e098032b8c}'
 $script:FwTypeLoaded = $false
 $script:Expected = @{
-  Installer   = '7c60592101659e61aa369ee7c28b744a6e2c61f689dd78d1a09a21fd4aef1254'
-  Efi         = '43fd27228f94fc9df801730d9c917971c0555f442c88df6aa86025c09695c89f'
-  CustomEfi   = 'eb73d5ddcbb48e4f0b9f9e72e8f1f4269864340378491848dea2d16bc6b2652b'
+  Installer   = 'e91ff1e33a1a938b45a35cb0fba739884285dc2240a9d6e6d795d500d0aa861e'
+  Efi         = 'f2fb02a6e8f8683e5709b4c92725b58cfda77d0dbf41825b89f59fe0c2e31c2f'
+  CustomEfi   = 'f2fb02a6e8f8683e5709b4c92725b58cfda77d0dbf41825b89f59fe0c2e31c2f'
 }
 
 try {
@@ -291,6 +284,41 @@ function Get-40HXClassKeys {
       }
     } catch { }
   }
+  return $out
+}
+
+function Get-LegacyDisplayWarnings {
+  $out = @()
+  try {
+    foreach ($k in @(Get-40HXClassKeys)) {
+      try {
+        $p = Get-ItemProperty -LiteralPath $k.Path -ErrorAction Stop
+        if ($null -ne $p.CMP40HXDisplayBackupV1) { continue }
+        $blockers = @()
+        foreach ($n in @('vbios','RmDisableGsp','RmDisableDisplay','EdidLock')) {
+          if ($null -ne $p.$n) { $blockers += $n }
+        }
+        if ($blockers.Count -gt 0) {
+          $out += [pscustomobject]@{ Name = $k.Name; Path = $k.Path; Blockers = ($blockers -join ', ') }
+        }
+      } catch { }
+    }
+  } catch { }
+  return $out
+}
+
+function Get-DisplayManagedSlots {
+  $out = @()
+  $base = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}'
+  try {
+    foreach ($k in @(Get-ChildItem -LiteralPath $base -ErrorAction Stop)) {
+      if ($k.PSChildName -notmatch '^\d{4}$') { continue }
+      try {
+        $p = Get-ItemProperty -LiteralPath $k.PSPath -ErrorAction Stop
+        if ($null -ne $p.CMP40HXDisplayBackupV1) { $out += $k.PSChildName }
+      } catch { }
+    }
+  } catch { }
   return $out
 }
 
@@ -704,7 +732,7 @@ function Get-SystemDiskInfo {
 }
 
 # ---------------------------------------------------------------------------
-# ESP 只读核对（体检用）：两条引导 EFI 必须都等于包内 v317
+# ESP 只读核对（体检用）：两条引导 EFI 必须都等于包内 v3.2.0
 # ---------------------------------------------------------------------------
 $script:HealthEspRoot = $null
 $script:HealthEspPart = $null
@@ -845,9 +873,13 @@ function Get-Health {
   if ($H.Pnp.Found -and $H.Pnp.InstanceId -match 'DEV_([0-9A-Fa-f]{4})') { $H.DevId = $Matches[1].ToUpperInvariant() }
   $H.IsSwapped = ($H.DevId -in @('1F06','1F07'))
   $H.CustomEfiOk = (Test-Hash $script:CustomEfi $script:Expected.CustomEfi)
-  $H.EspChecked = $false; $H.EspA = ''; $H.EspB = ''; $H.EspM = ''
+  $H.EspChecked = $false; $H.EspA = ''; $H.EspB = ''; $H.EspM = ''; $H.DisplayCfg = ''; $H.DisplayOn = $false
+  $H.DisplayManaged = $false; $H.DisplayManagedSlots = @()
+  $H.LegacyDisplay = @()
   $H.EspBad = New-Object System.Collections.ArrayList
   $H.EspError = ''
+  try { $H.LegacyDisplay = @(Get-LegacyDisplayWarnings) } catch { $H.LegacyDisplay = @() }
+  try { $H.DisplayManagedSlots = @(Get-DisplayManagedSlots); $H.DisplayManaged = ($H.DisplayManagedSlots.Count -gt 0) } catch { }
 
   if (-not $H.Admin) { [void]$H.Warnings.Add('非管理员：读不到固件启动项/BootOrder 与 ESP EFI 校验，也不能执行安装') }
   if ($H.FwType -notmatch '(?i)UEFI') { [void]$H.Blockers.Add('固件不是 UEFI 模式（当前 ' + $H.FwType + '）：Gen3 解锁 EFI 只能在 UEFI+GPT 下运行') }
@@ -861,7 +893,7 @@ function Get-Health {
   if ($H.BitLocker -match '(?i)^(on|1)$') { [void]$H.Blockers.Add('BitLocker 开着：写 ESP/启动项可能触发恢复密钥 → 先暂停或关闭 BitLocker') }
   if (-not $H.GpuDetected) { [void]$H.Blockers.Add('没检测到 CMP 40HX（DEV_1F0B/1F06/1F07）：请确认卡在位（官方驱动模式需先安装官方 NVIDIA 驱动）') }
   if (-not $H.InstallerOk) { [void]$H.Blockers.Add('包内 payload\gen3\40HXInstaller.exe 缺失或哈希不符 → 重新解压完整包') }
-  if (-not $H.CustomEfiOk) { [void]$H.Blockers.Add('包内 payload\gen3-custom\40HXUNLK.EFI 缺失或哈希不符 → 重新解压完整包') }
+  if (-not $H.CustomEfiOk) { [void]$H.Blockers.Add('包内 payload\gen3\files\40HXUNLK.EFI 缺失或哈希不符 → 重新解压完整包') }
   if ($H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') {
     if ($H.DevCode -eq '28') { [void]$H.Warnings.Add('设备管理器状态码 = 28（还没有匹配驱动）：' + $(if ($H.IsSwapped) { 'DEVID 模式请安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）' } else { '请装回 1F0B 驱动' })) }
     else { [void]$H.Warnings.Add('设备管理器状态码 = ' + $H.DevCode + '（43 = 驱动没起来；设备管理器「禁用设备→启用设备」，再【完全关机】再开机）') }
@@ -879,9 +911,17 @@ function Get-Health {
         $H.EspA = Get-HealthEspFileHash $esp '\EFI\40HX\40HXUNLK.EFI'
         $H.EspB = Get-HealthEspFileHash $esp '\EFI\Boot\bootx64.efi'
         $H.EspM = Get-HealthEspFileHash $esp '\EFI\Microsoft\Boot\bootmgfw.efi'
+        $dsp = Join-Path $esp '\EFI\40HX\DISPLAY.CFG'
+        if (Test-Path -LiteralPath $dsp) {
+          try {
+            $H.DisplayCfg = [IO.File]::ReadAllText($dsp).Trim()
+            $H.DisplayOn = ($H.DisplayCfg -ne '' -and $H.DisplayCfg -notmatch '(?i)CMP40HX_DISPLAY_V1=0')
+          } catch { }
+        }
         $custom = $script:Expected.CustomEfi
         $oldEfi = @(
           'ae14253106c704a6f467ed147aafd52da20021b42defdab4f10704c90362f055',
+          'eb73d5ddcbb48e4f0b9f9e72e8f1f4269864340378491848dea2d16bc6b2652b',
           '43fd27228f94fc9df801730d9c917971c0555f442c88df6aa86025c09695c89f',
           'e80d4e9fdc3426c2bbf8ca14e3b1193f261f81a65b3b3709940d8bd2221bada5',
           '21db64564bf37adc84205a3d9ef870187893c6a73030942af1561c439f56c4d8',
@@ -901,7 +941,7 @@ function Get-Health {
     finally { [void](Dismount-HealthEspRead) }
   } else { $H.EspError = '' }
   if ($script:HealthEspLeak) { [void]$H.Warnings.Add('体检临时挂载的 ESP 盘符未能卸载（mountvol）→ 请手动卸载该盘符或重启；体检只读未改 ESP 文件') }
-  if ($H.EspBad.Count -gt 0) { [void]$H.Warnings.Add('ESP 上的解锁 EFI 与包内 v317 不一致（' + ($H.EspBad -join '，') + '）：可能是旧版/第三方解锁工具占用了引导（也可能是 Windows Boot Manager 组件不一致）→ 按当前模式重新安装本包（原生 1/4，官方 2/5）覆盖两条路径；只跑「一键修复Gen3」会因 EFI 校验不一致而失败') }
+  if ($H.EspBad.Count -gt 0) { [void]$H.Warnings.Add('ESP 上的解锁 EFI 与包内 v3.2.0 不一致（' + ($H.EspBad -join '，') + '）：可能是旧版/第三方解锁工具占用了引导（也可能是 Windows Boot Manager 组件不一致）→ 按当前模式重新安装本包（原生 1/4，官方 2/5）覆盖两条路径；只跑「一键修复Gen3」会因 EFI 校验不一致而失败') }
   return $H
 }
 
@@ -919,12 +959,23 @@ function Show-Health {
     $espBothOk = (($H.EspA -eq $script:Expected.CustomEfi) -and ($H.EspB -eq $script:Expected.CustomEfi))
     $aTxt = if ($H.EspA) { $H.EspA.Substring(0,12) + '…' } else { '缺失' }
     $bTxt = if ($H.EspB) { $H.EspB.Substring(0,12) + '…' } else { '缺失' }
-    if ($espBothOk) { Ln ('  ESP EFI: [OK] 40HXUNLK.EFI=' + $aTxt + '  bootx64.efi=' + $bTxt + '（都是包内 v317）') }
-    elseif ($H.EspBad.Count -gt 0) { Ln ('  ESP EFI: [注意] 40HXUNLK.EFI=' + $aTxt + '  bootx64.efi=' + $bTxt + ' —— 与包内 v317 不一致或被改写') 'Yellow' }
+    if ($espBothOk) { Ln ('  ESP EFI: [OK] 40HXUNLK.EFI=' + $aTxt + '  bootx64.efi=' + $bTxt + '（都是包内 v3.2.0）') }
+    elseif ($H.EspBad.Count -gt 0) { Ln ('  ESP EFI: [注意] 40HXUNLK.EFI=' + $aTxt + '  bootx64.efi=' + $bTxt + ' —— 与包内 v3.2.0 不一致或被改写') 'Yellow' }
     elseif (-not $H.EspA -and -not $H.EspB) { Ln '  ESP EFI: 尚未安装' }
     elseif (-not $H.EspA) { Ln '  ESP EFI: 尚未安装（bootx64.efi 当前是 Windows 原件）' }
     else { Ln ('  ESP EFI: 40HXUNLK.EFI=' + $aTxt + '  bootx64.efi=' + $bTxt) }
   } elseif ($H.EspError) { Ln ('  ESP EFI: [注意] 读不到（' + $H.EspError + '）') 'Yellow' }
+  if ($H.EspChecked) {
+    if ($H.DisplayOn) { Ln ('  显示输出策略: [注意] 已启用（DISPLAY.CFG=' + $H.DisplayCfg + '）→ 标准安装（1/2/4/5）会先 -display-disable，装完需重新启用') 'Yellow' }
+    else { Ln '  显示输出策略: 未启用（需要 DP/DVI 输出时运行 官方驱动收尾.cmd）' }
+  }
+  if ($H.DisplayManaged -and -not $H.DisplayOn) {
+    Ln ('  显示备份: [注意] 检测到 CMP40HXDisplayBackupV1（槽 ' + ($H.DisplayManagedSlots -join ', ') + '），但 DISPLAY.CFG 未启用；标准安装会先 -display-disable') 'Yellow'
+  }
+  if (@($H.LegacyDisplay).Count -gt 0) {
+    $ldTxt = (@($H.LegacyDisplay) | ForEach-Object { $_.Name + '（' + $_.Blockers + '）' }) -join '; '
+    Ln ('  旧版显示配置: [注意] ' + $ldTxt + ' → v3.2.0 不能覆盖；启用显示前先用 DDU 重装当前 NVIDIA 驱动，再运行 官方驱动收尾.cmd') 'Yellow'
+  }
   if ($H.IsSwapped) { Ln ('  DEVID: [OK] 已换 ID ' + $H.DevId + '（官方驱动模式）' + $(if ($H.DevCode -eq '0' -or -not $H.DevCode) { '' } else { '，等待安装官方驱动（状态码 ' + $H.DevCode + '）' })) } else { Ln '  DEVID: 原生 1F0B（未换 ID）' }
   if ($H.Smi.Present -and $H.Smi.Name) {
     Ln ('  GPU: ' + $H.Smi.Name + '  驱动 ' + $H.Smi.Driver)
@@ -978,7 +1029,7 @@ function Get-Verdict {
   if ($rebarOn) { [void]$parts.Add('ReBAR 8 GiB 已开') } elseif ($H.Bar1 -eq 64) { [void]$parts.Add('ReBAR 未开（BAR1 64 MiB，可选功能）') } elseif ($H.Bar1 -gt 0) { [void]$parts.Add('BAR1 ' + $H.Bar1 + ' MiB') } else { [void]$parts.Add('BAR1 读不到') }
   if ($H.TaskRegistered) { [void]$parts.Add('Gen3 任务 已注册') } else { $ok = $false; [void]$parts.Add('Gen3 任务 未注册') }
   if ($H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') { $ok = $false; [void]$parts.Add('设备状态码 ' + $H.DevCode) }
-  if ($H.EspBad.Count -gt 0) { $ok = $false; [void]$parts.Add('ESP EFI 与包内 v317 不一致') }
+  if ($H.EspBad.Count -gt 0) { $ok = $false; [void]$parts.Add('ESP EFI 与包内 v3.2.0 不一致') }
   if (@($H.Blockers).Count -gt 0) { $ok = $false; [void]$parts.Add('体检阻塞 ' + @($H.Blockers).Count + ' 项') }
   $sum = ($parts -join ' ／ ')
   if ($ok) {
@@ -1006,13 +1057,14 @@ function Show-SetupHints {
   elseif ($H.DiskStyle -ne 'GPT') { [void]$nice.Add('读不到系统盘分区样式 → 请自行确认是 GPT；MBR 必须先转 GPT') }
   if (-not $H.GpuDetected) { [void]$must.Add('没检测到 CMP 40HX → 插紧/换槽；NVIDIA 驱动没装也要先装') }
   if ($H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') {
-    if ($H.DevCode -eq '28') { [void]$must.Add('设备状态码 = 28（没有匹配驱动）' + $(if ($H.IsSwapped) { ' → 用 DDU 卸载旧 NVIDIA/魔改驱动，再安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）；装好后运行 官方驱动收尾.cmd（自动修复 Gen3 + 显示输出）' } else { ' → 装回 1F0B 魔改驱动' })) }
+    if ($H.DevCode -eq '28') { [void]$must.Add('设备状态码 = 28（没有匹配驱动）' + $(if ($H.IsSwapped) { ' → 用 DDU 卸载旧 NVIDIA/魔改驱动，再安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）；装好后运行 官方驱动收尾.cmd（Gen3 + 显示输出（会关闭 GSP））' } else { ' → 装回 1F0B 魔改驱动' })) }
     else { [void]$must.Add('设备状态码 = ' + $H.DevCode + '（43 = 驱动没起来）→ 设备管理器里「禁用设备→启用设备」，再【完全关机】再开机') }
   }
   if ($H.DriverMissing) { [void]$must.Add('nvidia-smi 看不到显卡（NVIDIA 驱动没起来）→ 先修驱动：DDU 后只装一种与当前设备 ID 匹配的驱动（原生 1F0B 用 1F0B 驱动；官方驱动走 2/5 的 DEVID 流程）；驱动没起来时 unlocked=false/PCIe 读不到不能当 EFI 没跑的证据') }
-  if ($H.EspBad.Count -gt 0) { [void]$must.Add('ESP 上的解锁 EFI 与包内 v317 不一致（' + ($H.EspBad -join '，') + '）→ 按当前模式重新安装本包（原生 1/4，官方 2/5）覆盖两条路径；只跑「一键修复Gen3」会因 EFI 校验不一致而失败；混用过旧包/第三方解锁工具的先停用并清理') }
-  if ($H.IsSwapped) { [void]$nice.Add('当前是官方驱动 + DEVID 模式（' + $H.DevId + '）；需要解锁 DP、DVI 输出口的，运行 官方驱动收尾.cmd（自动修复 Gen3、生成 V19 并迁移显示覆盖）') }
+  if ($H.EspBad.Count -gt 0) { [void]$must.Add('ESP 上的解锁 EFI 与包内 v3.2.0 不一致（' + ($H.EspBad -join '，') + '）→ 按当前模式重新安装本包（原生 1/4，官方 2/5）覆盖两条路径；只跑「一键修复Gen3」会因 EFI 校验不一致而失败；混用过旧包/第三方解锁工具的先停用并清理') }
+  if ($H.IsSwapped) { [void]$nice.Add('当前是官方驱动 + DEVID 模式（' + $H.DevId + '）；需要解锁 DP、DVI 输出口的，运行 官方驱动收尾.cmd（生成 V19 并调用上游 -display-enable-swap；会关闭 GSP）') }
   elseif ($H.GpuDetected) { [void]$nice.Add('想改用官方驱动（不再用魔改驱动）：重跑本入口选 2（带 ReBAR）或 5（不带 ReBAR）开始 DEVID 流程；先把显示器接核显/备用输出，换 ID 后准备 DDU 和官方驱动') }
+  if ($H.GpuDetected) { [void]$nice.Add('需要 DP、DVI 显示输出：装好当前模式对应驱动后，运行 官方驱动收尾.cmd（生成 V19 + 上游 -display-enable/-display-enable-swap；会关闭 GSP）') }
   if ($H.Above4G.State -eq 'no') { [void]$nice.Add('Above 4G Decoding 无证据 → 想开 ReBAR 就先在 BIOS 打开 Above 4G memory/Crypto Currency mining（必要时关 CSM）') }
   if ($H.Above4G.State -eq 'unknown') { [void]$nice.Add('Above 4G Decoding 读不到 → 不确定时先别选 ReBAR；选 4 更稳，想试就选 1（DEVID 模式则选 2）') }
   if ($H.Above4G.State -eq 'yes' -and $H.Bar1 -ne 8192) { [void]$nice.Add('（只在想开 ReBAR 8 GiB 时需要）BIOS 里除了 Above 4G Decoding，还要打开 Re-Size BAR Support（微星 Z370-A PRO 实测：只开 Above 4G 时 64 位 MMIO 窗口只有约 2 GiB，放不下 8 GiB BAR1，EFI 会回滚）；只想用算力+Gen3 可以忽略这条') }
@@ -1050,10 +1102,10 @@ function Get-Advice {
   if ($H.DiskStyle -eq 'MBR') { return @{ Recommended = 'r'; Why = '系统盘是 MBR' + $H.DiskLabel + ' → 先用根目录 MBR转GPT.cmd 转 GPT（先备份/暂停 BitLocker；转换后重启进 BIOS 关闭 CSM/改 UEFI），再回来重跑本入口。' } }
   if ($H.DiskStyle -ne 'GPT') { return @{ Recommended = 'r'; Why = '读不到系统盘分区样式 → 请先确认是 GPT；如果是 MBR，先跑 MBR转GPT.cmd（见 README/排查指引）。' } }
   if ($H.IsSwapped -and $H.DevOk -and $H.DevCode -eq '28') {
-    return @{ Recommended = 'r'; Why = 'DEVID 已换 ID（' + $H.DevId + '）但还没有匹配驱动 → 用 DDU 卸载旧 NVIDIA/魔改驱动，再安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）；装好后运行 官方驱动收尾.cmd（自动修复 Gen3 + 显示输出）。' }
+    return @{ Recommended = 'r'; Why = 'DEVID 已换 ID（' + $H.DevId + '）但还没有匹配驱动 → 用 DDU 卸载旧 NVIDIA/魔改驱动，再安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）；装好后运行 官方驱动收尾.cmd（Gen3 + 显示输出（会关闭 GSP））。' }
   }
   if ($H.IsSwapped -and $H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') {
-    return @{ Recommended = 'r'; Why = '设备状态码 = ' + $H.DevCode + ' → 先修设备/驱动；装好官方驱动后运行 官方驱动收尾.cmd（自动修复 Gen3 + 显示输出）。' }
+    return @{ Recommended = 'r'; Why = '设备状态码 = ' + $H.DevCode + ' → 先修设备/驱动；装好官方驱动后运行 官方驱动收尾.cmd（Gen3 + 显示输出（会关闭 GSP））。' }
   }
   if ($H.IsSwapped -and -not $H.DriverMissing -and $H.EspBad.Count -eq 0) {
     return @{ Recommended = '3'; Why = 'DEVID 已换 ID（' + $H.DevId + '，官方驱动）：选 3 只刷新 Gen3 注册表/任务并请求链路；不重装 EFI/驱动。' }
@@ -1069,7 +1121,7 @@ function Get-Advice {
   }
   if ($H.EspBad.Count -gt 0) {
     $m = if ($H.IsSwapped) { if ($H.Bar1 -eq 8192) { '2' } else { '5' } } else { if ($H.Bar1 -eq 8192) { '1' } else { '4' } }
-    return @{ Recommended = $m; Why = 'ESP 上的解锁 EFI 与包内 v317 不一致（' + ($H.EspBad -join '，') + '）→ 用本包选项 ' + $m + ' 重装覆盖两条 EFI 路径；只跑 一键修复Gen3 会因 EFI 校验不一致而失败。' }
+    return @{ Recommended = $m; Why = 'ESP 上的解锁 EFI 与包内 v3.2.0 不一致（' + ($H.EspBad -join '，') + '）→ 用本包选项 ' + $m + ' 重装覆盖两条 EFI 路径；只跑 一键修复Gen3 会因 EFI 校验不一致而失败。' }
   }
   if ($H.Bar1 -eq 8192) {
     return @{ Recommended = '1'; Why = '本机 ReBAR 现在就开着（BAR1=8192 MiB）→ 原生模式选 1 保持现状；选 4 会关掉 ReBAR。' }
@@ -1092,7 +1144,7 @@ function Invoke-Install {
     return $false
   }
   if (-not (Test-Hash $script:CustomEfi $script:Expected.CustomEfi)) {
-    Bad 'payload\gen3-custom\40HXUNLK.EFI 缺失或哈希不符 → 不能安装（-Force 也不会绕过）'
+    Bad 'payload\gen3\files\40HXUNLK.EFI 缺失或哈希不符 → 不能安装（-Force 也不会绕过）'
     return $false
   }
   if ($H.Blockers.Count -gt 0 -and -not $Force) {
@@ -1102,11 +1154,12 @@ function Invoke-Install {
   }
   if ($DryRun) {
     Info ('[DryRun] 将执行 40HXInstaller.exe -y -lang zh -efi '+ $script:EfiArg + $(if (Test-RebarOption $Pick) { '，然后 -rebar -lang zh -efi ' + $script:EfiArg } else { '，然后 -norebar -lang zh -efi ' + $script:EfiArg }) + $(if (Test-DevidOption $Pick) { '，然后 -devid-swap -lang zh -efi ' + $script:EfiArg } else { '，然后 -nodevid-swap -lang zh -efi ' + $script:EfiArg }))
+    if ($H.DisplayOn -or $H.DisplayManaged) { Info '[DryRun] 显示输出已启用或检测到上游显示备份：实际执行时会先调用 -display-disable，再写入 DEVID 策略' }
     Info ('[DryRun] 将把工具复制到 ' + $script:StableDir + '，并清理旧 Gen2 ReBAR 启动项/任务')
     return $true
   }
   if (-not (Install-StableTools)) { return $false }
-  Info '本方案不检查/不改 GSP（GSP 体检已移出本包；GSP 开关保持驱动默认）'
+  Info '安装不检查/不改 GSP；需要显示输出时由 官方驱动收尾.cmd 按上游要求关闭 GSP'
   [void](Ensure-FastStartupOff)
   $legacyClean = Remove-LegacyReBarEntries
 
@@ -1121,7 +1174,7 @@ function Invoke-Install {
     Bad ('v3 安装器失败（exit=' + $r.Code + '）')
     return $false
   }
-  Ok 'v3 安装器已完成 EFI + Gen3 策略 + 登录任务'
+  Ok 'v3.2.0 安装器已完成 EFI + Gen3 策略 + 登录任务'
   if (Test-RebarOption $Pick) {
     $rr = Invoke-Vendor -Exe $inst -Arguments @('-rebar', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 600 -Tag 'ReBAR'
     if ($rr.Code -ne 0) { Bad ('启用 ReBAR 失败（exit=' + $rr.Code + '）'); return $false }
@@ -1184,6 +1237,12 @@ function Invoke-Install {
   if (-not $legacyClean) { Bad '旧 Gen2 ReBAR 启动项没有清理干净（见上面）' }
   if (-not $entryOk) { Bad '没能确认 40HX Unlock 启动项/引导顺序（见上面）' }
   if (-not $legacyClean -or -not $entryOk) { return $false }
+  if ($H.DisplayOn -or $H.DisplayManaged) {
+    Info '检测到显示输出已启用或上游显示备份；v3.2.0 写入 DEVID 策略前必须先还原显示设置（-display-disable）'
+    $dd = Invoke-Vendor -Exe $inst -Arguments @('-display-disable', '-lang', 'zh', '-silent') -TimeoutSec 300 -Tag '还原显示设置'
+    if ($dd.Code -ne 0) { Bad ('还原显示设置失败（exit=' + $dd.Code + '）；请先在 显示补丁迁移 / 官方驱动收尾 中处理显示设置，再切换 ID'); return $false }
+    Ok '显示设置已还原（-display-disable 已完成）；装好新 ID 驱动后如需显示请重跑 官方驱动收尾.cmd'
+  }
   if (Test-DevidOption $Pick) {
     $rd = Invoke-Vendor -Exe $inst -Arguments @('-devid-swap', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 600 -Tag 'DEVID'
     if ($rd.Code -ne 0) { Bad ('启用 DEVID 换 ID 失败（exit=' + $rd.Code + '）'); return $false }
@@ -1205,7 +1264,7 @@ function Invoke-RepairGen3 {
     return $false
   }
   if (-not (Test-Hash $script:CustomEfi $script:Expected.CustomEfi)) {
-    Bad 'payload\gen3-custom\40HXUNLK.EFI 缺失或哈希不符 → 不能修复（-Force 也不会绕过）'
+    Bad 'payload\gen3\files\40HXUNLK.EFI 缺失或哈希不符 → 不能修复（-Force 也不会绕过）'
     return $false
   }
   if ($H.Blockers.Count -gt 0 -and -not $Force) {
@@ -1215,7 +1274,7 @@ function Invoke-RepairGen3 {
   }
   if (-not $H.Fw.Available) { Bad ('无法读取固件启动项，不能只修 Gen3: ' + $H.Fw.Error); return $false }
   if (-not $H.Fw.Main) {
-    Bad '没有 40HX Unlock 启动项：Gen3 必须先由 v3 EFI 解锁，请先按当前模式重装 v317（原生选 1/4，官方驱动选 2/5）'
+    Bad '没有 40HX Unlock 启动项：Gen3 必须先由 v3 EFI 解锁，请先按当前模式重装 v3.2.0（原生选 1/4，官方驱动选 2/5）'
     return $false
   }
   if ($DryRun) {
@@ -1238,7 +1297,7 @@ function Invoke-RepairGen3 {
   if (-not $regNow) { $regNow = (Get-RegState).RMPcie }
   if (-not $taskNow) { Bad 'Gen3 登录任务仍未注册'; return $false }
   if ($regNow -notmatch '(?i)0x5') { Bad ('RMPcieLinkSpeed 当前为 ' + $regNow + '（期望 0x5）'); return $false }
-  Ok 'GEN3.CFG + RMPcieLinkSpeed=0x5 + Gen3 登录任务已就绪'
+  Ok 'RMPcieLinkSpeed=0x5 + Gen3 登录任务已就绪'
   $r2 = Invoke-Vendor -Exe $inst -Arguments @('-gen3', '-silent', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 300 -Tag '立即Gen3'
   if ($r2.Code -eq 0) { Ok '本次开机已请求切换到 Gen3' }
   else { Wr ('本次开机暂时没切到 Gen3（exit=' + $r2.Code + '）；下次冷启动/登录后任务会重试') }
@@ -1332,13 +1391,13 @@ function Invoke-Uninstall {
 # ---------------------------------------------------------------------------
 function Get-DevidFlowLines {
   return @(
-    '准备：显示器先接主板核显/备用输出；准备 DDU、官方 NVIDIA 驱动（621.01+，本机 621.14 实测）；需要解锁 DP、DVI 输出口的，先准备自己的原版 40HX VBIOS（327KB 镜像或 1MB 整颗备份；本包会自动生成 V19，不内置成品 ROM）。',
-    '1) 双击 一键解锁40HX.bat，选 2（带 ReBAR）或 5（不带 ReBAR）；按提示输入 DEVID 确认。脚本写 v317 EFI、Gen3 策略和 DEVID.CFG=1（选 2 还写 REBAR.CFG=1）。',
+    '准备：显示器先接主板核显/备用输出；准备 DDU、官方 NVIDIA 驱动（621.01+，迁移前本机 621.14 验证）；需要解锁 DP、DVI 输出口的，先准备自己的原版 40HX VBIOS（327KB 镜像或 1MB 整颗备份；本包会自动生成 V19，不内置成品 ROM）。',
+    '1) 双击 一键解锁40HX.bat，选 2（带 ReBAR）或 5（不带 ReBAR）；按提示输入 DEVID 确认。脚本写 v3.2.0 EFI、Gen3 策略和 DEVID.CFG=1（选 2 还写 REBAR.CFG=1）。',
     '2) 【完全关机】再开机（不是“重启”）；EFI 把 PCI ID 换成 1F07（36 SM）或 1F06（34 SM）。进 Windows 后 40HX 会变成“3D 视频控制器”/设备状态码 28，这是正常现象。',
     '3) 用 DDU 完全卸载旧 NVIDIA/魔改驱动（按 DDU 提示操作；必要时重启）。不要直接覆盖安装。',
     '4) 安装官方 NVIDIA 驱动；设备名应为 NVIDIA GeForce RTX 2070 / RTX 2060 SUPER，设备状态码 0。不要再用 1F0B 魔改驱动。',
-    '5) 运行 官方驱动收尾.cmd：自动给新的 1F07/1F06 类键修复 Gen3，并自动生成/迁移 V19 显示覆盖（会要求你的原版 VBIOS；包根已有 显示覆盖-V19.rom 时直接使用）。不接显示器的，只运行 一键修复Gen3.cmd。',
-    '6) 再【完全关机】再开机；登录后等约 15 秒，双击 解锁状态检查.bat。选 2 时确认 BAR1 = 8192 MiB；选 5 不启用 ReBAR。J1 DP 实测支持热插拔。',
+    '5) 运行 官方驱动收尾.cmd：自动给新的 1F07/1F06 类键修复 Gen3，并生成 V19、调用上游 -display-enable-swap 启用显示输出（会关闭 GSP；需要你的原版 VBIOS；包根已有 显示覆盖-V19.rom 时直接使用）。不接显示器的，只运行 一键修复Gen3.cmd。',
+    '6) 再【完全关机】再开机；登录后等约 15 秒，双击 解锁状态检查.bat。选 2 时确认 BAR1 = 8192 MiB；选 5 不启用 ReBAR。J1 DP 热插拔是迁移前 v317 的历史实测，v3.2.0 需复验。',
     'DVI 口注意：J5 DVI 口解锁后实际输出的是 HDMI 2.0 信号；接 HDMI 显示器需要 DVI→HDMI 转接头才能正常使用（J1 是 DP 输出）。'
   )
 }
@@ -1349,14 +1408,14 @@ function Show-NextSteps {
   Ln '==== 下一步 ====' 'Cyan'
   if (Test-DevidOption $Pick) {
     foreach ($line in Get-DevidFlowLines) { Ln ('  ' + $line) }
-    Ln '  ★ 若本次体检已显示“DEVID 已换 ID 且官方驱动状态码 0”：可跳过第 3-4 步，直接运行 官方驱动收尾.cmd（第 5 步）。'
+    Ln '  ★ 若本次体检已显示“DEVID 已换 ID 且官方驱动状态码 0”：可跳过第 3-4 步，直接运行 官方驱动收尾.cmd（第 5 步）。但若此前用旧版启用过显示输出（类键含 vbios），不能跳过：v3.2.0 不能覆盖旧显示键，需先 DDU 重装当前驱动。'
     Ln '  ★ 同一台机器若还有真正的 RTX 2070/2060 SUPER：不要用 DEVID 模式（设备 ID 相同会误匹配）。'
   } elseif (Test-NativeOption $Pick) {
     if ($H -and $H.IsSwapped) {
       Ln '1. 本次从 DEVID/官方驱动切回原生：先把显示器接到核显/备用输出，并准备 1F0B 魔改驱动'
       Ln '2. 【完全关机】再开机；EFI 关闭 DEVID 后设备回到 1F0B。旧官方驱动不再绑定，装回魔改驱动前 40HX 会变状态码 28'
       Ln '3. 在 Windows 安装/确认 1F0B 魔改驱动；若驱动安装异常，可先用 DDU 清理旧 NVIDIA 驱动'
-      Ln '4. 显示类键会重建：使用 V17/V19 覆盖的，重新运行 显示补丁迁移.cmd'
+      Ln '4. 显示输出需重新启用：装好 1F0B 驱动后运行 官方驱动收尾.cmd（生成 V19 + -display-enable；会关闭 GSP）'
       if ($Pick -eq '1') { Ln '5. 本次含 ReBAR：冷启动后看 BAR1 是否变为 8192 MiB；失败会自动回滚' }
     } else {
       Ln '1. 确认 1F0B 魔改驱动已安装（本入口不安装驱动）'
@@ -1365,6 +1424,7 @@ function Show-NextSteps {
       Ln '4. 进入 Windows 后等待约 15 秒，再双击 解锁状态检查.bat'
       if ($Pick -eq '1') { Ln '5. 本次含 ReBAR：冷启动后看 BAR1 是否变为 8192 MiB；失败会自动回滚' }
     }
+    Ln '  ★ 需要 DP/DVI 显示：装好驱动后运行 官方驱动收尾.cmd（生成 V19 + 上游 -display-enable；会关闭 GSP）'
   } elseif ($Pick -eq '3') {
     Ln '1. 若刚才没有立即切到 Gen3，完全关机再开机一次'
     Ln '2. 登录后等待约 15 秒，再双击 解锁状态检查.bat'
@@ -1387,13 +1447,13 @@ function Write-NextStepsFile {
         '',
         '完整流程：'
       ) + $flowLines + @(
-        '  ★ 若本次体检已显示“DEVID 已换 ID 且官方驱动状态码 0”：可跳过第 3-4 步，直接运行 官方驱动收尾.cmd（第 5 步）。',
+        '  ★ 若本次体检已显示“DEVID 已换 ID 且官方驱动状态码 0”：可跳过第 3-4 步，直接运行 官方驱动收尾.cmd（第 5 步）。但若此前用旧版启用过显示输出（类键含 vbios），不能跳过：v3.2.0 不能覆盖旧显示键，需先 DDU 重装当前驱动。',
         '  ★ 同一台机器若还有真正的 RTX 2070/2060 SUPER：不要用 DEVID 模式（设备 ID 相同会误匹配）。',
         '',
         ('本次结果：' + $Text),
         ('本次日志：' + $script:LogPath),
         '★ 若设备状态码 = 28：表示官方驱动还没装好，不是 EFI 失败。',
-        '回滚：在包目录以管理员打开终端，运行 payload\gen3\40HXInstaller.exe -nodevid-swap -lang zh -efi payload\gen3-custom\40HXUNLK.EFI，再完全关机，重装回 1F0B 驱动；彻底卸载：一键卸载.cmd',
+        '回滚：在包目录以管理员打开终端，运行 payload\gen3\40HXInstaller.exe -nodevid-swap -lang zh -efi payload\gen3\files\40HXUNLK.EFI，再完全关机，重装回 1F0B 驱动；彻底卸载：一键卸载.cmd',
         ''
       )
       [IO.File]::WriteAllLines($p, $linesDev, (New-Object System.Text.UTF8Encoding($true)))
@@ -1407,13 +1467,14 @@ function Write-NextStepsFile {
     if (Test-NativeOption $Pick) {
       if ($H -and $H.IsSwapped) {
         $notes += '★ 本次从官方 DEVID 模式切回原生 1F0B：完全关机再开机后设备回到 1F0B；旧官方驱动不再绑定，请安装/确认 1F0B 魔改驱动。'
-        $notes += '  显示类键会重建；使用 V17/V19 覆盖的，重新运行 显示补丁迁移.cmd。如装魔改驱动异常，可先用 DDU 清理旧 NVIDIA 驱动。'
+        $notes += '  显示输出需重新启用：装好 1F0B 驱动后运行 官方驱动收尾.cmd（生成 V19 + -display-enable；会关闭 GSP）。如装魔改驱动异常，可先用 DDU 清理旧 NVIDIA 驱动。'
       } else {
         $notes += '★ 确认 1F0B 魔改驱动已安装（本入口不安装驱动）。'
       }
     } elseif ($Pick -eq '3') {
       $notes += '★ 选项 3 只修复 Windows 侧 Gen3，不改 EFI/ID/ReBAR。'
     }
+    if ($H -and $H.GpuDetected) { $notes += '★ 需要 DP/DVI 显示输出：装好驱动后运行 官方驱动收尾.cmd（生成 V19 + 上游 -display-enable/-display-enable-swap；会关闭 GSP）；之后完全关机再开机。' }
     $rollback = if (Test-NativeOption $Pick) { '回滚：双击本目录 一键卸载.cmd；要改回官方驱动模式，重跑本入口选 2/5（需要 DDU 和官方驱动）。' } else { '回滚：双击本目录 一键卸载.cmd。' }
     $lines = @(
       ($headline + '（模式 ' + $Pick + '，' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '）'),
@@ -1496,15 +1557,15 @@ if ($Choice -eq 'menu') {
     Ln '  3  只修复 Gen3（Windows 侧；不改 EFI/ID/ReBAR）'
     Ln '  4  原生 1F0B，不启用 ReBAR（需已装 1F0B 魔改驱动）'
     Ln '  5  DEVID 换 ID（官方驱动），不启用 ReBAR'
-    Ln '     1/2/4/5 共同：算力 + Gen3 + RT/光追（DX12 Feature Level 12_2）+ +2 SM（仅非缺陷）+ 7-Gate 显示探针'
-    Ln '     显示输出需 V17/V19 补丁；2/5 换 ID 后先用 DDU 卸载旧驱动，再装官方驱动'
+    Ln '     1/2/4/5 共同：算力 + Gen3 + RT/光追（DX12 Feature Level 12_2）+ +2 SM（仅非缺陷）'
+    Ln '     显示输出可选：装好驱动后运行 官方驱动收尾.cmd（V19 + -display-enable/-swap；会关闭 GSP）；2/5 换 ID 后先用 DDU 卸载旧驱动，再装官方驱动'
     Ln '     2/5 是官方驱动路线，步骤较多：选择后本入口会打印完整流程，README 顶部也有摘要'
     Ln ''
     Ln '---- 其它 ----' 'Cyan'
     Ln '  r  只体检（什么都不改）'
     Ln '  u  撤销 ReBAR（算力/Gen3 保留）'
     Ln '  x  先去 BIOS 改设置（现在什么都不改）'
-    Ln '  旧 ReBAR 链/手动合并 EFI 已移出菜单，需要时直接运行对应 .cmd（高级）'
+    Ln '  旧 ReBAR 链已退役；历史链可用 恢复Gen3原引导.cmd 回滚'
     for ($try = 1; $try -le 3; $try++) {
       $ans = Read-Host ('  输入 1 / 2 / 3 / 4 / 5 / r / u / x 后回车（回车 = ' + [string]$adv.Recommended + '）')
       if ([string]::IsNullOrWhiteSpace($ans)) { $selNow = [string]$adv.Recommended; break }
@@ -1583,11 +1644,11 @@ if (Test-DevidOption $Choice) {
   Ln ''
   Ln '---- 选项 2/5（DEVID 换 ID + 官方驱动）完整流程 ----' 'Yellow'
   if ($H.IsSwapped) {
-    Ln ('  当前已经是 DEVID 换 ID 状态（设备 ' + $H.DevId + '）；选 2/5 会重装 v317 EFI/Gen3 策略/DEVID 标记，不会更换驱动。')
+    Ln ('  当前已经是 DEVID 换 ID 状态（设备 ' + $H.DevId + '）；选 2/5 会重装 v3.2.0 EFI/Gen3 策略/DEVID 标记，不会更换驱动。')
     Ln '  官方驱动正常（状态码 0）时，只想刷新 Gen3 请选 3；若状态码 28 或驱动异常，准备 DDU 和官方驱动后重新处理。'
   }
   foreach ($line in Get-DevidFlowLines) { Ln ('  ' + $line) }
-  Ln '  ★ 若本次体检已显示“DEVID 已换 ID 且官方驱动状态码 0”：可跳过第 3-4 步，直接运行 官方驱动收尾.cmd（第 5 步）。'
+  Ln '  ★ 若本次体检已显示“DEVID 已换 ID 且官方驱动状态码 0”：可跳过第 3-4 步，直接运行 官方驱动收尾.cmd（第 5 步）。但若此前用旧版启用过显示输出（类键含 vbios），不能跳过：v3.2.0 不能覆盖旧显示键，需先 DDU 重装当前驱动。'
   Ln '  ★ 同一台机器若还有真正的 RTX 2070/2060 SUPER：不要用 DEVID 模式（设备 ID 相同会误匹配）。'
   if (-not $DryRun) {
     if ($Yes) {
@@ -1603,12 +1664,12 @@ if (Test-DevidOption $Choice) {
 if ((Test-NativeOption $Choice) -and $H.IsSwapped) {
   Ln ''
   Ln '---- 选项 1/4（切回原生 1F0B）必须知情的事 ----' 'Yellow'
-  Ln ('  当前已经是 DEVID 官方驱动模式（' + $H.DevId + '）；切换到 1F0B 通常没有正向收益，反而要重装魔改驱动并重新迁移显示覆盖。')
+  Ln ('  当前已经是 DEVID 官方驱动模式（' + $H.DevId + '）；切换到 1F0B 通常没有正向收益，反而要重装魔改驱动并重新启用显示输出。')
   Ln '  仅在你有明确理由（例如特意要回到 1F0B 魔改驱动）时才继续。'
   Ln '  1) 希望确认切回时，选 1/4 会关闭 DEVID（-nodevid-swap）；下次完全关机再开机后设备回到原生 1F0B。'
   Ln '  2) 旧官方驱动不再绑定，装回 1F0B 魔改驱动前 40HX 会变状态码 28，不能出图/跑算力。'
   Ln '  3) 先把显示器接到核显或备用显示输出，并准备 1F0B 魔改驱动。'
-  Ln '  4) 显示类键会重建；使用 V17/V19 覆盖的必须重新运行 显示补丁迁移.cmd。'
+  Ln '  4) 显示输出需重新启用：装好 1F0B 驱动后运行 官方驱动收尾.cmd（生成 V19 + -display-enable；会关闭 GSP）。'
   if (-not $DryRun) {
     if ($Yes) {
       if (-not $Force) { Bad '非交互模式从 DEVID 切回原生 1F0B 必须显式 -Force（先确认显示器/备用输出和魔改驱动已准备好）'; Set-Rc 2 'need-force'; exit 2 }

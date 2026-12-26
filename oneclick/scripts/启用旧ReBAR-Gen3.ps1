@@ -1,6 +1,10 @@
 ﻿#Requires -Version 5.1
 # =============================================================================
-# 启用旧ReBAR-Gen3.ps1 —— 在保留 v3 算力+PCIe Gen3 的前提下，把“旧的 ReBAR EFI”
+# 启用旧ReBAR-Gen3.ps1（仅保留 -Rollback 清理历史链；v3.2.0 已不需要旧 ReBAR 链）
+#
+# 注意：v3.2.0 起部署分支已退役，只有 -Rollback 生效（由 恢复Gen3原引导.cmd 调用）。
+# 下面关于旧 ReBAR 链的部署说明只作历史背景，部署入口已不再提供。
+# 历史背景：在保留 v3 算力+PCIe Gen3 的前提下，把“旧的 ReBAR EFI”
 # 作为第二级引导接到 v3 Gen3 EFI 后面。
 #
 # 目的：
@@ -40,9 +44,10 @@ $ErrorActionPreference = 'Continue'
 $script:ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 $script:Here = Split-Path -Parent $script:ScriptDir
 $script:Payload = Join-Path $script:Here 'payload'
+# 仅历史部署分支使用；当前包不再提供此文件
 $script:ChainFile = Join-Path $script:Payload 'EFI\40HXUNLK-REBAR-CHAIN.EFI'
-$script:CopyHelper = Join-Path $script:Here 'payload\gen3-custom\copy_efi_verified.ps1'
-$script:V3Sha = 'ae14253106c704a6f467ed147aafd52da20021b42defdab4f10704c90362f055'
+$script:CopyHelper = Join-Path $script:Here 'payload\gen3\copy_efi_verified.ps1'
+$script:V3Sha = 'f2fb02a6e8f8683e5709b4c92725b58cfda77d0dbf41825b89f59fe0c2e31c2f'
 $script:ChainSha = '21db64564bf37adc84205a3d9ef870187893c6a73030942af1561c439f56c4d8'
 $script:OldSha = 'db28d8035b21dd6560201bdc2df42fa44fada2d8e590296c8a60d6639821f44f'
 $script:V3EfiPath = '\EFI\40HX\40HXUNLK.EFI'
@@ -364,7 +369,7 @@ function Copy-EfiVerified {
 function Ensure-RecoveryEntry {
   $entries = @(Get-AllBootEntries)
   $main = @($entries | Where-Object { $_.Entry.Description -eq $script:MainDesc }) | Select-Object -First 1
-  if (-not $main) { Bad '找不到 40HX Unlock 启动项（本旧链只用于旧 v3.0.0 EFI；新包 1-5 均部署 v317，不需要旧链）'; return $false }
+  if (-not $main) { Bad '找不到 40HX Unlock 启动项（本旧链只用于旧 v3.0.0 EFI；新包 1-5 均部署 v3.2.0，不需要旧链）'; return $false }
   $mainPath = Get-EntryPath $main.Entry
   if ($mainPath -notmatch '40HXUNLK\.EFI') { Bad ('40HX Unlock 启动项没有指向 40HXUNLK.EFI: ' + $mainPath); return $false }
   $rec = @($entries | Where-Object { $_.Entry.Description -eq $script:RecoveryDesc }) | Select-Object -First 1
@@ -418,15 +423,18 @@ function Remove-RecoveryEntry {
 # 主流程
 # ---------------------------------------------------------------------------
 Ln '============================================================' 'Cyan'
-Ln ' 启用旧 ReBAR + PCIe Gen3 链（保留 v3 的算力/Gen3）' 'Cyan'
+if ($Rollback) { Ln ' 旧 ReBAR + Gen3 链回滚（v3.2.0 不再部署旧链）' 'Cyan' }
+else { Ln ' 旧 ReBAR + Gen3 链（部署已退役）' 'Cyan' }
 Ln '============================================================' 'Cyan'
 Info ('本脚本目录: ' + $script:Here)
 Info ('本次日志: ' + $script:LogPath)
 
-if (-not (Test-Admin)) { Bad '必须管理员运行（双击 启用旧ReBAR-Gen3.cmd 会自动提权）'; Set-Rc 2 'not-admin'; exit 2 }
+if (-not (Test-Admin)) { Bad '必须管理员运行（请用 恢复Gen3原引导.cmd，它会自动提权）'; Set-Rc 2 'not-admin'; exit 2 }
 try {
-  $sbv = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State' -ErrorAction Stop).UEFISecureBootEnabled
-  if ($sbv -eq 1) { Bad 'Secure Boot 开着：旧 ReBAR EFI 未签名，链不会执行。先在 BIOS 关闭 Secure Boot。'; Set-Rc 2 'secure-boot'; exit 2 }
+  if (-not $Rollback) {
+    $sbv = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State' -ErrorAction Stop).UEFISecureBootEnabled
+    if ($sbv -eq 1) { Bad 'Secure Boot 开着：旧 ReBAR EFI 未签名，链不会执行。先在 BIOS 关闭 Secure Boot。'; Set-Rc 2 'secure-boot'; exit 2 }
+  }
 } catch { }
 try {
   $blv = Get-BitLockerVolume -MountPoint ($env:SystemDrive + '\') -ErrorAction Stop
@@ -435,6 +443,12 @@ try {
     Set-Rc 2 'bitlocker'; exit 2
   }
 } catch { }
+
+if (-not $Rollback) {
+  Bad 'v3.2.0 已内置 ReBAR 策略，旧 ReBAR 链已退役；本脚本仅保留 -Rollback 用于清理历史链。请用 恢复Gen3原引导.cmd 回滚。'
+  Set-Rc 2 'retired'
+  exit 2
+}
 
 if (-not $Rollback) {
   Ln ''
@@ -524,9 +538,9 @@ try {
   } else {
     # 验证 v3 已装
     $v3Sha = Get-FileSha256 $v3
-    if ($v3Sha -eq 'eb73d5ddcbb48e4f0b9f9e72e8f1f4269864340378491848dea2d16bc6b2652b') {
-    Bad ('ESP 上的 EFI 是 v317 合并版（已内置 ReBAR 顺序修复），旧 ReBAR 链已不需要 → 请改用 一键解锁40HX.bat 选 1/2 启用 ReBAR 或选 4/5 关闭 ReBAR'); $failed = $true
-  } elseif ($v3Sha -ne $script:V3Sha) { Bad ('ESP 上的 v3 Gen3 EFI 哈希不符或不存在: ' + $v3Sha + ' → 请先按当前模式重装 v317（原生 1/4，官方 2/5）'); $failed = $true }
+    if ($v3Sha -eq 'f2fb02a6e8f8683e5709b4c92725b58cfda77d0dbf41825b89f59fe0c2e31c2f') {
+    Bad ('ESP 上的 EFI 是 v3.2.0（已内置 ReBAR 策略），旧 ReBAR 链已不需要 → 请改用 一键解锁40HX.bat 选 1/2 启用 ReBAR 或选 4/5 关闭 ReBAR'); $failed = $true
+  } elseif ($v3Sha -ne $script:V3Sha) { Bad ('ESP 上的 v3 Gen3 EFI 哈希不符或不存在: ' + $v3Sha + ' → 请先按当前模式重装 v3.2.0（原生 1/4，官方 2/5）'); $failed = $true }
     $chainSha = Get-FileSha256 $script:ChainFile
     if ($chainSha -ne $script:ChainSha) { Bad ('旧 ReBAR 链文件缺失或哈希不符: ' + $script:ChainFile); $failed = $true }
     if (-not (Test-Path -LiteralPath $script:CopyHelper)) { Bad ('缺少 EFI 复制校验器: ' + $script:CopyHelper); $failed = $true }
@@ -535,7 +549,7 @@ try {
     if (-not (Initialize-FwAccess)) { Bad '无法获得固件变量访问权限（安全软件/UEFI 保护？）'; $failed = $true; throw 'fw' }
     $entries = @(Get-AllBootEntries)
     $main = @($entries | Where-Object { $_.Entry.Description -eq $script:MainDesc }) | Select-Object -First 1
-    if (-not $main) { Bad '找不到 40HX Unlock 启动项 → 请先按当前模式重装 v317（原生 1/4，官方 2/5）'; $failed = $true; throw 'main' }
+    if (-not $main) { Bad '找不到 40HX Unlock 启动项 → 请先按当前模式重装 v3.2.0（原生 1/4，官方 2/5）'; $failed = $true; throw 'main' }
     $mainPath = Get-EntryPath $main.Entry
     if ($mainPath -notmatch '40HXUNLK\.EFI') { Bad ('40HX Unlock 启动项路径不对: ' + $mainPath); $failed = $true; throw 'mainpath' }
 
@@ -617,7 +631,7 @@ if ($Rollback) {
   } else {
     Ln '  [注意] Windows Direct 备用项没有完全就绪：链启动失败时需要 Windows 安装/恢复 U 盘。'
   }
-  Ln '  Windows 更新后若 ReBAR 再次消失，重跑 启用旧ReBAR-Gen3.cmd。'
+  Ln '  Windows 更新后若 ReBAR 再次消失，请用 一键解锁40HX.bat 选 1/2 重新启用（旧链部署已退役）。'
   Ln '  回滚：双击 恢复Gen3原引导.cmd。'
 }
 Ln ('日志: ' + $script:LogPath) 'Cyan'

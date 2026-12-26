@@ -2,11 +2,10 @@
 
 The Windows/UEFI tree in `windows/` originates from
 [`PZH1gdmu/CMP40HX-Unlock`](https://github.com/PZH1gdmu/CMP40HX-Unlock). It
-keeps the experimentally validated CMP 40HX EFI payload and adds small,
-auditable changes around it. The `40HXUnlock_v3.2.0` package available
-locally contains newer Windows Go binaries, but their matching source is not
-published in the upstream repository. This tree therefore does not claim that
-those binaries are reproducible from the v3.0 source.
+retains the CMP 40HX EFI payload. The upstream `40HXUnlock_v3.2.0` package
+and this fork's v3.2.0 release have separate version histories. The upstream
+v3.0 source does not include the matching source for those newer Go binaries.
+This fork builds its Windows tools from the Go source in `windows/tools/`.
 
 ## Changes in this fork
 
@@ -47,13 +46,13 @@ The notice asking for manual boot-order setup uses an information icon.
    geometry remain explicitly marked as legacy data rather than being relabeled
    as unverified TU106 constants.
 
-6. `40HXCheck.exe` reports Resizable BAR (ReBAR) state directly. NVIDIA APP and
-   the NVIDIA Control Panel never show ReBAR for this card, so the checker reads
-   the XVE Resizable BAR control register (like GPU-Z) and prints whether it is
-   enabled and the current BAR1 size (8 GB when the unlock resize is in effect,
-   64 MB stock).
+6. `40HXCheck.exe` reads BAR1 size through NVIDIA RM. A successful resize
+   gives an 8 GiB BAR1 on the reference card, up from 64 MiB. On supported
+   AMD ports, the EFI reserves MMIO through firmware and checks the bridge
+   and BAR registers. Confirm the resulting size in Windows.
+
 7. ReBAR resource relocation is experimental and disabled by default, including
-   full installation and USB/fallback boot. The unchecked installer component
+   full installation and USB/fallback boot. Selecting the ReBAR component
    or `-rebar` adds `--experimental-rebar` to the EFI entry; `-norebar` disables
    it. Compute unlock does not require relocation. See the
    [disk/PCI audit](https://github.com/Cyridd/cmpunlocker/blob/main/docs/research/WINDOWS_DISK_PCI_AUDIT.md).
@@ -67,20 +66,17 @@ The notice asking for manual boot-order setup uses an information icon.
    "Secure Boot is on and the deployed EFI is unsigned" as its own verdict,
    because that combination otherwise looks identical to a silent failure to
    unlock. See the *Secure Boot* section of the [Windows guide](https://github.com/Cyridd/cmpunlocker/blob/main/windows/README.md#secure-boot).
-9. The Rust FULL EFI runs a volatile PCIe Gen3 x16 unlock by default
-   (`windows/efi-rust/core/src/gen3.rs`, `windows/efi-rust/app/src/policy.rs`). It
-   clears the three Gen3 disable fuse shadows before the driver loads and never
-   writes a fuse. `\EFI\40HX\GEN3.CFG` containing `CMP40HX_GEN3_V1=0`, or the
-   `nogen3` / `--no-gen3` load option, turns it off. The rebuilt embedded
-   `40HXUNLK.EFI` has SHA-256
-   `ae14253106c704a6f467ed147aafd52da20021b42defdab4f10704c90362f055`, and the
-   upgrade test in `tools/inst40hx/efi_upgrade_test.go` pins it.
+9. The Rust FULL EFI always runs the volatile Fuse stage
+   (`windows/efi-rust/core/src/fuse.rs`). It configures compute, RT cores
+   and PCIe Gen3 support before the driver loads. DEVID swap and ASUS display
+   output are optional. The upgrade test in `tools/inst40hx/efi_upgrade_test.go`
+   pins the SHA-256 of the embedded `40HXUNLK.EFI`.
 10. The Windows tools load no third-party kernel driver. The WinRing0 and
     ThrottleStop binaries, the `windows/40HX_Gen2_Windows/` folder, the old
     Gen2 code (`tsdrv.go`, `regs.go`, `drvstate.go`, `defender.go`, `av.go`,
     `gen2_*.go`) and the `.sys` packaging step in the release workflow are gone.
-    `tools/40hxcore/uninstall_ops.go` still removes the old services, files and
-    Gen2 tasks when you upgrade or uninstall.
+    Upgrades and uninstallation remove old Gen2 tasks and project-specific
+    drivers. They preserve shared WinRing0 and ThrottleStop services and files.
 11. `tools/40hxcore` has a shared RM and CUDA PTX engine. It reads PCIe speed
     and width (`NV2080_CTRL_CMD_BUS_GET_INFO_V2`) and the BAR1 size
     (`NV2080_CTRL_CMD_BUS_GET_PCI_BAR_INFO`, `0x20801803`), and requests the speed
@@ -89,11 +85,11 @@ The notice asking for manual boot-order setup uses an information icon.
     (`sm_75`) micro-benchmarks run through the system `nvcuda.dll`: INT8 `dp4a`
     (threshold 5.0 TOPS) and Tensor Core FP16 WMMA (threshold 10.0 TFLOPS).
 12. `40HXInstaller.exe` and `40HXCheck.exe` were updated to use that engine.
-    The installer deploys the EFI, writes `GEN3.CFG`, sets
+    The installer deploys the EFI, sets
     `RMPcieLinkSpeed = 0x5` and registers the `40HX PCIe Gen3 Bring-up` SYSTEM
     task. Its GUI no longer offers driver-loading strategies or Defender
-    handling. The checker reports compute, PCIe and ReBAR without any driver and
-    writes JSON schema `40hxcheck/v2`.
+    handling. The checker uses the installed NVIDIA driver for compute,
+    PCIe and ReBAR diagnostics and writes JSON schema `40hxcheck/v2`.
 
 ## Returning to a boot manager (grub / Limine / rEFInd)
 

@@ -1,10 +1,10 @@
 @echo off
 chcp 65001 >nul 2>&1
-title 40HX Unlock - 制作解锁 U 盘 v3.0.0
+title 40HX Unlock - 制作解锁 U 盘 v3.2.0
 setlocal EnableDelayedExpansion
 
 rem ============================================================
-rem  CMP 40HX Windows Unlock - U 盘手动引导解锁制作工具 v3.0.0
+rem  CMP 40HX Windows Unlock - U 盘手动引导解锁制作工具 v3.2.0
 rem  用途: 固件看不到 40HX Unlock 启动项 / 引导链异常时的兜底方案
 rem  用法: 双击运行               -> 制作解锁 U 盘
 rem        make_usb_efi.bat /restore -> 还原 U 盘到制作前状态
@@ -28,7 +28,7 @@ if /i "%~1"=="restore" goto RESTORE
 if /i "%~1"=="/r" goto RESTORE
 
 echo ============================================================
-echo   40HX U 盘手动引导解锁 - 制作工具 v3.0.0
+echo   40HX U 盘手动引导解锁 - 制作工具 v3.2.0
 echo   用途: 固件看不到 40HX Unlock 启动项 / 引导链出问题时,
 echo         把解锁 EFI 拷到 U 盘, 手动从 U 盘引导解锁。
 echo   说明: 本脚本只写 U 盘, 不改本机硬盘的任何引导项。
@@ -273,7 +273,7 @@ echo      (华硕/技嘉 F8, 微星 F11, 联想 F12)
 echo      选择名称以 UEFI: 开头的 U 盘项
 echo   2. 出现 40HX 解锁文字约 10~30 秒 = 解锁注入成功
 echo   3. 若没自动进 Windows: 重启, 启动菜单选 Windows 硬盘项
-echo   4. 进系统后运行 解锁状态检查.bat（主包）验证(SS0=0x88888888 即成功)
+echo   4. 进系统后运行 解锁状态检查.bat 验证(SS0=0x88888888 即成功)
 echo.
 echo   注意: 主板开了 Secure Boot 的话, 未签名 EFI 不会被执行,
 echo         需先在 BIOS 里关闭 Secure Boot, 否则 U 盘会被跳过。
