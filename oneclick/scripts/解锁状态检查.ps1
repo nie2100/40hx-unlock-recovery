@@ -78,11 +78,16 @@ if (Test-Path -LiteralPath $inst) {
 # ---------------------------------------------------------------- nvidia-smi 兜底（名称/驱动/显存/BAR1）
 $smi = Join-Path $env:WINDIR 'System32\nvidia-smi.exe'
 $gpuName = ''; $drv = ''; $bar1 = $st.Bar1; $smiOk = $false
-if (Test-Path -LiteralPath $smi) {
+$smiPresent = (Test-Path -LiteralPath $smi); $smiRaw = ''
+if ($smiPresent) {
   try {
-    $line = (& $smi '--query-gpu=name,driver_version' '--format=csv,noheader' 2>$null | Select-Object -First 1)
-    if ($line) { $a = $line -split ','; $gpuName = $a[0].Trim(); $drv = $a[1].Trim(); $smiOk = $true }
-  } catch { }
+    $smiOut = (& $smi '--query-gpu=name,driver_version' '--format=csv,noheader' 2>&1 | Out-String)
+    $smiRaw = $smiOut.Trim()
+    foreach ($ln in (@($smiOut -split '\r?\n'))) {
+      $a = @($ln.Trim() -split ',')
+      if ($a.Count -ge 2 -and $a[0].Trim() -and $a[1].Trim()) { $gpuName = $a[0].Trim(); $drv = $a[1].Trim(); $smiOk = $true; break }
+    }
+  } catch { $smiRaw = $_.Exception.Message }
   if ($bar1 -lt 0) {
     try {
       $q = (& $smi -q -d MEMORY 2>$null | Out-String)
@@ -112,11 +117,27 @@ try {
   if ($devs.Count -eq 0) { $devCode = -2 }
 } catch { }
 
+# ---------------------------------------------------------------- 驱动是否真的可用（nvidia-smi 能枚举到卡）
+$devPresent = ($st.Gpu -or ($devCode -ge 0))
+# v3 状态已通过 RM 读到链路/SS0 时，即使 nvidia-smi 枚举失败也不判驱动缺失
+$rmAuthoritative = ($st.PcieMax -ge 1) -or ($st.Unlocked -eq $true)
+$driverMissing = (-not $smiOk) -and $devPresent -and (-not $rmAuthoritative)
+$driverMissingTxt = ''
+if ($driverMissing) {
+  if (-not $smiPresent) { $driverMissingTxt = 'nvidia-smi.exe 不存在（NVIDIA 驱动未安装）' }
+  elseif ($smiRaw -match '(?i)No devices were found') { $driverMissingTxt = 'nvidia-smi 报告 No devices were found' }
+  elseif ($smiRaw -match '(?i)NVIDIA-SMI has failed|Failed to initialize NVML|Driver/library version mismatch') { $driverMissingTxt = 'nvidia-smi 报错：' + ($smiRaw -replace '\s+', ' ') }
+  elseif ($smiRaw) { $driverMissingTxt = 'nvidia-smi 读不到显卡：' + ($smiRaw -replace '\s+', ' ') }
+  else { $driverMissingTxt = 'nvidia-smi 没有输出' }
+}
+
 # ---------------------------------------------------------------- 设备 / 驱动
 Say ''
 Say '==== 设备 / 驱动 ====' 'Cyan'
-if ($st.Gpu -or $smiOk -or $devCode -ge 0) {
-  Item 'INFO' '显卡' ($(if ($gpuName) { $gpuName } elseif ($st.Gpu) { 'CMP 40HX' } else { 'CMP 40HX（nvidia-smi 不可用）' }) + $(if ($drv) { '   驱动 ' + $drv } else { '' }))
+if ($smiOk) {
+  Item 'INFO' '显卡' ($gpuName + $(if ($drv) { '   驱动 ' + $drv } else { '' }))
+} elseif ($devPresent) {
+  Item 'NG' 'NVIDIA 驱动' ('没起来（' + $driverMissingTxt + '）：卡能在设备管理器看到，但没有 nvlddmkm/RM，Gen3 链路训练和 CUDA 实测都跑不了。先修驱动（DDU 后只装一种与当前设备 ID 匹配的驱动），不要先归因 EFI/Gen3')
 } else {
   Item 'NG' '显卡' '没检测到 CMP 40HX（卡不在位 / 驱动没装 / 设备被禁用）'
 }
@@ -126,7 +147,7 @@ if ($devId) {
 }
 if ($null -eq $devCode -or $devCode -eq -1) { Item 'OFF' '设备管理器状态码' '读不到（以其它项为准）' }
 elseif ($devCode -eq -2) { Item 'OFF' '设备管理器状态码' '没匹配到 40HX 设备（1F0B/1F06/1F07）' }
-elseif ($devCode -eq 0) { Item 'OK' '设备管理器状态码' '0（工作正常）' }
+elseif ($devCode -eq 0) { Item 'OK' '设备管理器状态码' ('0（工作正常）' + $(if ($driverMissing) { ' —— 可能绑定的是系统基本显示驱动，不代表 NVIDIA 驱动在工作' } else { '' })) }
 else {
   $desc = @{ 1='未安装或未正确配置'; 3='驱动损坏或资源不足'; 10='设备无法启动（重装驱动 / 完全关机）'; 12='分不到 PCI 地址空间（开 Above 4G）'; 14='改了配置要重启（完全关机再开机）'; 18='需要重装驱动'; 19='注册表配置损坏（重装/DDU）'; 21='正在被移除（重启即可）'; 22='设备被禁用（设备管理器里启用）'; 24='设备不在位/驱动没装全'; 28='驱动没装'; 31='驱动加载失败（重装驱动/杀软信任）'; 43='驱动报告问题并停用（先禁用→启用设备，再完全关机）'; 45='设备当前不在位'; 52='驱动签名验不过（重装官方驱动）' }
   $d2 = if ($desc.ContainsKey([int]$devCode)) { $desc[[int]$devCode] } else { '未收录状态码' }
@@ -140,13 +161,14 @@ if (-not $st.Available) {
   Item 'OFF' 'v3 状态接口' '读不到（payload\gen3\40HXInstaller.exe 缺失或无法运行；下面用 nvidia-smi/注册表兜底）'
 }
 if ($st.Unlocked -eq $true) { Item 'OK' '算力解锁 (SS0)' 'unlocked=true —— 已解锁' }
+elseif ($st.Unlocked -eq $false -and $driverMissing) { Item 'OFF' '算力解锁 (SS0)' '读不到真实 SS0（NVIDIA 驱动没起来，RM 读不到；不能据此判断 EFI 没跑，先修驱动）' }
 elseif ($st.Unlocked -eq $false) { Item 'NG' '算力解锁 (SS0)' 'unlocked=false —— 未解锁（完全关机再开机，让解锁 EFI 跑一次）' }
 else { Item 'OFF' '算力解锁 (SS0)' '读不到（看下面算力实测）' }
 
 if ($st.PcieMax -ge 3 -and $st.Width -ge 16) { Item 'OK' 'PCIe 链路' ('当前 Gen' + $st.PcieCur + ' x' + $st.Width + ' / 最大 Gen' + $st.PcieMax + ' x' + $st.Width) }
 elseif ($st.PcieMax -ge 3) { Item 'NG' 'PCIe 链路' ('当前 Gen' + $st.PcieCur + ' x' + $st.Width + ' / 最大 Gen' + $st.PcieMax + ' x' + $st.Width + ' —— Gen3 到了但宽度不是 x16（插槽/延长线/转接卡）') }
 elseif ($st.PcieMax -ge 1) { Item 'NG' 'PCIe 链路' ('当前 Gen' + $st.PcieCur + ' x' + $st.Width + ' / 最大 Gen' + $st.PcieMax + ' —— 没到 Gen3（看 Gen3 任务/BIOS/EFI）') }
-else { Item 'OFF' 'PCIe 链路' '读不到' }
+else { Item 'OFF' 'PCIe 链路' $(if ($driverMissing) { '读不到（NVIDIA 驱动没起来；先修驱动）' } else { '读不到' }) }
 
 if ($st.Bar1 -eq 8192) { Item 'OK' 'ReBAR 8 GiB' '已开启（BAR1 = 8192 MiB）' }
 elseif ($st.Bar1 -eq 64) { Item 'OFF' 'ReBAR 8 GiB' '未开启（BAR1 = 64 MiB，可选功能；要开见 README 的 ReBAR 说明）' }
@@ -413,7 +435,8 @@ if ($bench.Ok) {
   $script:Res.Compute = $cOk
   $script:Res.Bw = ($bw -ge 9.0)
 } else {
-  Item 'OFF' '算力检查（实测）' ('未实测：' + $(if ($bench.Err) { $bench.Err } else { 'CUDA 初始化失败 / 无输出（驱动没起来？）' }))
+  $benchWhy = if ($driverMissing) { 'NVIDIA 驱动没起来（' + $driverMissingTxt + '）' } elseif ($bench.Err) { $bench.Err } else { 'CUDA 初始化失败 / 无输出（驱动没起来？）' }
+  Item 'OFF' '算力检查（实测）' ('未实测：' + $benchWhy)
   Item 'OFF' 'PCIe 速度检测（实测）' '未实测（同上）'
   $script:Res.Bench = $false; $script:Res.Compute = $false; $script:Res.Bw = $false
 }
@@ -435,7 +458,12 @@ if ((-not $hasRed) -and $stateOk -and $measured) {
   }
   Say ('  ' + $head) 'Green'
 } elseif ($hasRed) {
-  Say ('  有未解锁/未达标项（红色）：' + ($script:RedList -join '、')) 'Red'
+  if ($driverMissing) {
+    Say ('  首要问题：NVIDIA 驱动没起来（' + $driverMissingTxt + '）—— 先修驱动；在此之前 SS0/PCIe 的红色项不能当作 EFI 没跑的证据。') 'Red'
+    Say ('  红色项：' + ($script:RedList -join '、')) 'Red'
+  } else {
+    Say ('  有未解锁/未达标项（红色）：' + ($script:RedList -join '、')) 'Red'
+  }
 } else {
   Say '  核心项已通过，但状态/实测未测全（黄色项）：v3 状态不可用或算力/带宽实测未完成，不能算全绿' 'Yellow'
 }

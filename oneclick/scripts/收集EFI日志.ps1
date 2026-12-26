@@ -137,6 +137,16 @@ try {
   Add-Hash $esp '\EFI\40HX\GEN3.CFG'
   Add-Hash $esp '\EFI\40HX\REBAR.CFG'
   Add-Hash $esp '\EFI\40HX\DEVID.CFG'
+  Add-Hash $esp '\EFI\Boot\bootx64.efi.40hx.bak'
+  Add-Hash $esp '\EFI\Boot\bootx64.efi.pre-merge.bak'
+  Add-Hash $esp '\EFI\40HX\40HXUNLK.EFI.pre-merge.bak'
+  $pkgEfi = Join-Path $script:Here 'payload\gen3-custom\40HXUNLK.EFI'
+  if (Test-Path -LiteralPath $pkgEfi) {
+    try {
+      $ph = (Get-FileHash -LiteralPath $pkgEfi -Algorithm SHA256).Hash.ToLower()
+      [void]$hashLines.Add(('EXPECTED  v317  {0}  payload\gen3-custom\40HXUNLK.EFI' -f $ph))
+    } catch { }
+  }
   $hashLines | Set-Content -LiteralPath (Join-Path $dest 'hashes.txt') -Encoding UTF8
 
   try {
@@ -148,11 +158,76 @@ try {
   $inst = Join-Path $script:Here 'payload\gen3\40HXInstaller.exe'
   if (Test-Path -LiteralPath $inst) {
     Say '[*] 运行 40HXInstaller.exe -status -lang en ...' Yellow
+    $stTxt = ''
+    $stTmp = Join-Path $env:TEMP ('40hx_collect_status_' + $PID + '.txt')
+    try { Remove-Item -LiteralPath $stTmp -Force -ErrorAction SilentlyContinue } catch { }
     try {
-      $st = (& $inst -status -lang en 2>&1 | Out-String)
-      $st | Set-Content -LiteralPath (Join-Path $dest '40HX-status.txt') -Encoding UTF8
-      Say '[OK] 已保存 40HX-status.txt' Green
-    } catch { Say ('[注意] 运行 status 失败: ' + $_.Exception.Message) Yellow }
+      # 安装器默认把 stdout 重定向到 %TEMP%\40HX_installer.log，直接捕获会得到空文件；用 -log 指定输出文件再读。
+      $pst = Start-Process -FilePath $inst -ArgumentList @('-status', '-lang', 'en', '-log', ('"' + $stTmp + '"')) -PassThru -WindowStyle Hidden -WorkingDirectory (Split-Path -Parent $inst) -ErrorAction Stop
+      if (-not $pst.WaitForExit(120000)) { try { $pst.Kill() } catch { } }
+      if (Test-Path -LiteralPath $stTmp) { $stTxt = [IO.File]::ReadAllText($stTmp, [Text.Encoding]::UTF8) }
+    } catch { $stTxt = 'ERROR: ' + $_.Exception.Message }
+    if (-not $stTxt.Trim()) { $stTxt = '（-status 无输出：可能 NVIDIA 驱动未加载或 40HXInstaller 无法枚举 GPU；见 driver.txt）' }
+    $stTxt | Set-Content -LiteralPath (Join-Path $dest '40HX-status.txt') -Encoding UTF8
+    try { Remove-Item -LiteralPath $stTmp -Force -ErrorAction SilentlyContinue } catch { }
+    Say '[OK] 已保存 40HX-status.txt' Green
+  }
+
+  # Windows 侧驱动/任务证据（驱动没起来时，-status 可能读不到真实 SS0/PCIe）
+  try {
+    $diag = New-Object System.Collections.ArrayList
+    [void]$diag.Add('==== ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ====')
+    $smiExe = Join-Path $env:SystemRoot 'System32\nvidia-smi.exe'
+    [void]$diag.Add('nvidia-smi: ' + $(if (Test-Path -LiteralPath $smiExe) { $smiExe } else { 'MISSING' }))
+    if (Test-Path -LiteralPath $smiExe) {
+      try {
+        $smiOutTxt = (& $smiExe '--query-gpu=name,driver_version' '--format=csv,noheader' 2>&1 | Out-String)
+        [void]$diag.Add('--- nvidia-smi --query-gpu=name,driver_version ---')
+        [void]$diag.Add($smiOutTxt.Trim())
+      } catch { [void]$diag.Add('nvidia-smi 失败: ' + $_.Exception.Message) }
+    }
+    [void]$diag.Add('--- sc query nvlddmkm ---')
+    try { [void]$diag.Add(((& sc.exe query nvlddmkm 2>&1 | Out-String).Trim())) } catch { [void]$diag.Add('sc 失败: ' + $_.Exception.Message) }
+    [void]$diag.Add('--- 40HX PnP 设备 ---')
+    try {
+      $foundDev = $false
+      foreach ($d in @(Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -match 'VEN_10DE&DEV_(1F0B|1F06|1F07)' })) {
+        $foundDev = $true
+        $pc = ''
+        try { $pc = [string]((Get-PnpDeviceProperty -InstanceId $d.InstanceId -KeyName 'DEVPKEY_Device_ProblemCode' -ErrorAction SilentlyContinue).Data) } catch { }
+        [void]$diag.Add(('{0} | status={1} | problem={2} | {3}' -f $d.InstanceId, $d.Status, $pc, $d.FriendlyName))
+      }
+      if (-not $foundDev) { [void]$diag.Add('没有匹配到 VEN_10DE&DEV_(1F0B|1F06|1F07) 的 PnP 设备') }
+    } catch { [void]$diag.Add('PnP 查询失败: ' + $_.Exception.Message) }
+    [void]$diag.Add('--- Win32_VideoController ---')
+    try {
+      foreach ($v in @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue)) { [void]$diag.Add(('{0} | driver={1} | {2}' -f $v.Name, $v.DriverVersion, $v.PNPDeviceID)) }
+    } catch { }
+    $diag | Set-Content -LiteralPath (Join-Path $dest 'driver.txt') -Encoding UTF8
+    Say '[OK] 已保存 driver.txt（nvidia-smi / nvlddmkm / PnP / 显示适配器）' Green
+  } catch { Say ('[注意] 采集驱动信息失败: ' + $_.Exception.Message) Yellow }
+
+  try {
+    $taskLines = @()
+    $t = Get-ScheduledTask -TaskName '40HX PCIe Gen3 Bring-up' -ErrorAction SilentlyContinue
+    if ($t) {
+      $taskLines += ('Task: ' + $t.TaskName + ' | State=' + $t.State)
+      $inf = Get-ScheduledTaskInfo -TaskName '40HX PCIe Gen3 Bring-up' -ErrorAction SilentlyContinue
+      if ($inf) { $taskLines += ('LastRunTime=' + $inf.LastRunTime + ' | LastTaskResult=' + $inf.LastTaskResult + ' | NextRunTime=' + $inf.NextRunTime) }
+    } else { $taskLines += 'Task 40HX PCIe Gen3 Bring-up: NOT FOUND' }
+    $taskLines | Set-Content -LiteralPath (Join-Path $dest 'Gen3-task.txt') -Encoding UTF8
+  } catch { }
+
+  foreach ($extra in @(
+      @($env:ProgramData, '40HXUnlock\gen3_status.txt', 'gen3_status.txt'),
+      @($env:TEMP, '40HX_installer.log', '40HX_installer.log'))) {
+    try {
+      $p = Join-Path $extra[0] $extra[1]
+      if (Test-Path -LiteralPath $p) {
+        Copy-Item -LiteralPath $p -Destination (Join-Path $dest $extra[2]) -Force -ErrorAction SilentlyContinue
+        Say ('[OK] 拷出 ' + $extra[1]) Green
+      }
+    } catch { }
   }
 
   $packageLogs = Join-Path $script:Here 'logs'
@@ -178,5 +253,5 @@ if (-not $NoZip) {
 }
 Say ('[OK] 目录: ' + $dest) Green
 Say ''
-Say '请把上面的 zip（或目录）发回。重点文件是 EFI_40HX_LOGS 里的最新日志、40hx_log.txt、hashes.txt。' Cyan
+Say '请把上面的 zip（或目录）发回。重点文件是 EFI_40HX_LOGS 里的最新日志、40hx_log.txt、hashes.txt、driver.txt、40HX-status.txt、Gen3-task.txt。' Cyan
 exit 0

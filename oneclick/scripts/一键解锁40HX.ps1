@@ -704,6 +704,91 @@ function Get-SystemDiskInfo {
 }
 
 # ---------------------------------------------------------------------------
+# ESP 只读核对（体检用）：两条引导 EFI 必须都等于包内 v317
+# ---------------------------------------------------------------------------
+$script:HealthEspRoot = $null
+$script:HealthEspPart = $null
+$script:HealthEspPreMounted = $false
+$script:HealthEspLeak = $false
+function Get-HealthEspPartition {
+  $espType = '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
+  $cands = @()
+  try { $cands = @(Get-Partition -ErrorAction Stop | Where-Object { ([string]$_.GptType).ToLower() -eq $espType }) } catch { $cands = @() }
+  if ($cands.Count -eq 0) { return $null }
+  $sysDisk = $null
+  try { $sysDisk = (Get-Partition -DriveLetter ($env:SystemDrive.TrimEnd(':'))).DiskNumber } catch { }
+  $sameDisk = @($cands | Where-Object { $_.DiskNumber -eq $sysDisk })
+  if ($sameDisk.Count -ge 1) { return ($sameDisk | Sort-Object PartitionNumber | Select-Object -First 1) }
+  if ($cands.Count -eq 1) { return $cands[0] }
+  return $null
+}
+function Get-HealthEspGuid {
+  param([string]$Letter)
+  $o = (mountvol $Letter /L 2>&1 | Out-String)
+  $m = [regex]::Match($o, '(?i)Volume\{([0-9a-f-]{36})\}')
+  if ($m.Success) { return $m.Groups[1].Value.ToLower() }
+  return ''
+}
+function Remove-HealthEspLetter {
+  param([string]$Letter)
+  if (-not $Letter) { return $true }
+  $null = (mountvol ($Letter) /D 2>&1)
+  $code = $LASTEXITCODE
+  $still = Test-Path (($Letter.TrimEnd('\')) + '\')
+  return ((-not $still) -and ($code -eq 0))
+}
+function Mount-HealthEspRead {
+  if ($script:HealthEspRoot -and (Test-Path ($script:HealthEspRoot + '\EFI'))) { return $script:HealthEspRoot }
+  $script:HealthEspRoot = $null; $script:HealthEspPreMounted = $false
+  if (-not $script:HealthEspPart) { $script:HealthEspPart = Get-HealthEspPartition }
+  if (-not $script:HealthEspPart) { return $null }
+  $wantGuid = ([string]$script:HealthEspPart.Guid).Trim('{', '}').ToLower()
+  if (-not $wantGuid) { return $null }
+  $letters = @('Y','X','W','V','U','T','S','R','Q','P','O','N','M','L','K')
+  foreach ($dl in $letters) {
+    if ((Test-Path ($dl + ':\EFI\Boot')) -or (Test-Path ($dl + ':\EFI\Microsoft'))) {
+      $gotGuid = Get-HealthEspGuid ($dl + ':')
+      if ($gotGuid -eq $wantGuid) { $script:HealthEspRoot = $dl + ':'; $script:HealthEspPreMounted = $true; return $script:HealthEspRoot }
+    }
+  }
+  foreach ($dl in $letters) {
+    if (Test-Path ($dl + ':\')) { continue }
+    $null = (mountvol ($dl + ':') /S 2>&1)
+    if (-not ((Test-Path ($dl + ':\EFI\Boot')) -or (Test-Path ($dl + ':\EFI\Microsoft')))) {
+      if (Test-Path ($dl + ':\')) {
+        if (-not (Remove-HealthEspLetter ($dl + ':'))) { $script:HealthEspLeak = $true }
+      }
+      continue
+    }
+    $gotGuid = Get-HealthEspGuid ($dl + ':')
+    if ($gotGuid -ne $wantGuid) {
+      if (-not (Remove-HealthEspLetter ($dl + ':'))) { $script:HealthEspLeak = $true }
+      continue
+    }
+    $script:HealthEspRoot = $dl + ':'; $script:HealthEspPreMounted = $false
+    return $script:HealthEspRoot
+  }
+  return $null
+}
+function Dismount-HealthEspRead {
+  if (-not $script:HealthEspRoot) { return $true }
+  $ok = $true
+  if (-not $script:HealthEspPreMounted) {
+    if (-not (Remove-HealthEspLetter $script:HealthEspRoot)) { $ok = $false; $script:HealthEspLeak = $true }
+  }
+  $script:HealthEspRoot = $null; $script:HealthEspPreMounted = $false
+  return $ok
+}
+function Get-HealthEspFileHash {
+  param([string]$EspRoot, [string]$Rel)
+  try {
+    $p = Join-Path $EspRoot $Rel.TrimStart('\')
+    if (Test-Path -LiteralPath $p) { return ((Get-FileHash -LiteralPath $p -Algorithm SHA256).Hash.ToLower()) }
+  } catch { }
+  return ''
+}
+
+# ---------------------------------------------------------------------------
 # 体检
 # ---------------------------------------------------------------------------
 function Get-Health {
@@ -732,6 +817,7 @@ function Get-Health {
   $H.GpuDetected = $false
   if ($H.Status.GpuDetected -eq $true -or $H.Pnp.Found) { $H.GpuDetected = $true }
   $H.GpuName = if ($H.Pnp.Found -and $H.Pnp.FriendlyName) { $H.Pnp.FriendlyName } elseif ($H.Smi.Name) { $H.Smi.Name } elseif ($H.Pnp.Found) { 'CMP 40HX' } else { '' }
+  $H.DriverMissing = ($H.GpuDetected -and -not ($H.Smi.Present -and $H.Smi.Name) -and -not (($H.Status.PcieMax -ge 1) -or ($H.Status.Unlocked -eq $true)))
   $H.RMPcie = if ($H.Status.Reg) { [string]$H.Status.Reg } elseif ($H.Reg.RMPcie) { $H.Reg.RMPcie } else { 'absent' }
   $H.TaskRegistered = if ($null -ne $H.Status.TaskRegistered) { [bool]$H.Status.TaskRegistered } else { $false }
   if (-not $H.Status.Available) {
@@ -759,8 +845,11 @@ function Get-Health {
   if ($H.Pnp.Found -and $H.Pnp.InstanceId -match 'DEV_([0-9A-Fa-f]{4})') { $H.DevId = $Matches[1].ToUpperInvariant() }
   $H.IsSwapped = ($H.DevId -in @('1F06','1F07'))
   $H.CustomEfiOk = (Test-Hash $script:CustomEfi $script:Expected.CustomEfi)
+  $H.EspChecked = $false; $H.EspA = ''; $H.EspB = ''; $H.EspM = ''
+  $H.EspBad = New-Object System.Collections.ArrayList
+  $H.EspError = ''
 
-  if (-not $H.Admin) { [void]$H.Warnings.Add('非管理员：读不到固件启动项/BootOrder，也不能执行安装') }
+  if (-not $H.Admin) { [void]$H.Warnings.Add('非管理员：读不到固件启动项/BootOrder 与 ESP EFI 校验，也不能执行安装') }
   if ($H.FwType -notmatch '(?i)UEFI') { [void]$H.Blockers.Add('固件不是 UEFI 模式（当前 ' + $H.FwType + '）：Gen3 解锁 EFI 只能在 UEFI+GPT 下运行') }
   if ($H.DiskStyle -eq 'MBR') {
     [void]$H.Blockers.Add('系统盘是 MBR' + $H.DiskLabel + '：本方案要求 GPT + UEFI → 先用根目录 MBR转GPT.cmd 转 GPT；先备份/暂停 BitLocker，转换后重启进 BIOS 关闭 CSM/改 UEFI，否则可能无法启动')
@@ -782,6 +871,37 @@ function Get-Health {
     [void]$H.Warnings.Add('当前第一启动项不是 40HX Unlock（' + $H.Fw.FirstDesc + '）→ 安装后脚本会把它排第一；若失败请进 BIOS 手动设置')
   }
   if (-not $H.Status.Available) { [void]$H.Warnings.Add('读不到官方 v3 状态（' + $H.Status.Error + '），下面部分数据来自 nvidia-smi/注册表') }
+  if ($H.Admin) {
+    try {
+      $esp = Mount-HealthEspRead
+      if ($esp) {
+        $H.EspChecked = $true
+        $H.EspA = Get-HealthEspFileHash $esp '\EFI\40HX\40HXUNLK.EFI'
+        $H.EspB = Get-HealthEspFileHash $esp '\EFI\Boot\bootx64.efi'
+        $H.EspM = Get-HealthEspFileHash $esp '\EFI\Microsoft\Boot\bootmgfw.efi'
+        $custom = $script:Expected.CustomEfi
+        $oldEfi = @(
+          'ae14253106c704a6f467ed147aafd52da20021b42defdab4f10704c90362f055',
+          '43fd27228f94fc9df801730d9c917971c0555f442c88df6aa86025c09695c89f',
+          'e80d4e9fdc3426c2bbf8ca14e3b1193f261f81a65b3b3709940d8bd2221bada5',
+          '21db64564bf37adc84205a3d9ef870187893c6a73030942af1561c439f56c4d8',
+          '1e9ca43fab3d5ce851e8fcd09dc9be63282fbf3ce3828c3dbcdcbb21cf7ce1c7',
+          '3706bb46a61a55dc4c737604dd31f4ea93faf45425ace5da2f6f4e6bdf9201c7',
+          'db28d8035b21dd6560201bdc2df42fa44fada2d8e590296c8a60d6639821f44f'
+        )
+        $hasOurEfi = ($H.EspA -ne '') -or ($H.EspB -eq $custom) -or ($oldEfi -contains $H.EspB)
+        if ($hasOurEfi) {
+          if ($H.EspA -ne $custom) { [void]$H.EspBad.Add($(if ($H.EspA) { '\EFI\40HX\40HXUNLK.EFI=' + $H.EspA.Substring(0,12) + '…' } else { '\EFI\40HX\40HXUNLK.EFI 缺失' })) }
+          if ($H.EspB -ne $custom) { [void]$H.EspBad.Add($(if ($H.EspB) { '\EFI\Boot\bootx64.efi=' + $H.EspB.Substring(0,12) + '…' } else { '\EFI\Boot\bootx64.efi 缺失' })) }
+        } elseif ($H.EspB -and $H.EspM -and ($H.EspB -ne $H.EspM)) {
+          [void]$H.EspBad.Add('\EFI\Boot\bootx64.efi=' + $H.EspB.Substring(0,12) + '…（与 Windows Boot Manager 的 bootmgfw.efi 不一致）')
+        }
+      } else { $H.EspError = 'ESP 挂载失败' }
+    } catch { $H.EspError = $_.Exception.Message }
+    finally { [void](Dismount-HealthEspRead) }
+  } else { $H.EspError = '' }
+  if ($script:HealthEspLeak) { [void]$H.Warnings.Add('体检临时挂载的 ESP 盘符未能卸载（mountvol）→ 请手动卸载该盘符或重启；体检只读未改 ESP 文件') }
+  if ($H.EspBad.Count -gt 0) { [void]$H.Warnings.Add('ESP 上的解锁 EFI 与包内 v317 不一致（' + ($H.EspBad -join '，') + '）：可能是旧版/第三方解锁工具占用了引导（也可能是 Windows Boot Manager 组件不一致）→ 按当前模式重新安装本包（原生 1/4，官方 2/5）覆盖两条路径；只跑「一键修复Gen3」会因 EFI 校验不一致而失败') }
   return $H
 }
 
@@ -795,16 +915,29 @@ function Show-Health {
   Ln ('  Secure Boot: ' + $(if ($H.SecureBoot -eq $true) { '[失败] 开着（必须先关）' } elseif ($H.SecureBoot -eq $false) { '[OK] 关着' } else { '[注意] 读不到' }))
   Ln ('  BitLocker: ' + $(if ($H.BitLocker -match '(?i)^(on|1)$') { '[失败] 开着（先暂停/关闭）' } elseif ($H.BitLocker -eq 'unknown') { '[注意] 读不到' } else { '[OK] ' + $H.BitLocker }))
   Ln ('  40HX 设备: ' + $(if ($H.GpuDetected) { '[OK] ' + $H.GpuName + $(if ($H.DevCode -and $H.DevCode -ne '0') { '，设备状态码 ' + $H.DevCode } else { '' }) } else { '[失败] 没检测到' }))
+  if ($H.EspChecked) {
+    $espBothOk = (($H.EspA -eq $script:Expected.CustomEfi) -and ($H.EspB -eq $script:Expected.CustomEfi))
+    $aTxt = if ($H.EspA) { $H.EspA.Substring(0,12) + '…' } else { '缺失' }
+    $bTxt = if ($H.EspB) { $H.EspB.Substring(0,12) + '…' } else { '缺失' }
+    if ($espBothOk) { Ln ('  ESP EFI: [OK] 40HXUNLK.EFI=' + $aTxt + '  bootx64.efi=' + $bTxt + '（都是包内 v317）') }
+    elseif ($H.EspBad.Count -gt 0) { Ln ('  ESP EFI: [注意] 40HXUNLK.EFI=' + $aTxt + '  bootx64.efi=' + $bTxt + ' —— 与包内 v317 不一致或被改写') 'Yellow' }
+    elseif (-not $H.EspA -and -not $H.EspB) { Ln '  ESP EFI: 尚未安装' }
+    elseif (-not $H.EspA) { Ln '  ESP EFI: 尚未安装（bootx64.efi 当前是 Windows 原件）' }
+    else { Ln ('  ESP EFI: 40HXUNLK.EFI=' + $aTxt + '  bootx64.efi=' + $bTxt) }
+  } elseif ($H.EspError) { Ln ('  ESP EFI: [注意] 读不到（' + $H.EspError + '）') 'Yellow' }
   if ($H.IsSwapped) { Ln ('  DEVID: [OK] 已换 ID ' + $H.DevId + '（官方驱动模式）' + $(if ($H.DevCode -eq '0' -or -not $H.DevCode) { '' } else { '，等待安装官方驱动（状态码 ' + $H.DevCode + '）' })) } else { Ln '  DEVID: 原生 1F0B（未换 ID）' }
   if ($H.Smi.Present -and $H.Smi.Name) {
     Ln ('  GPU: ' + $H.Smi.Name + '  驱动 ' + $H.Smi.Driver)
     Ln ('  PCIe: 当前 Gen' + $H.PcieCur + ' x' + $H.LinkWidth + ' / 最大 Gen' + $H.PcieMax + $(if ($H.WidthMax -gt 0) { ' x' + $H.WidthMax } else { '' }))
+  } elseif ($H.DriverMissing) {
+    Ln '  GPU: [注意] NVIDIA 驱动没起来（nvidia-smi 找不到卡；设备状态码仍可能是 0，可能绑的是系统基本显示驱动）' 'Yellow'
   } elseif ($H.PcieMax -ge 0) {
     Ln ('  PCIe: 当前 Gen' + $H.PcieCur + ' x' + $H.LinkWidth + ' / 最大 Gen' + $H.PcieMax)
   }
   Ln ('  Gen3 任务: ' + $(if ($H.TaskRegistered) { '[OK] 已注册' } else { '[注意] 未注册' }) + '   RMPcieLinkSpeed: ' + $H.RMPcie)
   if ($H.Status.Available) {
-    Ln ('  算力解锁: ' + $(if ($H.Unlocked -eq $true) { '[OK] unlocked=true' } elseif ($H.Unlocked -eq $false) { '[注意] unlocked=false' } else { '读不到' }) + $(if ($H.Dp4a -ge 0) { '   dp4a=' + $H.Dp4a + ' TOPS / WMMA=' + $H.Wmma + ' TFLOPS' } else { '' }))
+    $uTxt = if ($H.Unlocked -eq $true) { '[OK] unlocked=true' } elseif ($H.Unlocked -eq $false) { if ($H.DriverMissing) { '[注意] unlocked=false（NVIDIA 驱动没起来，SS0 读不到真实值；先修驱动）' } else { '[注意] unlocked=false' } } else { '读不到' }
+    Ln ('  算力解锁: ' + $uTxt + $(if ($H.Dp4a -ge 0) { '   dp4a=' + $H.Dp4a + ' TOPS / WMMA=' + $H.Wmma + ' TFLOPS' } else { '' }))
     Ln ('  BAR1: ' + $(if ($H.Bar1 -gt 0) { $H.Bar1.ToString() + ' MiB' } else { '读不到' }) + $(if ($H.Bar1 -eq 8192) { '  [OK] ReBAR 已开' } elseif ($H.Bar1 -eq 64) { '  （ReBAR 未开）' } else { '' }))
   } else {
     Ln ('  官方状态: [注意] 读不到（' + $H.Status.Error + '）')
@@ -839,11 +972,13 @@ function Get-Verdict {
   $parts = New-Object System.Collections.ArrayList
   $rebarOn = ($H.Bar1 -eq 8192)
   if (-not $H.DevOk) { $ok = $false; [void]$parts.Add('未检测到 40HX 设备') }
-  if ($H.Unlocked -eq $true) { [void]$parts.Add('算力 已解锁') } elseif ($H.Unlocked -eq $false) { $ok = $false; [void]$parts.Add('算力 未解锁') } else { $ok = $false; [void]$parts.Add('算力 读不到') }
+  if ($H.DriverMissing) { $ok = $false; [void]$parts.Add('NVIDIA 驱动没起来（SS0/PCIe 读不到不能当 EFI 没跑）') }
+  if ($H.Unlocked -eq $true) { [void]$parts.Add('算力 已解锁') } elseif ($H.Unlocked -eq $false) { $ok = $false; if ($H.DriverMissing) { [void]$parts.Add('算力 未确认（驱动没起来）') } else { [void]$parts.Add('算力 未解锁') } } else { $ok = $false; [void]$parts.Add('算力 读不到') }
   if ($H.PcieMax -ge 3) { [void]$parts.Add('PCIe 最大 Gen' + $H.PcieMax + $(if ($H.LinkWidth -gt 0) { ' x' + $H.LinkWidth } else { '' })) } elseif ($H.PcieMax -ge 1) { $ok = $false; [void]$parts.Add('PCIe 最大 Gen' + $H.PcieMax + '（未到 Gen3）') } else { $ok = $false; [void]$parts.Add('PCIe 速率读不到') }
   if ($rebarOn) { [void]$parts.Add('ReBAR 8 GiB 已开') } elseif ($H.Bar1 -eq 64) { [void]$parts.Add('ReBAR 未开（BAR1 64 MiB，可选功能）') } elseif ($H.Bar1 -gt 0) { [void]$parts.Add('BAR1 ' + $H.Bar1 + ' MiB') } else { [void]$parts.Add('BAR1 读不到') }
   if ($H.TaskRegistered) { [void]$parts.Add('Gen3 任务 已注册') } else { $ok = $false; [void]$parts.Add('Gen3 任务 未注册') }
   if ($H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') { $ok = $false; [void]$parts.Add('设备状态码 ' + $H.DevCode) }
+  if ($H.EspBad.Count -gt 0) { $ok = $false; [void]$parts.Add('ESP EFI 与包内 v317 不一致') }
   if (@($H.Blockers).Count -gt 0) { $ok = $false; [void]$parts.Add('体检阻塞 ' + @($H.Blockers).Count + ' 项') }
   $sum = ($parts -join ' ／ ')
   if ($ok) {
@@ -874,6 +1009,8 @@ function Show-SetupHints {
     if ($H.DevCode -eq '28') { [void]$must.Add('设备状态码 = 28（没有匹配驱动）' + $(if ($H.IsSwapped) { ' → 用 DDU 卸载旧 NVIDIA/魔改驱动，再安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）；装好后运行 官方驱动收尾.cmd（自动修复 Gen3 + 显示输出）' } else { ' → 装回 1F0B 魔改驱动' })) }
     else { [void]$must.Add('设备状态码 = ' + $H.DevCode + '（43 = 驱动没起来）→ 设备管理器里「禁用设备→启用设备」，再【完全关机】再开机') }
   }
+  if ($H.DriverMissing) { [void]$must.Add('nvidia-smi 看不到显卡（NVIDIA 驱动没起来）→ 先修驱动：DDU 后只装一种与当前设备 ID 匹配的驱动（原生 1F0B 用 1F0B 驱动；官方驱动走 2/5 的 DEVID 流程）；驱动没起来时 unlocked=false/PCIe 读不到不能当 EFI 没跑的证据') }
+  if ($H.EspBad.Count -gt 0) { [void]$must.Add('ESP 上的解锁 EFI 与包内 v317 不一致（' + ($H.EspBad -join '，') + '）→ 按当前模式重新安装本包（原生 1/4，官方 2/5）覆盖两条路径；只跑「一键修复Gen3」会因 EFI 校验不一致而失败；混用过旧包/第三方解锁工具的先停用并清理') }
   if ($H.IsSwapped) { [void]$nice.Add('当前是官方驱动 + DEVID 模式（' + $H.DevId + '）；需要解锁 DP、DVI 输出口的，运行 官方驱动收尾.cmd（自动修复 Gen3、生成 V19 并迁移显示覆盖）') }
   elseif ($H.GpuDetected) { [void]$nice.Add('想改用官方驱动（不再用魔改驱动）：重跑本入口选 2（带 ReBAR）或 5（不带 ReBAR）开始 DEVID 流程；先把显示器接核显/备用输出，换 ID 后准备 DDU 和官方驱动') }
   if ($H.Above4G.State -eq 'no') { [void]$nice.Add('Above 4G Decoding 无证据 → 想开 ReBAR 就先在 BIOS 打开 Above 4G memory/Crypto Currency mining（必要时关 CSM）') }
@@ -918,14 +1055,21 @@ function Get-Advice {
   if ($H.IsSwapped -and $H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') {
     return @{ Recommended = 'r'; Why = '设备状态码 = ' + $H.DevCode + ' → 先修设备/驱动；装好官方驱动后运行 官方驱动收尾.cmd（自动修复 Gen3 + 显示输出）。' }
   }
-  if ($H.IsSwapped) {
+  if ($H.IsSwapped -and -not $H.DriverMissing -and $H.EspBad.Count -eq 0) {
     return @{ Recommended = '3'; Why = 'DEVID 已换 ID（' + $H.DevId + '，官方驱动）：选 3 只刷新 Gen3 注册表/任务并请求链路；不重装 EFI/驱动。' }
   }
   if ($H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') {
     return @{ Recommended = 'r'; Why = '设备管理器状态码 = ' + $H.DevCode + '（43 = 驱动没起来）→ 先按上面提示修好（设备管理器禁用→启用设备 / 完全关机再开机）再装。' }
   }
+  if ($H.DriverMissing) {
+    return @{ Recommended = 'r'; Why = 'nvidia-smi 看不到显卡（NVIDIA 驱动没起来）→ 先修驱动（DDU 后只装一种与当前设备 ID 匹配的驱动）；驱动没起来时 unlocked=false/PCIe 读不到不能当 EFI 没跑的证据。' }
+  }
   if ($H.Blockers.Count -gt 0) {
     return @{ Recommended = 'r'; Why = '体检有阻塞项（见上面红字）→ 先处理干净再装；最常见是 Secure Boot 没关。' }
+  }
+  if ($H.EspBad.Count -gt 0) {
+    $m = if ($H.IsSwapped) { if ($H.Bar1 -eq 8192) { '2' } else { '5' } } else { if ($H.Bar1 -eq 8192) { '1' } else { '4' } }
+    return @{ Recommended = $m; Why = 'ESP 上的解锁 EFI 与包内 v317 不一致（' + ($H.EspBad -join '，') + '）→ 用本包选项 ' + $m + ' 重装覆盖两条 EFI 路径；只跑 一键修复Gen3 会因 EFI 校验不一致而失败。' }
   }
   if ($H.Bar1 -eq 8192) {
     return @{ Recommended = '1'; Why = '本机 ReBAR 现在就开着（BAR1=8192 MiB）→ 原生模式选 1 保持现状；选 4 会关掉 ReBAR。' }
