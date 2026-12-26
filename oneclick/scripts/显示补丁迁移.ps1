@@ -294,7 +294,7 @@ try {
   }
   Say '[OK] 已启用 40HX 显示输出（DISPLAY.CFG 已写入；V19/16 个 RM 键已写入当前驱动类键；GSP 已关闭）' 'Green'
   Say '必须【完全关机】再开机（不是“重启”）；登录后等约 15 秒，双击 解锁状态检查.bat 或运行 40HXInstaller.exe -display-status 检查。' 'Yellow'
-  Say 'J1 DP 热插拔是迁移前 v317 的历史实测，v3.2.0 需复验；J5 DVI 口实际输出 HDMI 2.0 信号，接 HDMI 显示器需 DVI→HDMI 转接头。' 'Yellow'
+  Say 'J1 DP 出图/热插拔与 J5 DVI 输出已在 v3.2.0 验证正常；J5 DVI 口实际输出 HDMI 2.0 信号，接 HDMI 显示器需 DVI→HDMI 转接头。' 'Yellow'
   Say '回滚：运行 恢复显示设置.cmd（等价于 40HXInstaller.exe -display-disable）。' 'Gray'
   Say ('本次日志: ' + $script:Log) 'Gray'
   exit 0

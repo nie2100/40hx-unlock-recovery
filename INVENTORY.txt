@@ -1,7 +1,7 @@
 014ac1e5bd011b010934c7782de365e7       320  .gitattributes
 94b71abfc33ed961f3780ab526ed56cd      7466  LICENSE
-429d9398375de322fb37359354ba2ccf     34543  README.md
-70181f3ad2a7e61af72a37bd799c50a6     18220  THIRD_PARTY.md
+21052767de5b608fcad140a5fdc18b93     36522  README.md
+109219c8ccd09125f7a1f667771c2ac6     18339  THIRD_PARTY.md
 aa031f9a2089a7dfed24bcac9f591339      2594  archive/README.md
 cc4a3adb52affbf9789a2af60fc95836      1025  archive/oneclick-旧Gen2-20261219a/GSP体检.cmd
 041a1958ced3557eb9a3ee1913f7d973    223416  archive/oneclick-旧Gen2-20261219a/Install-40HXUnlock.ps1
@@ -318,8 +318,8 @@ d0e1d59162592f48968adc4704f34885      8911  archive/移出一键包-20261225/gen
 44a0aeba0f4fccce2819a7fd116bb5a7     17555  archive/移出一键包-20261225/gen3-custom-20261224b/source/core/src/rebar.rs
 94b71abfc33ed961f3780ab526ed56cd      7466  oneclick/LICENSE
 1b363ff47e420d47c96413a6c87c90fb      2184  oneclick/MBR转GPT.cmd
-3e43395f27655f2782d06006ebbe3db1     32570  oneclick/README.md
-70181f3ad2a7e61af72a37bd799c50a6     18220  oneclick/THIRD_PARTY.md
+c2c52133df2af25514d10aa6367ef8fa     33995  oneclick/README.md
+109219c8ccd09125f7a1f667771c2ac6     18339  oneclick/THIRD_PARTY.md
 094c0092b0e608109d5f1f9890517917   8804352  oneclick/payload/gen3/40HXInstaller.exe
 7519519f53384f124c5249f5e387a7d3      3771  oneclick/payload/gen3/EFI_RECOVERY.md
 109b4cd4117ce089770dc6b2f1710f58      8617  oneclick/payload/gen3/FORK_CHANGES.md
@@ -335,10 +335,10 @@ d382cd4e4de5104d50fd7d7a09503009      3766  oneclick/payload/gen3/verify_source.
 0205e4efe674ad963e1f480bc991f723      1279  oneclick/payload/vbios/LICENSE
 090ae7fb1096d79e7bde717dfb9f8c10      1192  oneclick/payload/vbios/README.txt
 80e184509fb5ba9b7b40c6095f37896f     10817  oneclick/scripts/MBR转GPT.ps1
-2153726613f4bd4915dc43621823c335    100301  oneclick/scripts/一键解锁40HX.ps1
+0ffdfbc03e25cd4125e463106d2cc6d7    100337  oneclick/scripts/一键解锁40HX.ps1
 046cd4a1d65d0b4ab9ebf89167e2f9ab     35130  oneclick/scripts/启用旧ReBAR-Gen3.ps1
-34b6ec25c2900929b80a8c1c54bcf916     14932  oneclick/scripts/收集EFI日志.ps1
-34b1386be08b75340c568bbc283fd089     19230  oneclick/scripts/显示补丁迁移.ps1
+5c3698b40d321ab41cac4a5315a66d05     15252  oneclick/scripts/收集EFI日志.ps1
+781a7dc40f7beeaa82426485621838a1     19228  oneclick/scripts/显示补丁迁移.ps1
 13800a6eb959b9d0d36aae0ac8489bf0     16425  oneclick/scripts/生成显示VBIOS.ps1
 4565b12117f993450e6231fe01f569cf     45169  oneclick/scripts/解锁状态检查.ps1
 6833c1622f2aa0c4f63c84956379e176      1417  oneclick/一键修复Gen3.cmd
@@ -347,7 +347,7 @@ d4659ef9050ffb32596f76577316c529      7941  oneclick/一键解锁40HX.bat
 4530ed4d6c0ab174d13be61f1e73a0cd      1897  oneclick/官方驱动收尾.cmd
 de92990cbd05169c049117b69c1d801a      1320  oneclick/恢复Gen3原引导.cmd
 406451a4a82cd11d05a4141bc8b4ddb5      1347  oneclick/恢复显示设置.cmd
-03a64ec88ead02f210cf52acdefa205d     18630  oneclick/排查指引.md
+012c2c4908f2da921fbd165619c6d8b7     19139  oneclick/排查指引.md
 56e05d8c96514b411b828a768a81b0ba       836  oneclick/收集EFI日志.cmd
 b9c8f8ef1de68e164d1f70e0866fc5a3      1559  oneclick/显示补丁迁移.cmd
 f274875413c0debea613e683a59eea24      2002  oneclick/生成显示VBIOS.cmd

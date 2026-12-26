@@ -174,6 +174,10 @@ try {
     Say '[OK] 已保存 40HX-status.txt' Green
   }
 
+  # -display-status 会自行挂载 ESP；先卸载采集器已挂载的 ESP，避免出现 Cannot mount the ESP。
+  $espDismounted = Dismount-EspDiag
+  if (-not $espDismounted) { Say '[注意] 采集器未能先卸载 ESP，display-status 可能无法挂载' Yellow }
+
   # 上游 v3.2.0 显示自检（只读；需管理员/已装驱动）。-silent 避免未启用显示时弹出模态框。
   $dispStatusDest = Join-Path $dest 'display-status.txt'
   try {
@@ -259,8 +263,8 @@ try {
   $packageLogs = Join-Path $script:Here 'logs'
   if (Test-Path -LiteralPath $packageLogs) {
     $sel = @(Get-ChildItem -LiteralPath $packageLogs -File -ErrorAction SilentlyContinue |
-      Where-Object { $_.Name -match '^(Gen3-|ReBAR-Chain-|40HX-GSP)' } |
-      Sort-Object LastWriteTime -Descending | Select-Object -First 6)
+      Where-Object { $_.Name -match '^(Gen3-|ReBAR-Chain-|40HX-GSP|显示补丁迁移-|Display-|显示VBIOS生成-)' } |
+      Sort-Object LastWriteTime -Descending | Select-Object -First 10)
     $localDest = Join-Path $dest 'package-latest-logs'
     New-Item -ItemType Directory -Force -Path $localDest | Out-Null
     foreach ($it in $sel) { Copy-Item -LiteralPath $it.FullName -Destination (Join-Path $localDest $it.Name) -Force -ErrorAction SilentlyContinue }

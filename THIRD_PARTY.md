@@ -15,8 +15,8 @@
 | 与旧 Gen2 的关系 | 2026-12-22 起，`一键解锁40HX.bat` / `scripts\一键解锁40HX.ps1` **改为调用 v3 Gen3 方案**。旧 Gen2 的 WinRing0/inpoutx64 路线不再被主入口使用；旧 OnlyEFI/旧 ReBAR 固件已移出当前包，仅保留仓库历史归档作来源记录，当前安装/回滚不再使用 |
 | Gen3 原理 | v3 Rust FULL EFI 在开机 Fuse 阶段清 Gen3 disable fuse shadow；v3.2.0 统一 Fuse 阶段还处理 RT、DEVID、ReBAR 与可选的显示输出；Windows 侧 `RMPcieLinkSpeed=0x5` + 登录任务 `40HX PCIe Gen3 Bring-up` 通过 `nvlddmkm` RM 请求 Gen3 x16；**不加载第三方内核驱动** |
 | ReBAR | v3.2.0 EFI 内置 ReBAR/8 GiB BAR1 策略，通过 `\EFI\40HX\REBAR.CFG` 开关；选项 1/2 用 v3.2.0 `-rebar` 启用，选项 4/5 用 `-norebar`；旧链/手动合并部署已退役，仅保留旧链回滚脚本 |
-| 官方驱动 + DEVID | v3.2.0 按有效 SM 数写 DEVID：36 SM→`1F07`（RTX 2070），34 SM→`1F06`（RTX 2060 SUPER）；#47 修复换 ID 后的 Gen3/端口发现问题。上游验证官方 621.01，本机历史版本验证 621.14 + 1F07 的 Gen3/显示/算力；迁移到 v3.2.0 后待实机复验 |
-| 显示输出（opt-in） | 上游 v3.2.0 的显示输出由 `DISPLAY.CFG` 与 `-display-enable`/`-display-enable-swap` 启用，会关闭 GSP；`display\*.py` 为上游参考脚本（MIT），随包附带。本包**不内置成品 VBIOS**；`scripts\显示补丁迁移.ps1` 优先通过系统 NVIDIA NvAPI 读取当前运行 VBIOS（或使用用户提供的原版），交给 `scripts\生成显示VBIOS.ps1` 生成 V19（见 0b 节），再调用上游安装器写 `DISPLAY.CFG`/显示类键并关闭 GSP。J1/J5 的实测是迁移前 v3.1.5 + v317 的结果，v3.2.0 待实机复验 |
+| 官方驱动 + DEVID | v3.2.0 按有效 SM 数写 DEVID：36 SM→`1F07`（RTX 2070），34 SM→`1F06`（RTX 2060 SUPER）；#47 修复换 ID 后的 Gen3/端口发现问题。上游验证官方 621.01，本机历史版本验证 621.14 + 1F07；2026-12-26 用 v3.2.0 #51 + 官方 621.47 + 1F07 复验 Gen3/显示/算力通过（本轮沿用 1F07，未重走完整 1F0B→1F07 换 ID） |
+| 显示输出（opt-in） | 上游 v3.2.0 的显示输出由 `DISPLAY.CFG` 与 `-display-enable`/`-display-enable-swap` 启用，会关闭 GSP；`display\*.py` 为上游参考脚本（MIT），随包附带。本包**不内置成品 VBIOS**；`scripts\显示补丁迁移.ps1` 优先通过系统 NVIDIA NvAPI 读取当前运行 VBIOS（或使用用户提供的原版），交给 `scripts\生成显示VBIOS.ps1` 生成 V19（见 0b 节），再调用上游安装器写 `DISPLAY.CFG`/显示类键并关闭 GSP。J1 DP（含热插拔）与 J5 DVI 输出已在 2026-12-26 用 v3.2.0 #51 复验（热插拔/J5 为现场确认） |
 
 > 因此“本包完全不调用厂商安装器”只适用于旧 Gen2 主线；新 Gen3 入口会调用本包内 v3.2.0 安装器。Gen3 依赖 v3 EFI，无法继续用旧 OnlyEFI 实现。
 
