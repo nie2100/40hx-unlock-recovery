@@ -1,13 +1,13 @@
 ﻿#Requires -Version 5.1
 # =============================================================================
-# 显示补丁迁移.ps1 —— 显示输出解锁（上游 v3.2.0 -display-enable/-display-enable-swap + 自动生成 V19）
-#   · 用于 1F0B 或 DEVID 换 ID（1F06/1F07）后启用显示输出；上游 v3.2.0 的显示门控是 opt-in，需要 DISPLAY.CFG
+# 显示补丁迁移.ps1 —— 显示输出解锁（上游 v3.2.1 -display-enable/-display-enable-swap + 自动生成 V19）
+#   · 用于 1F0B 或 DEVID 换 ID（1F06/1F07）后启用显示输出；上游 v3.2.1 的显示门控是 opt-in，需要 DISPLAY.CFG
 #   · 只接受 ASUS 40HX 设备（SUBSYS_88041043 或 HardwareID 含 CC_0302），不会误改真正的 RTX 2070/2060 SUPER
 #   · 不内置成品 VBIOS：优先通过 NvAPI 读取当前运行 VBIOS，自动生成 V19；也接受原版 40HX VBIOS 或已生成的 V19
 #   · 实际写入交给上游 40HXInstaller.exe：先 -display-disable 清除旧 profile，再写 V19/16 个 RM 键、关闭 GSP、设置 HDCP、DISPLAY.CFG 和注册表备份
-#   · 旧版 v317 显示补丁（类键含 vbios/RM 键但无上游备份）不能被 v3.2.0 覆盖；脚本会拒绝并提示先 DDU/重装当前驱动
+#   · 旧版 v317 显示补丁（类键含 vbios/RM 键但无上游备份）不能被 v3.2.1 覆盖；脚本会拒绝并提示先 DDU/重装当前驱动
 #   · 需要管理员；启用后必须完全关机再开机。回滚用 -Restore（等价 -display-disable）。
-# 原理与 V19 来源：cat3399/cmp40hx-display-unlock（MIT）；上游 v3.2.0 集成
+# 原理与 V19 来源：cat3399/cmp40hx-display-unlock（MIT）；上游 v3.2.1 集成
 # =============================================================================
 param(
   [string]$VbiosPath = '',
@@ -53,7 +53,7 @@ function Get-DisplayClassState {
 function Assert-PackageInstaller {
   if (-not (Test-Path -LiteralPath $script:Installer -PathType Leaf)) { Fail ('找不到 ' + $script:Installer + '；请重新解压完整包') }
   $sha = Get-Sha256Hex ([IO.File]::ReadAllBytes($script:Installer))
-  if ($sha -ne 'e91ff1e33a1a938b45a35cb0fba739884285dc2240a9d6e6d795d500d0aa861e') { Fail ('包内 40HXInstaller.exe 哈希不符: ' + $sha + '；请重新解压完整包') }
+  if ($sha -ne 'ce027cf04153b1026930a8f3a6b84af4845220919a1d4210e725c2cb2904bdf9') { Fail ('包内 40HXInstaller.exe 哈希不符: ' + $sha + '；请重新解压完整包') }
 }
 
 function Read-CurrentVbiosNvapi {
@@ -221,7 +221,7 @@ try {
   Say ('VBIOS: ' + $vbiosFull) 'Gray'
   Say ('大小: ' + $bytes.Length + ' 字节，SHA256: ' + $vbiosSha) 'Gray'
   if ($knownV19 -notcontains $vbiosSha) {
-    Fail ('这个 327KB ROM 不是上游 v3.2.0 接受的 V19（SHA256=' + $vbiosSha + '）；请用原版 VBIOS 生成 V19')
+    Fail ('这个 327KB ROM 不是上游 v3.2.1 接受的 V19（SHA256=' + $vbiosSha + '）；请用原版 VBIOS 生成 V19')
   }
 
   # 只选当前在位的 40HX 显示设备。有原生 1F0B 时只认原生；否则优先 ASUS SUBSYS_88041043，
@@ -256,11 +256,11 @@ try {
   else { Fail ('不支持的设备 ID: ' + $devId) }
   Say ('目标设备: ' + $target.InstanceId) 'Cyan'
   Say ('设备 ID: ' + $devId + '；将执行 40HXInstaller.exe ' + $action + '（会关闭 GSP）') 'Gray'
-  # v3.2.0 不会覆盖旧版显示配置。没有上游备份却存在 vbios/RM 键时，先拒绝而不是让安装器写到一半才失败。
+  # v3.2.1 不会覆盖旧版显示配置。没有上游备份却存在 vbios/RM 键时，先拒绝而不是让安装器写到一半才失败。
   $st0 = Get-DisplayClassState $target.InstanceId
   if ($st0.Error) { Fail ('无法检查当前显示类键，不能安全启用显示：' + $st0.Error) }
   if (-not $st0.Backup -and $st0.Blockers.Count -gt 0) {
-    Fail ('当前显示类键还保留旧版显示配置（' + $st0.ClassKey + '：' + ($st0.Blockers -join ', ') + '）；这通常是旧版 v317 显示补丁。v3.2.0 不能覆盖这些值，请先用 DDU 卸载并重装当前 NVIDIA 驱动（显示器接核显/备用输出），再再次运行对应的一键解锁入口自动收尾。')
+    Fail ('当前显示类键还保留旧版显示配置（' + $st0.ClassKey + '：' + ($st0.Blockers -join ', ') + '）；这通常是旧版 v317 显示补丁。v3.2.1 不能覆盖这些值，请先用 DDU 卸载并重装当前 NVIDIA 驱动（显示器接核显/备用输出），再再次运行对应的一键解锁入口自动收尾。')
   }
 
   if ($DryRun) { Say 'DryRun: 未调用安装器，未写 DISPLAY.CFG/注册表。' 'Yellow'; exit 0 }
@@ -281,7 +281,7 @@ try {
   $st1 = Get-DisplayClassState $target.InstanceId
   if ($st1.Error) { Fail ('还原旧显示设置后无法检查显示类键：' + $st1.Error) }
   if ($st1.Blockers.Count -gt 0) {
-    Fail ('还原旧显示设置后，类键仍有 v3.2.0 不能覆盖的值（' + $st1.ClassKey + '：' + ($st1.Blockers -join ', ') + '）。请用 DDU 卸载并重装当前 NVIDIA 驱动后再启用显示。')
+    Fail ('还原旧显示设置后，类键仍有 v3.2.1 不能覆盖的值（' + $st1.ClassKey + '：' + ($st1.Blockers -join ', ') + '）。请用 DDU 卸载并重装当前 NVIDIA 驱动后再启用显示。')
   }
 
   Assert-PackageInstaller
@@ -299,13 +299,13 @@ try {
     $hint = ''
     if ($dispOut -match '(?i)refusing to overwrite existing') { $hint = '旧版显示配置仍在当前类键（vbios/RM 键）；请先用 DDU 卸载并重装当前 NVIDIA 驱动，再运行本工具。' }
     elseif ($dispOut -match '(?i)Restore the previous profile|display-disable') { $hint = '显示输出已经启用过；先运行 恢复显示设置.cmd（-display-disable）再重试。' }
-    elseif ($dispOut -match '(?i)Update FULL EFI|EFI at .* differs|Fuse') { $hint = 'ESP 上的 EFI 不是当前 v3.2.0：先用对应的一键解锁入口重新部署本包，再启用显示。' }
+    elseif ($dispOut -match '(?i)Update FULL EFI|EFI at .* differs|Fuse') { $hint = 'ESP 上的 EFI 不是当前 v3.2.1：先用对应的一键解锁入口重新部署本包，再启用显示。' }
     elseif ($dispOut -match '(?i)does not match this command') { $hint = '当前设备 ID 与命令不匹配；确认 DEVID 状态后重试。' }
     Fail ('安装器显示命令失败（exit=' + $code + '）。' + $hint + ' 日志: ' + $dispLog)
   }
   Say '[OK] 已启用 40HX 显示输出（DISPLAY.CFG 已写入；V19/16 个 RM 键已写入当前驱动类键；GSP 已关闭）' 'Green'
   Say '必须【完全关机】再开机（不是“重启”）；登录后等约 15 秒，双击 解锁状态检查.bat 或运行 40HXInstaller.exe -display-status 检查。' 'Yellow'
-  Say 'J1 DP 出图/热插拔与 J5 DVI 输出已在 v3.2.0 验证正常；J5 DVI 口实际输出 HDMI 2.0 信号，接 HDMI 显示器需 DVI→HDMI 转接头。' 'Yellow'
+  Say 'J1 DP 出图/热插拔与 J5 输出已在实测验证正常；J5 物理 DVI 但实际输出 HDMI 2.0b，直插 DVI 显示器无图属预期；DVI 显示器用 J1 DP→DVI 主动式或 DP→VGA，J5 用 DVI→HDMI 无源转接头。' 'Yellow'
   Say '回滚：运行 恢复显示设置.cmd（等价于 40HXInstaller.exe -display-disable）。' 'Gray'
   Say ('本次日志: ' + $script:Log) 'Gray'
   exit 0

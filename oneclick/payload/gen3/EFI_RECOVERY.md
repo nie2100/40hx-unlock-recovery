@@ -26,7 +26,7 @@ identify the correct partition and loader before writing anything.
 
 ## Remove 40HX Unlock from Windows
 
-Run `一键卸载.cmd` as Administrator after checking the fallback file
+Run `40HXUninstaller.exe` as Administrator after checking the fallback file
 below. If another boot manager has replaced the fallback since installation,
 **stop before running EFI cleanup**. The uninstaller checks for conflicting
 files and refuses backups that it recognizes as a Rust unlock image. On a

@@ -8,8 +8,10 @@ rem 一键解锁40HX（原生DEVID-装魔改驱动）.bat
 rem   入口：原生 1F0B / 装魔改驱动；首次部署后，装好 1F0B 魔改驱动再次运行本入口 = 自动收尾
 rem   选项 1：算力 + Gen3 + RT/光追 + 开核SM（仅非缺陷）+ 7-Gate 显示探针 + ReBAR 8GiB
 rem   选项 2：同上，不启用 ReBAR
+rem   选项 3：算力 + Gen2-only + RT/光追 + 开核SM（仅非缺陷）+ 7-Gate 显示探针 + ReBAR 8GiB
+rem   选项 4：同上，不启用 ReBAR（Gen3 若蓝屏/掉卡，选 3 或 4）
 rem   实现：scripts\一键解锁40HX.ps1 -Route native
-rem   可带参数：1（带 ReBAR）/ 2（不启用 ReBAR）/ force
+rem   可带参数：1/2 = Gen3（带/不带 ReBAR）；3/4 = Gen2-only（带/不带 ReBAR）；force
 rem ============================================================================
 if not exist "%~dp0scripts\一键解锁40HX.ps1" goto nops
 if /i "%~1"=="elevated" shift
@@ -31,6 +33,8 @@ exit /b 0
 set "ARG=-Route native"
 if /i "%~1"=="1" set "ARG=%ARG% -Choice 1"
 if /i "%~1"=="2" set "ARG=%ARG% -Choice 2"
+if /i "%~1"=="3" set "ARG=%ARG% -Choice 3"
+if /i "%~1"=="4" set "ARG=%ARG% -Choice 4"
 if /i "%~1"=="force" set "ARG=%ARG% -Force"
 if /i "%~2"=="force" set "ARG=%ARG% -Force"
 echo ============================================================

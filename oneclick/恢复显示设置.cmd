@@ -1,6 +1,6 @@
 @echo off
 rem 40HX 恢复显示设置（等价 40HXInstaller.exe -display-disable）
-rem 清除 DISPLAY.CFG，并恢复显示输出开启前的驱动类键 / GSP / HDCP 设置；不动 EFI / 算力 / Gen3。
+rem 清除 DISPLAY.CFG，并恢复显示输出开启前的驱动类键 / GSP / HDCP 设置；不动 EFI / 算力 / PCIe。
 chcp 936 >nul 2>&1
 setlocal
 cd /d "%~dp0"
@@ -17,7 +17,7 @@ echo ============================================================
 echo   CMP 40HX 恢复显示设置（会弹 UAC）
 echo ============================================================
 echo   清除显示输出启用状态（DISPLAY.CFG），并恢复之前的驱动类键 / GSP / HDCP。
-echo   不会卸载 EFI / 算力 / Gen3 设置。
+echo   不会卸载 EFI / 算力 / PCIe 设置。
 set "HXSELF=%~f0"
 powershell -NoProfile -Command "Start-Process -FilePath $env:HXSELF -ArgumentList elevated -Verb RunAs"
 exit /b 0

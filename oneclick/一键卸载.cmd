@@ -1,5 +1,5 @@
 @echo off
-rem 40HX 卸载入口（v3 Gen3）
+rem 40HX 卸载入口（v3.2.1 / PCIe Gen3+Gen2-only）
 rem 2026-12-25f：改由主脚本调用 40HXInstaller.exe -uninstall（不再需要单独的 40HXUninstaller.exe）。
 chcp 936 >nul 2>&1
 setlocal EnableDelayedExpansion
@@ -10,9 +10,9 @@ if not exist "%~dp0scripts\一键解锁40HX.ps1" goto nops1
 rem 提权后的子进程带 elevated 标记；标记之后的流程不再重复询问
 if /i "%~1"=="elevated" goto after_prompt
 echo ============================================================
-echo   CMP 40HX 一键卸载（算力 + PCIe Gen3 + ReBAR）
+echo   CMP 40HX 一键卸载（算力 + PCIe Gen3/Gen2-only + ReBAR）
 echo ============================================================
-echo   会移除：v3 解锁 EFI、固件启动项、算力/Gen3 设置与任务、
+echo   会移除：v3 解锁 EFI、固件启动项、算力/PCIe 设置与任务、
 echo           ReBAR 策略、旧 Gen2 任务/驱动，并清理旧 Gen2 ReBAR 启动项。
 echo   官方驱动 + DEVID 模式：卸载流程会删除 DEVID.CFG；下次开机 ID 回到 1F0B，需重装 1F0B 驱动。
 echo   如果启用过显示输出（DISPLAY.CFG），安装器会尝试恢复显示设置。

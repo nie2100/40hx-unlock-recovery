@@ -1,12 +1,13 @@
 @echo off
-rem 40HX PCIe Gen3 Windows 侧设置修复（RMPcieLinkSpeed=0x5 + Gen3 登录任务）
-rem 用法：驱动更新/重装或换插槽后类键重建，导致只有 Gen2、Gen3 任务异常或 RMPcieLinkSpeed 不对时运行。
-rem 只修 Windows 侧 Gen3（RMPcieLinkSpeed=0x5 + 重建/触发登录任务）；不改 EFI、DEVID、ReBAR、显示输出。
-rem 需要管理员运行，且 ESP 上必须是当前 v3.2.0 EFI（旧版/v317 请先用对应的一键解锁入口重新部署）。
+rem 40HX PCIe Windows 侧设置修复（按当前模式：Gen3 或 Gen2-only；不会切换模式）
+rem 用法：驱动更新/重装或换插槽后类键重建，导致 PCIe 任务异常或策略不完整时运行。
+rem 只修 Windows 侧 PCIe（Gen3 写 0x5 + 任务 -gen3；Gen2-only 清 0x5 + 任务 -gen2-only）；不改 EFI、DEVID、ReBAR、显示输出。
+rem 若当前是 Gen3 且进系统蓝屏/掉卡：启动时选原 Windows 启动项（不跑 40HX EFI）进入系统，再运行 降级到GEN2.cmd；不要用本脚本切回 Gen3。
+rem 需要管理员运行，且 ESP 上必须是当前 v3.2.1 EFI（旧版/v317 请先用对应的一键解锁入口重新部署）。
 chcp 936 >nul 2>&1
 setlocal
 cd /d "%~dp0"
-title 40HX 一键修复 PCIe Gen3
+title 40HX 一键修复 PCIe（按当前模式）
 if not exist "%~dp0scripts\一键解锁40HX.ps1" goto nops1
 if /i "%~1"=="elevated" shift
 fltmc >nul 2>&1
@@ -16,14 +17,15 @@ goto run
 
 :elevate
 echo ============================================================
-echo   CMP 40HX 一键修复 PCIe Gen3（会弹 UAC）
+echo   CMP 40HX 一键修复 PCIe（按当前模式）（会弹 UAC）
 echo ============================================================
-echo   只修复 Windows 侧 Gen3 设置；v3.2.0 安装器会校验 ESP 上的 EFI 但不重写，不改算力 EFI/启动项/ReBAR。需要 ESP 上是 v3.2.0 EFI。
+echo   只修复 Windows 侧 PCIe（按当前模式，不切换 Gen3/Gen2-only）；v3.2.1 安装器会校验 ESP 上的 EFI 但不重写，不改算力 EFI/启动项/ReBAR。
 set "HXSELF=%~f0"
 powershell -NoProfile -Command "Start-Process -FilePath $env:HXSELF -ArgumentList elevated -Verb RunAs"
 exit /b 0
 
 :run
+echo   注意：本脚本按当前 PCIe 模式修复；若当前是 Gen3 且曾蓝屏/掉卡，请关闭本窗口并改用 降级到GEN2.cmd。
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\一键解锁40HX.ps1" -Choice 3
 set "RC=%ERRORLEVEL%"
 echo.

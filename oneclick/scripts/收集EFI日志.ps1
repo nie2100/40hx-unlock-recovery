@@ -145,7 +145,7 @@ try {
   if (Test-Path -LiteralPath $pkgEfi) {
     try {
       $ph = (Get-FileHash -LiteralPath $pkgEfi -Algorithm SHA256).Hash.ToLower()
-      [void]$hashLines.Add(('EXPECTED  v3.2.0  {0}  payload\gen3\files\40HXUNLK.EFI' -f $ph))
+      [void]$hashLines.Add(('EXPECTED  v3.2.1  {0}  payload\gen3\files\40HXUNLK.EFI' -f $ph))
     } catch { }
   }
   $hashLines | Set-Content -LiteralPath (Join-Path $dest 'hashes.txt') -Encoding UTF8
@@ -178,7 +178,7 @@ try {
   $espDismounted = Dismount-EspDiag
   if (-not $espDismounted) { Say '[注意] 采集器未能先卸载 ESP，display-status 可能无法挂载' Yellow }
 
-  # 上游 v3.2.0 显示自检（只读；需管理员/已装驱动）。-silent 避免未启用显示时弹出模态框。
+  # 上游 v3.2.1 显示自检（只读；需管理员/已装驱动）。-silent 避免未启用显示时弹出模态框。
   $dispStatusDest = Join-Path $dest 'display-status.txt'
   try {
     if (-not (Test-Path -LiteralPath $inst)) {

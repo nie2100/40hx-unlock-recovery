@@ -2,12 +2,12 @@
 # =============================================================================
 # 解锁状态检查.ps1 —— CMP 40HX 解锁状态检查（只读，不写硬件）
 #   · 算力解锁（SS0，unlocked=true）        · 算力实测（CUDA FP32/FP16/Tensor/显存带宽）
-#   · PCIe 链路（Gen3 x16）                 · PCIe 速度检测（实测 H2D/D2H 带宽）
-#   · ReBAR 8 GiB（BAR1）                   · Gen3 登录任务 / RMPcieLinkSpeed / 设备状态码
-#   · 视频输出口硬件能力（NVAPI allOut / 连接 / EDID；不等同于 v3.2.0 已启用 DISPLAY.CFG）
+#   · PCIe 链路（Gen2 或 Gen3 x16，按所选模式）   · PCIe 速度检测（实测 H2D/D2H 带宽）
+#   · ReBAR 8 GiB（BAR1）                   · PCIe 登录任务（Gen3 或 Gen2-only）/ RMPcieLinkSpeed / 设备状态码
+#   · 视频输出口硬件能力（NVAPI allOut / 连接 / EDID；不等同于 v3.2.1 已启用 DISPLAY.CFG）
 # 颜色：解锁成功项 = 绿色；未解锁/未达标项 = 红色；未开启/未实测项（含可选显示输出未解锁）= 黄色
-# 退出码：0 = 核心项全绿（算力 + PCIe Gen3）；2 = 有未解锁/未达标项；3 = 只读到部分信息
-# 需要管理员：Gen3 任务在非管理员下会被读成未注册（误报）；从 解锁状态检查.bat 启动会自动请求 UAC。
+# 退出码：0 = 核心项全绿（算力 + PCIe 当前模式达标 + 对应任务）；2 = 有未解锁/未达标项；3 = 只读到部分信息
+# 需要管理员：PCIe 任务在非管理员下会被读成未注册（误报）；从 解锁状态检查.bat 启动会自动请求 UAC。
 # =============================================================================
 $ErrorActionPreference = 'Continue'
 $script:ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
@@ -42,13 +42,13 @@ function Get-OutputMaskNames([long]$Mask) {
 
 Say ''
 Say '============================================================' 'Cyan'
-Say '           40HX 解锁状态检查（算力 / Gen3 / ReBAR / 显示输出）' 'Cyan'
+Say '           40HX 解锁状态检查（算力 / PCIe / ReBAR / 显示输出）' 'Cyan'
 Say '============================================================' 'Cyan'
 $isAdmin = Test-Admin
-if ($isAdmin) { Say '  管理员: 是' 'Gray' } else { Say '  管理员: 否（Gen3 任务可能被误读成未注册；请用 解锁状态检查.bat 启动以自动请求管理员）' 'Yellow' }
+if ($isAdmin) { Say '  管理员: 是' 'Gray' } else { Say '  管理员: 否（PCIe 任务可能被误读成未注册；请用 解锁状态检查.bat 启动以自动请求管理员）' 'Yellow' }
 
 # ---------------------------------------------------------------- v3 状态
-$st = @{ Available = $false; Gpu = $false; Unlocked = $null; PcieCur = -1; PcieMax = -1; Width = -1; Bar1 = -1; TaskReg = $null; RmPcie = ''; SecureBoot = $null }
+$st = @{ Available = $false; Gpu = $false; Unlocked = $null; PcieCur = -1; PcieMax = -1; Width = -1; Bar1 = -1; TaskReg = $null; TaskTarget = -1; TaskAction = ''; RmPcie = ''; SecureBoot = $null }
 $inst = Join-Path $script:Here 'payload\gen3\40HXInstaller.exe'
 if (Test-Path -LiteralPath $inst) {
   $tmp = Join-Path $env:TEMP ('40hx_state_' + $PID + '.txt')
@@ -62,8 +62,10 @@ if (Test-Path -LiteralPath $inst) {
       if ($m.Success) { $st.Gpu = ($m.Groups[1].Value -eq 'true'); $st.Available = $true }
       $m = [regex]::Match($t, '(?im)^\s*RMPcieLinkSpeed:\s*(.+?)\s*$')
       if ($m.Success) { $st.RmPcie = $m.Groups[1].Value.Trim() }
-      $m = [regex]::Match($t, '(?im)^\s*Gen3 task \(40HX PCIe Gen3 Bring-up\):\s*registered=(true|false)')
+      $m = [regex]::Match($t, '(?im)^\s*(?:Gen3 task|PCIe task) \(40HX PCIe Gen3 Bring-up\):\s*registered=(true|false)')
       if ($m.Success) { $st.TaskReg = ($m.Groups[1].Value -eq 'true') }
+      $m = [regex]::Match($t, '(?im)^\s*PCIe logon target \(0 = unavailable\):\s*(\d+)')
+      if ($m.Success) { $st.TaskTarget = [int]$m.Groups[1].Value }
       $m = [regex]::Match($t, '(?im)^\s*GPU\s+\S+:\s+PCIe Gen(\d+) x(\d+) \(max Gen(\d+)\)')
       if ($m.Success) { $st.PcieCur = [int]$m.Groups[1].Value; $st.Width = [int]$m.Groups[2].Value; $st.PcieMax = [int]$m.Groups[3].Value }
       $m = [regex]::Match($t, '(?im)^\s*GPU\s+\S+:.*?BAR1\s+(\d+)\s+MiB')
@@ -73,6 +75,16 @@ if (Test-Path -LiteralPath $inst) {
     }
     try { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } catch { }
   } catch { }
+}
+try {
+  $to = Get-ScheduledTask -TaskName '40HX PCIe Gen3 Bring-up' -ErrorAction SilentlyContinue
+  if ($to) { $st.TaskAction = ((@($to.Actions) | ForEach-Object { [string]$_.Execute + ' ' + [string]$_.Arguments }) -join ' ') }
+} catch { }
+$policyMode = 'unknown'
+if ($st.TaskReg -eq $true) {
+  $act = [string]$st.TaskAction
+  if (($st.TaskTarget -eq 2 -or $st.TaskTarget -le 0) -and ($act -match '(?i)-gen2-only' -or ($st.TaskTarget -eq 2 -and $act -eq '')) -and ($st.RmPcie -notmatch '(?i)0x5|^5$|0x05')) { $policyMode = 'gen2' }
+  elseif (($st.TaskTarget -eq 3 -or $st.TaskTarget -le 0) -and ($act -match '(?i)-gen3(\s|$)' -or ($st.TaskTarget -eq 3 -and $act -eq '')) -and ($st.RmPcie -match '(?i)0x5|^5$|0x05')) { $policyMode = 'gen3' }
 }
 
 # ---------------------------------------------------------------- nvidia-smi 兜底（名称/驱动/显存/BAR1）
@@ -137,7 +149,7 @@ Say '==== 设备 / 驱动 ====' 'Cyan'
 if ($smiOk) {
   Item 'INFO' '显卡' ($gpuName + $(if ($drv) { '   驱动 ' + $drv } else { '' }))
 } elseif ($devPresent) {
-  Item 'NG' 'NVIDIA 驱动' ('没起来（' + $driverMissingTxt + '）：卡能在设备管理器看到，但没有 nvlddmkm/RM，Gen3 链路训练和 CUDA 实测都跑不了。先修驱动（DDU 后只装一种与当前设备 ID 匹配的驱动），不要先归因 EFI/Gen3')
+  Item 'NG' 'NVIDIA 驱动' ('没起来（' + $driverMissingTxt + '）：卡能在设备管理器看到，但没有 nvlddmkm/RM，PCIe 链路训练和 CUDA 实测都跑不了。先修驱动（DDU 后只装一种与当前设备 ID 匹配的驱动），不要先归因 EFI/PCIe')
 } else {
   Item 'NG' '显卡' '没检测到 CMP 40HX（卡不在位 / 驱动没装 / 设备被禁用）'
 }
@@ -165,9 +177,10 @@ elseif ($st.Unlocked -eq $false -and $driverMissing) { Item 'OFF' '算力解锁 
 elseif ($st.Unlocked -eq $false) { Item 'NG' '算力解锁 (SS0)' 'unlocked=false —— 未解锁（完全关机再开机，让解锁 EFI 跑一次）' }
 else { Item 'OFF' '算力解锁 (SS0)' '读不到（看下面算力实测）' }
 
-if ($st.PcieMax -ge 3 -and $st.Width -ge 16) { Item 'OK' 'PCIe 链路' ('当前 Gen' + $st.PcieCur + ' x' + $st.Width + ' / 最大 Gen' + $st.PcieMax + ' x' + $st.Width) }
-elseif ($st.PcieMax -ge 3) { Item 'NG' 'PCIe 链路' ('当前 Gen' + $st.PcieCur + ' x' + $st.Width + ' / 最大 Gen' + $st.PcieMax + ' x' + $st.Width + ' —— Gen3 到了但宽度不是 x16（插槽/延长线/转接卡）') }
-elseif ($st.PcieMax -ge 1) { Item 'NG' 'PCIe 链路' ('当前 Gen' + $st.PcieCur + ' x' + $st.Width + ' / 最大 Gen' + $st.PcieMax + ' —— 没到 Gen3（看 Gen3 任务/BIOS/EFI）') }
+$needGen = if ($policyMode -eq 'gen3') { 3 } else { 2 }
+if ($st.PcieMax -ge $needGen -and $st.Width -ge 16) { Item 'OK' 'PCIe 链路' ('当前 Gen' + $st.PcieCur + ' x' + $st.Width + ' / 最大 Gen' + $st.PcieMax + ' x' + $st.Width + '（目标 Gen' + $needGen + '）') }
+elseif ($st.PcieMax -ge 2) { Item 'NG' 'PCIe 链路' ('当前 Gen' + $st.PcieCur + ' x' + $st.Width + ' / 最大 Gen' + $st.PcieMax + ' x' + $st.Width + ' —— 没到目标 Gen' + $needGen + ' 或宽度不是 x16（插槽/延长线/转接卡）') }
+elseif ($st.PcieMax -ge 1) { Item 'NG' 'PCIe 链路' ('当前 Gen' + $st.PcieCur + ' x' + $st.Width + ' / 最大 Gen' + $st.PcieMax + ' —— 没到 Gen2（看 PCIe 任务/BIOS/EFI）') }
 else { Item 'OFF' 'PCIe 链路' $(if ($driverMissing) { '读不到（NVIDIA 驱动没起来；先修驱动）' } else { '读不到' }) }
 
 if ($st.Bar1 -eq 8192) { Item 'OK' 'ReBAR 8 GiB' '已开启（BAR1 = 8192 MiB）' }
@@ -175,13 +188,23 @@ elseif ($st.Bar1 -eq 64) { Item 'OFF' 'ReBAR 8 GiB' '未开启（BAR1 = 64 MiB�
 elseif ($st.Bar1 -gt 0) { Item 'OFF' 'ReBAR 8 GiB' ('BAR1 = ' + $st.Bar1 + ' MiB') }
 else { Item 'OFF' 'ReBAR 8 GiB' '读不到' }
 
-if ($st.TaskReg -eq $true) { Item 'OK' 'Gen3 任务' '已注册（40HX PCIe Gen3 Bring-up）' }
-elseif ($st.TaskReg -eq $false) { Item 'NG' 'Gen3 任务' '未注册 —— 运行 一键修复Gen3.cmd；或再次运行对应的一键解锁入口自动收尾（首次部署走对应入口）' }
-else { Item 'OFF' 'Gen3 任务' '读不到（需管理员 / v3 状态不可用）' }
+if ($policyMode -eq 'gen2') { Item 'OK' 'PCIe 登录任务' '已注册，Gen2-only 动作 -gen2-only（历史任务名 40HX PCIe Gen3 Bring-up）' }
+elseif ($policyMode -eq 'gen3') { Item 'OK' 'PCIe 登录任务' '已注册，Gen3 动作 -gen3（部分卡/平台会 0x40 掉驱动或进系统蓝屏；如遇请用 降级到GEN2.cmd）' }
+elseif ($st.TaskReg -eq $true) { Item 'NG' 'PCIe 登录任务' ('策略与动作/注册表不一致（target=' + $st.TaskTarget + '；动作=' + $st.TaskAction + '；RMPcieLinkSpeed=' + $st.RmPcie + '）—— 运行 一键修复PCIe.cmd') }
+elseif ($st.TaskReg -eq $false) { Item 'NG' 'PCIe 登录任务' '未注册 —— 运行 一键修复PCIe.cmd；或再次运行对应的一键解锁入口自动收尾（首次部署走对应入口）' }
+else { Item 'OFF' 'PCIe 登录任务' '读不到（需管理员 / v3 状态不可用）' }
 
-if ($st.RmPcie -match '0x5|^5$|0x05') { Item 'OK' 'RMPcieLinkSpeed' ($st.RmPcie + '（Gen3 请求）') }
-elseif ($st.RmPcie) { Item 'NG' 'RMPcieLinkSpeed' ($st.RmPcie + ' —— 应为 0x5（跑 一键修复Gen3.cmd）') }
-else { Item 'OFF' 'RMPcieLinkSpeed' '读不到' }
+if ($policyMode -eq 'gen3') {
+  if ($st.RmPcie -match '0x5|^5$|0x05') { Item 'OK' 'RMPcieLinkSpeed' ($st.RmPcie + '（Gen3 策略）') }
+  else { Item 'NG' 'RMPcieLinkSpeed' ($st.RmPcie + '（Gen3 期望 0x5）') }
+} elseif ($policyMode -eq 'gen2') {
+  if ($st.RmPcie -match '0x5|^5$|0x05') { Item 'NG' 'RMPcieLinkSpeed' ($st.RmPcie + '（Gen2-only 不应保留 0x5）—— 运行 降级到GEN2.cmd') }
+  elseif ($st.RmPcie -eq 'absent') { Item 'OK' 'RMPcieLinkSpeed' 'absent（Gen2-only 正常）' }
+  elseif ($st.RmPcie) { Item 'OK' 'RMPcieLinkSpeed' ($st.RmPcie + '（非 0x5；Gen2-only 不需要该键）') }
+  else { Item 'OFF' 'RMPcieLinkSpeed' '读不到' }
+} else {
+  if ($st.RmPcie) { Item 'INFO' 'RMPcieLinkSpeed' $st.RmPcie } else { Item 'OFF' 'RMPcieLinkSpeed' '读不到' }
+}
 
 # ---------------------------------------------------------------- 显示输出解锁（NVAPI）
 $disp = @{ Ok = $false; Err = ''; Name = ''; DevId = ''; AllOut = -1; Conn = -1; Active = -1; EdidOk = -1; ConnErr = 0; ActErr = 0 }
@@ -335,13 +358,13 @@ public static class NvApiDisplayReader {
   }
 }
 Say ''
-Say '==== 显示输出能力（NVAPI；v3.2.0 开关为 DISPLAY.CFG）====' 'Cyan'
+Say '==== 显示输出能力（NVAPI；v3.2.1 开关为 DISPLAY.CFG）====' 'Cyan'
 if ($disp.Ok) {
   $allOut = $disp.AllOut
   if (($allOut -band 0x500) -ne 0) {
-    Item 'OK' 'NVAPI 输出能力' ('allOut=0x' + $allOut.ToString('x') + ' —— 硬件输出能力已解锁（' + (Get-OutputMaskNames $allOut) + '）；v3.2.0 显示 profile 需另行确认')
+    Item 'OK' 'NVAPI 输出能力' ('allOut=0x' + $allOut.ToString('x') + ' —— 硬件输出能力已解锁（' + (Get-OutputMaskNames $allOut) + '）；v3.2.1 显示 profile 需另行确认')
   } else {
-    Item 'OFF' 'NVAPI 输出能力' ('allOut=0x' + $allOut.ToString('x') + ' —— 未解锁（锁定时通常为 0x1；v3.2.0 显示输出需 DISPLAY.CFG opt-in：首次部署时选择启用显示，装好驱动后再次运行对应入口自动收尾（生成 V19 并关闭 GSP）；之后完全关机再开机；不接显示器可忽略）')
+    Item 'OFF' 'NVAPI 输出能力' ('allOut=0x' + $allOut.ToString('x') + ' —— 未解锁（锁定时通常为 0x1；v3.2.1 显示输出需 DISPLAY.CFG opt-in：首次部署时选择启用显示，装好驱动后再次运行对应入口自动收尾（生成 V19 并关闭 GSP）；之后完全关机再开机；不接显示器可忽略）')
   }
   $conn = $disp.Conn
   $act = $disp.Active
@@ -350,7 +373,7 @@ if ($disp.Ok) {
   $actTxt = if ($act -ge 0) { 'active=0x' + $act.ToString('x') + '（' + (Get-OutputMaskNames $act) + '）' } else { 'active=读不到（NvAPI 返回 ' + $disp.ActErr + '）' }
   Item 'INFO' '视频输出口连接' ($connTxt + ' / ' + $actTxt + ' / EDID 可读=0x' + $ed.ToString('x') + '（' + (Get-OutputMaskNames $ed) + '）')
   Item 'INFO' 'NvAPI 设备' ($disp.Name + '（' + $disp.DevId + '）')
-  Item 'INFO' 'v3.2.0 显示 profile' '本脚本不读取 DISPLAY.CFG；启用/重做显示运行 显示补丁迁移.cmd，验收用 40HXInstaller.exe -display-status'
+  Item 'INFO' 'v3.2.1 显示 profile' '本脚本不读取 DISPLAY.CFG；启用/重做显示运行 显示补丁迁移.cmd，验收用 40HXInstaller.exe -display-status'
 } else {
   Item 'OFF' 'NVAPI 输出能力' ('读不到（' + $disp.Err + '）；需要显示时先确认 40HX 驱动正常，再运行 显示补丁迁移.cmd（V19 + -display-enable；会关闭 GSP）')
 }
@@ -429,12 +452,16 @@ if ($bench.Ok) {
   else { Item 'NG' '算力检查（实测）' ('SM ' + $bench.SM + ' / FP32 ' + $bench.FP32.ToString('F2') + ' TFLOPS / FP16 ' + $bench.FP16.ToString('F2') + ' / Tensor ' + $bench.TC.ToString('F2') + ' / 显存 ' + $bench.VRAM.ToString('F1') + ' GB/s —— 低于满血基线（FP32≥7.0 FP16≥13 Tensor≥40 显存≥330）') }
   $bw = [Math]::Max($bench.H2D, $bench.D2H)
   $bwTxt = ('H2D ' + $bench.H2D.ToString('F2') + ' GB/s / D2H ' + $bench.D2H.ToString('F2') + ' GB/s')
-  if ($bw -ge 9.0) { Item 'OK' 'PCIe 速度检测（实测）' ($bwTxt + ' → Gen3 x16 达标') }
-  elseif ($bw -ge 5.0) { Item 'NG' 'PCIe 速度检测（实测）' ($bwTxt + ' → 只有 Gen2 档（未到 Gen3；看 Gen3 任务/BIOS/EFI）') }
-  else { Item 'NG' 'PCIe 速度检测（实测）' ($bwTxt + ' → 只有 Gen1 档（未解锁）') }
-  $script:Res.Bench = ($cOk -and $bw -ge 9.0)
+  $bwNeed = if ($policyMode -eq 'gen3') { 9.0 } else { 5.0 }
+  if ($bw -ge 9.0) { Item 'OK' 'PCIe 速度检测（实测）' ($bwTxt + $(if ($policyMode -eq 'gen3') { ' → Gen3 档达标' } else { ' → Gen3 档（超过 Gen2-only 目标）' })) }
+  elseif ($bw -ge 5.0) {
+    if ($policyMode -eq 'gen3') { Item 'NG' 'PCIe 速度检测（实测）' ($bwTxt + ' → 只有 Gen2 档（Gen3 目标未达标）') }
+    else { Item 'OK' 'PCIe 速度检测（实测）' ($bwTxt + ' → Gen2 档 x16（Gen2-only 目标）') }
+  }
+  else { Item 'NG' 'PCIe 速度检测（实测）' ($bwTxt + ' → 只有 Gen1 档（PCIe 解锁未生效？）') }
+  $script:Res.Bench = ($cOk -and $bw -ge $bwNeed)
   $script:Res.Compute = $cOk
-  $script:Res.Bw = ($bw -ge 9.0)
+  $script:Res.Bw = ($bw -ge $bwNeed)
 } else {
   $benchWhy = if ($driverMissing) { 'NVIDIA 驱动没起来（' + $driverMissingTxt + '）' } elseif ($bench.Err) { $bench.Err } else { 'CUDA 初始化失败 / 无输出（驱动没起来？）' }
   Item 'OFF' '算力检查（实测）' ('未实测：' + $benchWhy)
@@ -445,19 +472,21 @@ if ($bench.Ok) {
 # ---------------------------------------------------------------- 结论
 Say ''
 Say '==== 结论 ====' 'Cyan'
-$stateOk = ($st.Unlocked -eq $true) -and ($st.PcieMax -ge 3) -and ($st.Width -ge 16) -and ($st.TaskReg -ne $false)
+$pcieNeed = if ($policyMode -eq 'gen3') { 3 } else { 2 }
+$stateOk = ($st.Unlocked -eq $true) -and ($st.PcieMax -ge $pcieNeed) -and ($st.Width -ge 16) -and ($policyMode -ne 'unknown')
 $measured = $bench.Ok
 $hasRed = ($script:Red -gt 0)
 $rebarOn = ($st.Bar1 -eq 8192)
 $dispUnlocked = ($disp.Ok -and (($disp.AllOut -band 0x500) -ne 0))
 if ((-not $hasRed) -and $stateOk -and $measured) {
-  $head = '全绿 -- 算力满血 + PCIe Gen3 x16'
-  if ($dispUnlocked) { $head = $head + ' + NVAPI 输出能力已解锁（v3.2.0 显示 profile 需另行确认）' }
+  $head = '全绿 -- 算力满血 + ' + $(if ($policyMode -eq 'gen3') { 'PCIe Gen3 x16' } elseif ($policyMode -eq 'gen2') { 'PCIe Gen2 x16（Gen2-only）' } else { 'PCIe 链路' })
+  if ($dispUnlocked) { $head = $head + ' + NVAPI 输出能力已解锁（v3.2.1 显示 profile 需另行确认）' }
   if ($rebarOn) { $head = $head + ' + ReBAR 8 GiB' } else { $head = $head + '（ReBAR 未开，属可选功能）' }
   if (-not $dispUnlocked) {
     if ($disp.Ok) { $head = $head + '；NVAPI 输出能力未解锁（不接显示器可忽略）' } else { $head = $head + '；NVAPI 输出能力未确认' }
   }
   Say ('  ' + $head) 'Green'
+  if ($policyMode -eq 'gen3') { Say '  [注意] 当前是 Gen3 策略：部分卡/平台请求 Gen3 会 0x40 掉驱动或进系统蓝屏。如遇，启动时选原 Windows 启动项（不跑 40HX EFI）正常进系统，再运行 降级到GEN2.cmd。' 'Yellow' }
 } elseif ($hasRed) {
   if ($driverMissing) {
     Say ('  首要问题：NVIDIA 驱动没起来（' + $driverMissingTxt + '）—— 先修驱动；在此之前 SS0/PCIe 的红色项不能当作 EFI 没跑的证据。') 'Red'
