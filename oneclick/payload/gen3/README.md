@@ -43,7 +43,7 @@ and ThrottleStop services and files stay in place.
 - `一键卸载.cmd` - not included as a separate exe; calls `40HXInstaller.exe -uninstall` to remove the components and restore the boot entry.
 - `解锁状态检查.bat` - verify compute throughput, GSP, ReBAR, and PCIe status (provided by this one-click package).
 - `降级到GEN2.cmd` - switch an installed Gen3 policy to Gen2-only from a normal Windows boot (clears `0x5`, task action `-gen2-only`; does not change the EFI, DEVID, ReBAR or display settings).
-- `一键修复PCIe.cmd` - repair the current Gen3 or Gen2-only Windows policy without switching modes.
+- `恢复GEN2或GEN3.cmd` - restore the current Gen3 or Gen2-only Windows policy without switching modes.
 - `files/40HXUNLK.EFI` - UEFI unlock application.
 - `display/` - software VBIOS generator, Windows diagnostics and MIT license.
 - `make_usb_efi.bat` and `copy_efi_verified.ps1` - prepare a FAT32 unlock USB.

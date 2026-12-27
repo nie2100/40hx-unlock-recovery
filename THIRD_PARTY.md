@@ -85,7 +85,7 @@
 
 `MBR转GPT.cmd` / `scripts\MBR转GPT.ps1`（微软 `mbr2gpt` 官方工具的安全包装：MBR 系统盘转 GPT，先预检/校验，失败不改盘，并在转换后做 BCD 体检）、
 `Install-40HXUnlock.ps1`（旧 Gen2 主线）、`一键解锁40HX（原生DEVID-装魔改驱动）.bat` / `一键解锁40HX（改DEVID-官方驱动）.bat` / `scripts\一键解锁40HX.ps1`（双入口：首次部署 → 完全关机再开机装驱动 → 再次运行自动收尾；2026-12-22 起调用 v3 方案；v3.2.1 起可选 Gen3 或 Gen2-only）、
-`一键修复PCIe.cmd`、`降级到GEN2.cmd`、`scripts\降级到GEN2.ps1`、`一键卸载.cmd`、`解锁状态检查.bat` / `scripts\解锁状态检查.ps1`（彩色状态检查 + CUDA 算力/带宽实测）、`显示补丁迁移.cmd` / `scripts\显示补丁迁移.ps1`、
+`恢复GEN2或GEN3.cmd`、`降级到GEN2.cmd`、`scripts\降级到GEN2.ps1`、`一键卸载.cmd`、`解锁状态检查.bat` / `scripts\解锁状态检查.ps1`（彩色状态检查 + CUDA 算力/带宽实测）、`显示补丁迁移.cmd` / `scripts\显示补丁迁移.ps1`、
 `恢复显示设置.cmd`（显示回滚）、
 `payload\windows\40hx-retrain-inpout.ps1`（旧 Gen2 Stage2 与 PASS/FAIL 判定）、`RunPostBind.cmd`、`ACE-Toggle.ps1`、`Unpack-Drivers.ps1`、
 `一键修复Gen2.*`、`试跑REBAR.*`、`验证REBAR.ps1`（旧 Gen2 工具）、`工具-测试与修复\**`、`文档\**`、`排查指引.md`（部分为旧 Gen2 说明） ——

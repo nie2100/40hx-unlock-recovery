@@ -4,7 +4,7 @@
 > 每个入口只问一次“是否启用显示输出”；部署阶段不写 `DISPLAY.CFG`、不关 GSP，收尾时按首次选择自动生效。详细说明见 [`oneclick/README.md`](oneclick/README.md)。
 > **Gen3 蓝屏/掉卡恢复**：Gen3 请求在部分卡/平台会 `SET_PCIE_SPEED(3)` 返回 `0x40` 并掉驱动，甚至进系统蓝屏。若遇到：开机选原 Windows 启动项（不要选 40HX Unlock，即“不跑码”）进入系统，再运行 `降级到GEN2.cmd`；它只清 `RMPcieLinkSpeed=0x5`、把登录任务切到 `-gen2-only`，不改 EFI/DEVID/ReBAR/显示。降级需要管理员，且 ESP 需已是本包 v3.2.1 EFI（旧版 EFI 会校验失败，先用对应的一键解锁入口重新部署）。
 
-> **本次更新（2026-12-27）**：迁移到上游 CMP40HX v3.2.1；部署选项改为 1/2 = Gen3（带/不带 ReBAR）、3/4 = Gen2-only（带/不带 ReBAR）；新增 `降级到GEN2.cmd`（Gen3 蓝屏/掉卡后，正常启动 Windows 再运行，清 0x5、任务改 `-gen2-only`）；`一键修复PCIe.cmd` 按当前模式修复，不在 Gen3/Gen2-only 间切换。请使用最新 Release 包。
+> **本次更新（2026-12-27）**：迁移到上游 CMP40HX v3.2.1；部署选项改为 1/2 = Gen3（带/不带 ReBAR）、3/4 = Gen2-only（带/不带 ReBAR）；新增 `降级到GEN2.cmd`（Gen3 蓝屏/掉卡后，正常启动 Windows 再运行，清 0x5、任务改 `-gen2-only`）；`恢复GEN2或GEN3.cmd`（原 `一键修复PCIe.cmd` 改名）按当前模式修复，不在 Gen3/Gen2-only 间切换。请使用最新 Release 包。
 
 ## 两个入口
 
@@ -22,7 +22,7 @@
 | **3** | 算力 + **Gen2-only** + RT/光追 + 开核 SM（仅非缺陷）+ 7-Gate 显示探针 + **ReBAR 8 GiB** |
 | **4** | 同选项 3，但**不启用 ReBAR** |
 
-> Gen3 若在你这张卡/平台上出现 `0x40` 掉驱动或进系统蓝屏，选 3 或 4（Gen2-only）；当前模式若仍是 Gen3，不要再用 `-gen3` 或 `一键修复PCIe.cmd` 请求 Gen3，先按“不跑码 → `降级到GEN2.cmd`”降级；降级后 `一键修复PCIe.cmd` 只按 Gen2-only 修，不会切回 Gen3。
+> Gen3 若在你这张卡/平台上出现 `0x40` 掉驱动或进系统蓝屏，选 3 或 4（Gen2-only）；当前模式若仍是 Gen3，不要再用 `-gen3` 或 `恢复GEN2或GEN3.cmd` 请求 Gen3，先按“不跑码 → `降级到GEN2.cmd`”降级；降级后 `恢复GEN2或GEN3.cmd` 只按 Gen2-only 修，不会切回 Gen3。
 
 **流程（显示只问一次）**
 
@@ -31,7 +31,7 @@
 3. 原生路线确认 1F0B 魔改驱动；官方路线用 **DDU** 卸掉旧 NVIDIA/魔改驱动，再装官方 NVIDIA 驱动（设备名 RTX 2070 / RTX 2060 SUPER，状态码 0）。
 4. 再次双击**同一个入口**，自动收尾：按所选模式修 PCIe（Gen3 或 Gen2-only）；首次选了显示则生成 V19、写显示类键 + `DISPLAY.CFG` + 关 GSP（原生 `-display-enable`，官方 `-display-enable-swap`）；不再问显示。官方路线状态码 28 只提示继续装驱动，不执行收尾。
 5. 收尾后**再完全关机再开机**，等约 15 秒，双击 `解锁状态检查.bat`。
-6. 已收尾再运行只读确认；`ReBAR` 不重写。修 PCIe 用 `一键修复PCIe.cmd`（按当前模式，不切换）；降到 Gen2-only 用 `降级到GEN2.cmd`；重做/关闭显示用 `显示补丁迁移.cmd` / `恢复显示设置.cmd`。
+6. 已收尾再运行只读确认；`ReBAR` 不重写。修 PCIe 用 `恢复GEN2或GEN3.cmd`（按当前模式，不切换）；降到 Gen2-only 用 `降级到GEN2.cmd`；重做/关闭显示用 `显示补丁迁移.cmd` / `恢复显示设置.cmd`。
 
 `state\unlock-state.json` 是完成/显示选择的门禁，并记录 `pcieMode`（`gen3` 或 `gen2`）：先写 `phase=deploying` 再安装，全部成功后写 `deployed`，收尾成功后写 `finish-done`；阶段判定同时核对实时体检（ESP EFI/DEVID.CFG/REBAR.CFG/驱动）。状态缺失、损坏或仍为 `deploying` 时再次运行会重新部署并重新询问显示选择，不会静默进入收尾；但**跨路线切换会被直接阻止**（包括 state 缺失而 ESP 仍是另一路线且没有卸载完成标记），需先一键卸载 → 完全关机 → 重装。状态写不进去时本次按失败退出。部署后以及收尾后都必须完成一次完全关机再开机；脚本用部署/收尾时的启动标识拦住同一次启动里的再次运行（收尾完成也要重启后才进入只读确认）。同机有真 RTX 2070/2060 SUPER 时脚本优先按 `SUBSYS_88041043` 定位 40HX，无法唯一识别会拒绝；为稳妥仍不建议混用。
 
@@ -138,15 +138,15 @@
 | **PCIe 登录任务已注册但链路没到所选模式；BIOS 看不到 `40HX Unlock`** | Gen2-only 应到 Gen2，Gen3 应到 Gen3。先确认任务动作（Gen2-only=`-gen2-only`，Gen3=`-gen3`）和 `RMPcieLinkSpeed`（Gen2-only 非 0x5，Gen3=0x5）。部分微星固件不认自定义 UEFI 启动项：管理员执行 `bcdedit /set {bootmgr} path \EFI\40HX\40HXUNLK.EFI`（EFI 跑完自己 chainload `\EFI\Microsoft\Boot\bootmgfw.efi`）；回滚 `…path \EFI\Microsoft\Boot\bootmgfw.efi`。当前包能识别这种启动链；Windows 更新/BCD 重置后需重设该 path |
 | **装完黑屏 1~2 分钟 / 设备管理器 40HX 代码 43** | `设备管理器 → 显示适配器 → 右键 40HX → 禁用设备 → 停 3~5 秒 → 启用设备` → 完全关机再开机 → 再跑 `解锁状态检查.bat` |
 | **开机后算力又掉了 / ESP 没有本次开机的日志** | 这次开机解锁固件没被执行：确认 `40HX Unlock` 在启动顺序第一、Fast Boot 关、CSM 关、完全关机（不是重启） |
-| **驱动重装后第一次修 Gen3 模式，当场仍 max=Gen2（下一次启动才生效）** | 驱动重装后 `-status` 可能显示 `RMPcieLinkSpeed: absent`、`Gen1 x16 (max Gen2)`。运行 `一键修复PCIe.cmd`（按当前模式）或自动收尾：Gen3 模式会写回 `0x5` + 登录任务，但当前已加载的驱动/RM 还没加载它，当场 `-gen3` 仍可能报 `max=Gen2, cap=Gen2`。这不是 EFI/修复失败，不要反复 DDU 或重复点修复；按提示**完全关机再开机**，登录后等约 15 秒，下一次启动应为 `Gen3 x16 (max Gen3)`、任务 `LastTaskResult=0`。Gen2-only 模式不需要 0x5。`0x56` 是更早的旧 v317 显示键问题，两者不要混在一起 |
+| **驱动重装后第一次修 Gen3 模式，当场仍 max=Gen2（下一次启动才生效）** | 驱动重装后 `-status` 可能显示 `RMPcieLinkSpeed: absent`、`Gen1 x16 (max Gen2)`。运行 `恢复GEN2或GEN3.cmd`（按当前模式）或自动收尾：Gen3 模式会写回 `0x5` + 登录任务，但当前已加载的驱动/RM 还没加载它，当场 `-gen3` 仍可能报 `max=Gen2, cap=Gen2`。这不是 EFI/修复失败，不要反复 DDU 或重复点修复；按提示**完全关机再开机**，登录后等约 15 秒，下一次启动应为 `Gen3 x16 (max Gen3)`、任务 `LastTaskResult=0`。Gen2-only 模式不需要 0x5。`0x56` 是更早的旧 v317 显示键问题，两者不要混在一起 |
 | **从 v3.2.0 升级 / 旧 v317 显示键残留导致 Gen3 报 `0x56` 或 `max=Gen2`** | 若机器此前用过旧 v317 显示补丁，先 DDU 重装当前 NVIDIA 驱动清掉旧显示键（显示器接核显/备用输出），再**完全关机再开机**（不要只重启）。如果这张卡/平台已被证实 Gen3 会 0x40 掉驱动或进系统蓝屏：不要继续修 Gen3，启动时选原 Windows 启动项进系统后运行 `降级到GEN2.cmd`。 |
-| **显示类键换了（换主板/换槽/换 ID/重装官方驱动后 max 只有 Gen2、任务 exit 1）** | Windows 会给新实例建新的显示类键。运行 `一键修复PCIe.cmd`（按当前模式修复）；显示输出用 `显示补丁迁移.cmd` 重新启用（会关闭 GSP），最后完全关机。 |
+| **显示类键换了（换主板/换槽/换 ID/重装官方驱动后 max 只有 Gen2、任务 exit 1）** | Windows 会给新实例建新的显示类键。运行 `恢复GEN2或GEN3.cmd`（按当前模式修复）；显示输出用 `显示补丁迁移.cmd` 重新启用（会关闭 GSP），最后完全关机。 |
 | **显示输出 跑了但显示器没画面 / J1 DP 没信号** | 先确认 ESP EFI 是 v3.2.1，且首次部署时选择了启用显示、收尾成功；需要重做时运行 `显示补丁迁移.cmd`（生成 V19 + 上游 `-display-enable`/`-display-enable-swap`；会关闭 GSP），然后完全关机。若换 ID 后还没有官方驱动，设备会是状态码 28。 |
 | **启用显示报 `refusing to overwrite existing vbios` / 体检提示“旧版显示配置”** | 旧版 v317 在驱动类键里留下 `vbios`（可能还有旧 RM 键），v3.2.1 不会覆盖旧值。先用 DDU 卸载并重装当前 NVIDIA 驱动（显示器接核显/备用输出），再运行 `显示补丁迁移.cmd`。 |
 | **换 ID 后设备变成“3D 视频控制器”、代码 28** | 正常现象：旧 1F0B/魔改驱动不再绑定。先把显示器接核显/备用输出，完全关机再开机让 EFI 换 ID，然后用 **DDU 完全卸载旧 NVIDIA/魔改驱动** 再装官方驱动；装好后再次运行 一键解锁40HX（改DEVID-官方驱动）入口自动收尾。 |
 | **状态检查算力/显存/带宽偏低（但解锁项是绿色）** | 先最小化 Chrome/浏览器并关闭视频、游戏、渲染等 GPU 占用程序；状态检查会检测占用并等待最多 20 秒。 |
 | **状态检查显示 `NVIDIA 驱动: 没起来（nvidia-smi 报告 No devices were found）`，但设备状态码 0** | 先 DDU 后只装一种匹配当前设备 ID 的驱动，确认 `nvidia-smi` 能看到卡；在此之前 `算力解锁`、`PCIe 链路` 读不到不能作为判断依据。 |
-| **体检提示 `ESP EFI: [注意] 与包内 v3.2.1 不一致`** | 停用/卸载其他工具，删掉旧包；用对应的一键解锁入口重新部署覆盖两条路径；只跑 `一键修复PCIe.cmd` 会因 EFI 校验不一致而失败。 |
+| **体检提示 `ESP EFI: [注意] 与包内 v3.2.1 不一致`** | 停用/卸载其他工具，删掉旧包；用对应的一键解锁入口重新部署覆盖两条路径；只跑 `恢复GEN2或GEN3.cmd` 会因 EFI 校验不一致而失败。 |
 | **ACE 提示 / 游戏要“重启修复”** | 本方案不加载第三方驱动、不碰 ACE（旧 Gen2 方案才需要，已归档）。 |
 | **要远程排查/出报告** | 双击 `收集EFI日志.cmd` + 截图 `解锁状态检查.bat` 输出发回；按现象/退出码查 `oneclick/排查指引.md`。 |
 
@@ -156,7 +156,7 @@
 
 - 只关 ReBAR、保留算力与 PCIe：维护命令 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\一键解锁40HX.ps1 -Choice undo`（在 `oneclick` 目录）；或一键卸载后重装。
 - 关闭显示输出：`恢复显示设置.cmd`（等价 `-display-disable`；会恢复 GSP/HDCP 设置）。
-- 只想修当前 PCIe 模式：`一键修复PCIe.cmd`；要降到 Gen2-only：`降级到GEN2.cmd`（不改 EFI/DEVID/ReBAR/显示）。
+- 只想修当前 PCIe 模式：`恢复GEN2或GEN3.cmd`；要降到 Gen2-only：`降级到GEN2.cmd`（不改 EFI/DEVID/ReBAR/显示）。
 - 重做 / 补开显示：`显示补丁迁移.cmd`（V19 + `-display-enable`/`-display-enable-swap`；会关闭 GSP）。
 - 关闭 DEVID 回 1F0B：推荐先运行 `一键卸载.cmd` → **完全关机** → 再双击 `一键解锁40HX（原生DEVID-装魔改驱动）.bat` 重新部署；卸载会删除 `DEVID.CFG`，冷启动后设备回到 1F0B，入口不会要求输入 `NATIVE`。只有高级维护用 ps1 的 `-AllowRouteSwitch` 直接切换时，才会写 `DEVID.CFG=0` 并要求 `NATIVE`；无论哪种方式，之后都要完全关机再开机并装回 1F0B 魔改驱动。
 - **旧 ReBAR 链 / 旧合并 EFI 不再支持**：使用过旧链或旧合并 EFI 的用户，请先 `一键卸载.cmd`，**完全关机**后解压重装新包；本包不再提供旧链回滚脚本。若旧链改写过 Windows Boot Manager 导致卸载/重装后仍异常，需要旧包的回滚脚本或手动修复引导（不在新包支持范围）。
@@ -169,7 +169,7 @@ oneclick/                       ★ 一键包（装机器只用这里）
    一键解锁40HX（原生DEVID-装魔改驱动）.bat  入口 A：原生 / 装魔改驱动
    一键解锁40HX（改DEVID-官方驱动）.bat      入口 B：改 DEVID / 官方驱动
    解锁状态检查.bat            只读状态检查（自动提权；彩色 + 显示输出 + CUDA 实测算力/带宽）
-   一键修复PCIe.cmd            只修当前 PCIe（Gen3 或 Gen2-only）设置，不切换模式
+   恢复GEN2或GEN3.cmd         只修当前 PCIe（Gen3 或 Gen2-only）设置，不切换模式
    降级到GEN2.cmd              清 0x5 + 登录任务改 -gen2-only（Gen3 蓝屏/掉卡后使用）
    一键卸载.cmd                卸载 v3 解锁 + 清理旧 Gen2 残留
    显示补丁迁移.cmd            单独启用/重做显示输出（V19 + -display-enable/-display-enable-swap；会关闭 GSP）

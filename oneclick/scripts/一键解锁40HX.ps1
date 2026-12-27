@@ -15,11 +15,11 @@
 #     若首次选了显示，再生成 V19 + 写显示类键 + DISPLAY.CFG + 关 GSP
 #     （原生 -display-enable / 官方 -display-enable-swap）。显示输出以首次选择为准，收尾不再询问。
 #   · 原生路线：检测 1F0B 魔改驱动就绪；官方路线：检测 1F06/1F07 官方驱动就绪（状态码 28 只提示装驱动）。
-#   · 已收尾再运行：只读确认，不再改 EFI/驱动/显示；修 PCIe 用 一键修复PCIe.cmd，
+#   · 已收尾再运行：只读确认，不再改 EFI/驱动/显示；修 PCIe 用 恢复GEN2或GEN3.cmd，
 #     蓝屏/掉卡后要降到 Gen2-only 用 降级到GEN2.cmd（在正常 Windows 里运行，不需要先跑 EFI）。
 #     重做/关闭显示用 显示补丁迁移.cmd / 恢复显示设置.cmd。
 #   · 旧 ReBAR 链支持已移除；老用户先 一键卸载.cmd，完全关机后重装新包。
-#   -Choice 3（无 Route 时）= 只修 PCIe（一键修复PCIe.cmd 调用）；有 Route 时是公共选项 3（Gen2-only+ReBAR）。undo/uninstall 保留（维护用）。
+#   -Choice 3（无 Route 时）= 只修 PCIe（恢复GEN2或GEN3.cmd 调用）；有 Route 时是公共选项 3（Gen2-only+ReBAR）。undo/uninstall 保留（维护用）。
 #   高级维护（两个入口 .bat 不提供）：-CleanResidue 允许非交互自动禁用残留第三方项；
 #   -AllowRouteSwitch 允许 ps1 强制跨路线（每次切换后仍必须完全关机）。
 # 说明：包内只带 40HXInstaller.exe；上游 40HXCheck/40HXUninstaller 已由本包入口替代。
@@ -1072,7 +1072,7 @@ function Get-Health {
     finally { [void](Dismount-HealthEspRead) }
   } else { $H.EspError = '' }
   if ($script:HealthEspLeak) { [void]$H.Warnings.Add('体检临时挂载的 ESP 盘符未能卸载（mountvol）→ 请手动卸载该盘符或重启；体检只读未改 ESP 文件') }
-  if ($H.EspBad.Count -gt 0) { [void]$H.Warnings.Add('ESP 上的解锁 EFI 与包内 v3.2.1 不一致（' + ($H.EspBad -join '，') + '）：可能是旧版/第三方解锁工具占用了引导（也可能是 Windows Boot Manager 组件不一致）→ 用对应的一键解锁入口重新部署本包（原生入口 / 改 DEVID 官方驱动入口）覆盖两条路径；只跑「一键修复PCIe」会因 EFI 校验不一致而失败') }
+  if ($H.EspBad.Count -gt 0) { [void]$H.Warnings.Add('ESP 上的解锁 EFI 与包内 v3.2.1 不一致（' + ($H.EspBad -join '，') + '）：可能是旧版/第三方解锁工具占用了引导（也可能是 Windows Boot Manager 组件不一致）→ 用对应的一键解锁入口重新部署本包（原生入口 / 改 DEVID 官方驱动入口）覆盖两条路径；只跑「恢复GEN2或GEN3」会因 EFI 校验不一致而失败') }
   return $H
 }
 
@@ -1698,7 +1698,7 @@ function Show-SetupHints {
     else { [void]$must.Add('设备状态码 = ' + $H.DevCode + '（43 = 驱动没起来）→ 设备管理器里「禁用设备→启用设备」，再【完全关机】再开机') }
   }
   if ($H.DriverMissing) { [void]$must.Add('nvidia-smi 看不到显卡（NVIDIA 驱动没起来）→ 先修驱动：DDU 后只装一种与当前设备 ID 匹配的驱动（原生 1F0B 用 1F0B 魔改驱动；官方驱动走 一键解锁40HX（改DEVID-官方驱动）.bat）；驱动没起来时 unlocked=false/PCIe 读不到不能当 EFI 没跑的证据') }
-  if ($H.EspBad.Count -gt 0) { [void]$must.Add('ESP 上的解锁 EFI 与包内 v3.2.1 不一致（' + ($H.EspBad -join '，') + '）→ 用对应的一键解锁入口重新部署本包覆盖两条路径；只跑「一键修复PCIe」会因 EFI 校验不一致而失败；混用过旧包/第三方解锁工具的先停用并清理') }
+  if ($H.EspBad.Count -gt 0) { [void]$must.Add('ESP 上的解锁 EFI 与包内 v3.2.1 不一致（' + ($H.EspBad -join '，') + '）→ 用对应的一键解锁入口重新部署本包覆盖两条路径；只跑「恢复GEN2或GEN3」会因 EFI 校验不一致而失败；混用过旧包/第三方解锁工具的先停用并清理') }
   if ($H.IsSwapped) { [void]$nice.Add('当前是官方驱动 + DEVID 模式（' + $H.DevId + '）；需要解锁 DP、DVI 输出口的，再次运行 一键解锁40HX（改DEVID-官方驱动）.bat 自动收尾（会关闭 GSP）') }
   elseif ($H.GpuDetected) { [void]$nice.Add('想改用官方驱动（不再用魔改驱动）：运行 一键解锁40HX（改DEVID-官方驱动）.bat 重新部署；先把显示器接核显/备用输出，换 ID 后准备 DDU 和官方驱动') }
   if ($H.GpuDetected) { [void]$nice.Add('需要 DP、DVI 显示输出：首次部署时选择启用显示，装好当前模式对应驱动后再次运行对应入口自动收尾；已收尾后要补开/重做显示，运行 显示补丁迁移.cmd（会关闭 GSP）') }
@@ -1745,7 +1745,7 @@ function Get-Advice {
     return @{ Recommended = 'r'; Why = '设备状态码 = ' + $H.DevCode + ' → 先修设备/驱动；装好官方驱动后再次运行 一键解锁40HX（改DEVID-官方驱动）.bat 自动收尾。' }
   }
   if ($H.IsSwapped -and -not $H.DriverMissing -and $H.EspBad.Count -eq 0) {
-    return @{ Recommended = '3'; Why = 'DEVID 已换 ID（' + $H.DevId + '，官方驱动）：运行 一键修复PCIe.cmd 只修复 Windows 侧 PCIe（按当前模式：Gen3 或 Gen2-only），不重装 EFI/驱动；若当前是 Gen3 且遇到 0x40/蓝屏，启动时选原 Windows 启动项、进系统后运行 降级到GEN2.cmd。' }
+    return @{ Recommended = '3'; Why = 'DEVID 已换 ID（' + $H.DevId + '，官方驱动）：运行 恢复GEN2或GEN3.cmd 只修复 Windows 侧 PCIe（按当前模式：Gen3 或 Gen2-only），不重装 EFI/驱动；若当前是 Gen3 且遇到 0x40/蓝屏，启动时选原 Windows 启动项、进系统后运行 降级到GEN2.cmd。' }
   }
   if ($H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') {
     return @{ Recommended = 'r'; Why = '设备管理器状态码 = ' + $H.DevCode + '（43 = 驱动没起来）→ 先按上面提示修好（设备管理器禁用→启用设备 / 完全关机再开机）再装。' }
@@ -1758,7 +1758,7 @@ function Get-Advice {
   }
   if ($H.EspBad.Count -gt 0) {
     $m = if ($H.IsSwapped) { if ($H.Bar1 -eq 8192) { '2' } else { '5' } } else { if ($H.Bar1 -eq 8192) { '1' } else { '4' } }
-    return @{ Recommended = $m; Why = 'ESP 上的解锁 EFI 与包内 v3.2.1 不一致（' + ($H.EspBad -join '，') + '）→ 用对应的一键解锁入口重新部署覆盖两条 EFI 路径；只跑 一键修复PCIe 会因 EFI 校验不一致而失败。' }
+    return @{ Recommended = $m; Why = 'ESP 上的解锁 EFI 与包内 v3.2.1 不一致（' + ($H.EspBad -join '，') + '）→ 用对应的一键解锁入口重新部署覆盖两条 EFI 路径；只跑 恢复GEN2或GEN3 会因 EFI 校验不一致而失败。' }
   }
   if ($H.Bar1 -eq 8192) {
     return @{ Recommended = '1'; Why = '本机 ReBAR 现在就开着（BAR1=8192 MiB）→ 选带 ReBAR 的选项 1（Gen3）或 3（Gen2-only）；不带 ReBAR 的 2/4 会关掉 ReBAR。' }
@@ -2399,7 +2399,7 @@ function Show-RouteStatus {
   } elseif ($Phase -eq 'done') {
     Ln '本入口已完成过收尾（状态文件记录）；本次只读确认，不再改 EFI/驱动/显示。'
     Ln ('显示选择: ' + $(if ($State -and $State.displayWanted -eq $true) { '启用' } else { '未启用' }) + '；DISPLAY.CFG: ' + $(if ($H.DisplayOn) { '已启用' } else { '未启用' }))
-    Ln '需要重做显示：运行 显示补丁迁移.cmd（会关闭 GSP）；关闭显示：恢复显示设置.cmd；只修 PCIe：一键修复PCIe.cmd。'
+    Ln '需要重做显示：运行 显示补丁迁移.cmd（会关闭 GSP）；关闭显示：恢复显示设置.cmd；只修 PCIe：恢复GEN2或GEN3.cmd。'
     Ln '要改变 ReBAR 设置或重新部署：先运行 一键卸载.cmd，完全关机后再运行对应入口。'
   }
   Ln ''
@@ -2419,7 +2419,7 @@ function Show-RouteNextSteps {
     }
     Ln '  再次运行本入口会自动收尾（PCIe 策略 + 按首次选择启用显示）；不需要另外找收尾脚本。'
     Ln ('  首次显示输出选择：' + $(if ($script:DisplayWanted) { '启用（收尾时生效；启用时会关闭 GSP）' } else { '不启用' }))
-    Ln '  回滚/卸载：一键卸载.cmd；只修 PCIe：一键修复PCIe.cmd'
+    Ln '  回滚/卸载：一键卸载.cmd；只修 PCIe：恢复GEN2或GEN3.cmd'
   } elseif ($Stage -eq 'finish') {
     Ln '  1. 必须【完全关机】再开机（不是重启）；登录后等待约 15 秒。'
     Ln '  2. 双击 解锁状态检查.bat 确认结果。'
@@ -2449,7 +2449,7 @@ function Write-RouteNextFile {
         $lines += '2. 进入 Windows 等待约 15 秒后，再次双击本入口：会自动收尾（PCIe 策略 + 按首次选择启用显示）。'
       }
       $lines += ('3. 首次显示输出选择：' + $(if ($script:DisplayWanted) { '启用（收尾时写入，启用时会关闭 GSP）' } else { '不启用' }))
-      $lines += '4. 回滚/卸载：一键卸载.cmd；只修 PCIe：一键修复PCIe.cmd'
+      $lines += '4. 回滚/卸载：一键卸载.cmd；只修 PCIe：恢复GEN2或GEN3.cmd'
     } else {
       $lines += ('CMP 40HX 自动收尾完成 —— ' + (Get-RouteLabel $R) + '（' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '）')
       $lines += ''
@@ -2750,7 +2750,7 @@ if (Test-DevidOption $Choice) {
   Ln '---- 官方驱动路线（DEVID 换 ID）必须知情的事 ----' 'Yellow'
   if ($H.IsSwapped) {
     Ln ('  当前已经是 DEVID 状态（设备 ' + $H.DevId + '）；本次部署会重写 v3.2.1 EFI/PCIe 策略与首次显示选择，不会更换驱动。')
-    Ln '  官方驱动正常（状态码 0）时，只想修复 PCIe（按当前模式）请用 一键修复PCIe.cmd；若状态码 28 或驱动异常，准备 DDU 和官方驱动后重新处理。'
+    Ln '  官方驱动正常（状态码 0）时，只想修复 PCIe（按当前模式）请用 恢复GEN2或GEN3.cmd；若状态码 28 或驱动异常，准备 DDU 和官方驱动后重新处理。'
   }
   Ln '  1) 本次写入 v3.2.1 EFI、PCIe 策略和 DEVID.CFG=1（选 1 还写 REBAR.CFG=1）；显示输出先只记录选择。'
   Ln '  2) 完全关机再开机；EFI 把 PCI ID 换成 1F07（36 SM）或 1F06（34 SM）。'

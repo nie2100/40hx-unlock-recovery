@@ -4,7 +4,7 @@
 > 每个入口都只问一次“是否启用显示输出”；部署阶段不写 `DISPLAY.CFG`、不关 GSP，收尾时按首次选择自动生效。
 > **Gen3 蓝屏/掉卡恢复**：Gen3 请求在部分卡/平台会 `SET_PCIE_SPEED(3)` 返回 `0x40` 并掉驱动，甚至进系统蓝屏。若遇到：开机选原 Windows 启动项（不要选 40HX Unlock，即“不跑码”）进入系统，再运行 `降级到GEN2.cmd`；它只清 `RMPcieLinkSpeed=0x5`、把登录任务切到 `-gen2-only`，不改 EFI/DEVID/ReBAR/显示。降级需要管理员，且 ESP 需已是本包 v3.2.1 EFI（旧版 EFI 会校验失败，先用对应的一键解锁入口重新部署）。
 
-> **本次更新（2026-12-27）**：迁移到上游 CMP40HX v3.2.1；选项 1/2 = Gen3（带/不带 ReBAR），3/4 = Gen2-only（带/不带 ReBAR）；新增 `降级到GEN2.cmd`（Gen3 蓝屏/掉卡后，正常启动 Windows 再运行）；`一键修复PCIe.cmd` 按当前模式修复，不切换模式。
+> **本次更新（2026-12-27）**：迁移到上游 CMP40HX v3.2.1；选项 1/2 = Gen3（带/不带 ReBAR），3/4 = Gen2-only（带/不带 ReBAR）；新增 `降级到GEN2.cmd`（Gen3 蓝屏/掉卡后，正常启动 Windows 再运行）；`恢复GEN2或GEN3.cmd`（原 `一键修复PCIe.cmd` 改名）按当前模式修复，不切换模式。
 
 ## 先选入口
 
@@ -22,7 +22,7 @@
 | **3** | 算力 + **Gen2-only** + RT/光追 + 开核 SM（仅非缺陷）+ 7-Gate 显示探针 + **ReBAR 8 GiB** |
 | **4** | 同选项 3，但**不启用 ReBAR** |
 
-> Gen3 若在你这张卡/平台上出现 `0x40` 掉驱动或进系统蓝屏，选 3 或 4（Gen2-only）；当前模式若仍是 Gen3，不要再用 `-gen3` 或 `一键修复PCIe.cmd` 请求 Gen3，先按“不跑码 → `降级到GEN2.cmd`”降级；降级后 `一键修复PCIe.cmd` 只按 Gen2-only 修，不会切回 Gen3。
+> Gen3 若在你这张卡/平台上出现 `0x40` 掉驱动或进系统蓝屏，选 3 或 4（Gen2-only）；当前模式若仍是 Gen3，不要再用 `-gen3` 或 `恢复GEN2或GEN3.cmd` 请求 Gen3，先按“不跑码 → `降级到GEN2.cmd`”降级；降级后 `恢复GEN2或GEN3.cmd` 只按 Gen2-only 修，不会切回 Gen3。
 > 7-Gate 显示探针和显示输出随首次部署时的“是否启用显示输出”选择一起生效（需要 V19 和关闭 GSP）；不启用显示时使用默认 4-gate。不接显示器不影响算力、PCIe、RT/开核。
 
 ## 流程（显示只问一次）
@@ -146,7 +146,7 @@
 一键解锁40HX（原生DEVID-装魔改驱动）.bat   入口 A：原生 / 装魔改驱动；首次部署 → 再次运行自动收尾
 一键解锁40HX（改DEVID-官方驱动）.bat       入口 B：改 DEVID / 官方驱动；首次部署 → 再次运行自动收尾
 解锁状态检查.bat                           只读状态检查（自动提权）：算力 / PCIe / ReBAR / NVAPI / 实测带宽
-一键修复PCIe.cmd                           按当前模式修 Windows 侧 PCIe（Gen3 写 0x5 / Gen2-only 清 0x5）；不改 EFI/DEVID/ReBAR/显示
+恢复GEN2或GEN3.cmd                        按当前模式修 Windows 侧 PCIe（Gen3 写 0x5 / Gen2-only 清 0x5）；不改 EFI/DEVID/ReBAR/显示
 降级到GEN2.cmd                             蓝屏/掉卡后降到 Gen2-only（清 0x5 + 任务改 -gen2-only）；不改 EFI/DEVID/ReBAR/显示；需管理员且 ESP 已是 v3.2.1 EFI
 一键卸载.cmd                               卸载 v3 解锁 + 清理旧 Gen2 遗留（会删除 DEVID.CFG/DISPLAY.CFG 并恢复显示备份）
 显示补丁迁移.cmd                           单独启用/重做显示输出（V19 + -display-enable/-display-enable-swap；会关闭 GSP）
@@ -215,11 +215,11 @@ v3 EFI 没有签名，固件不会执行它，所以必须先在 BIOS 里关闭 
 4. 运行 `40HXInstaller.exe -gen3-status -lang zh` 看 RM 报的当前/最大链路，并核对任务动作（Gen3=`-gen3`，Gen2-only=`-gen2-only`）与 `RMPcieLinkSpeed`（Gen3=0x5，Gen2-only 非 0x5）；
 5. 如果最大链路低于所选模式（Gen2-only 应到 Gen2，Gen3 应到 Gen3），说明这次开机没有执行 v3 EFI：检查启动顺序里的 `40HX Unlock`、Secure Boot、CSM，以及是否真的冷启动了；
 6. **部分微星主板固件不显示/不执行自定义 UEFI 启动项**：在管理员命令行执行 `bcdedit /set {bootmgr} path \EFI\40HX\40HXUNLK.EFI`，让固件只认的 Windows Boot Manager 入口直接加载 40HX EFI（它跑完自己 chainload `\EFI\Microsoft\Boot\bootmgfw.efi` 进 Windows）。回滚：`bcdedit /set {bootmgr} path \EFI\Microsoft\Boot\bootmgfw.efi`。实测板：MSI Z370-A PRO（BIOS 2.D3）。当前包能识别这种启动链。
-7. 仍不行时，先运行 `一键修复PCIe.cmd`（按当前模式）；若提示 EFI 不一致或旧版部署，请用对应的一键解锁入口重新部署 v3.2.1。若当前是 Gen3 且已被证实会 0x40/蓝屏，不要修 Gen3，正常启动后运行 `降级到GEN2.cmd`。
+7. 仍不行时，先运行 `恢复GEN2或GEN3.cmd`（按当前模式）；若提示 EFI 不一致或旧版部署，请用对应的一键解锁入口重新部署 v3.2.1。若当前是 Gen3 且已被证实会 0x40/蓝屏，不要修 Gen3，正常启动后运行 `降级到GEN2.cmd`。
 
 **驱动重装后第一次修 Gen3，当场仍 max=Gen2（下一次启动才生效）**
 
-驱动重装后 `40HXInstaller.exe -status` 可能显示 `RMPcieLinkSpeed: absent`、链路 `Gen1 x16 (max Gen2)`。运行 `一键修复PCIe.cmd`（按当前模式；Gen3 模式会写回 `RMPcieLinkSpeed=0x5`）或自动收尾；但同一次启动里立即执行 `-gen3` 仍可能返回 `max=Gen2, cap=Gen2`——Windows 策略已经写进去了，当前已加载的 NVIDIA 驱动/RM 还没加载它，所以当场切不过去。这不代表修复没写进去，也不需要反复 DDU 或反复点修复。Gen2-only 模式不需要 0x5。按提示**完全关机再开机**，登录后等约 15 秒让登录任务重试。
+驱动重装后 `40HXInstaller.exe -status` 可能显示 `RMPcieLinkSpeed: absent`、链路 `Gen1 x16 (max Gen2)`。运行 `恢复GEN2或GEN3.cmd`（按当前模式；Gen3 模式会写回 `RMPcieLinkSpeed=0x5`）或自动收尾；但同一次启动里立即执行 `-gen3` 仍可能返回 `max=Gen2, cap=Gen2`——Windows 策略已经写进去了，当前已加载的 NVIDIA 驱动/RM 还没加载它，所以当场切不过去。这不代表修复没写进去，也不需要反复 DDU 或反复点修复。Gen2-only 模式不需要 0x5。按提示**完全关机再开机**，登录后等约 15 秒让登录任务重试。
 
 > 更早的 `0x56` 是另一阶段的问题：旧 v317 显示键还在时 RM 报 `cap=Gen3` 但 `SET_PCIE_SPEED` 被拒（`0x56`）；DDU 清掉旧显示键并重装驱动后才进入 `max=Gen2` 这一段。两个错误不要混在一起；`RM` 还没报 Gen3 时，反复点修复或重复 `-gen3` 不能凭空补出能力。
 
@@ -233,7 +233,7 @@ v3 EFI 没有签名，固件不会执行它，所以必须先在 BIOS 里关闭 
 
 **体检提示 `ESP EFI: [注意] ... 与包内 v3.2.1 不一致`**
 
-ESP 上 `\EFI\40HX\40HXUNLK.EFI` 或 `\EFI\Boot\bootx64.efi` 被旧版/第三方解锁工具写过。先停用/卸载其他工具和驱动改动，再用对应的一键解锁入口重新部署（原生入口 / 官方入口）覆盖两条路径；只跑 `一键修复PCIe.cmd` 会因 EFI 校验不一致而失败。收集日志发回时看 `hashes.txt` 的 `EXPECTED v3.2.1` 行。
+ESP 上 `\EFI\40HX\40HXUNLK.EFI` 或 `\EFI\Boot\bootx64.efi` 被旧版/第三方解锁工具写过。先停用/卸载其他工具和驱动改动，再用对应的一键解锁入口重新部署（原生入口 / 官方入口）覆盖两条路径；只跑 `恢复GEN2或GEN3.cmd` 会因 EFI 校验不一致而失败。收集日志发回时看 `hashes.txt` 的 `EXPECTED v3.2.1` 行。
 
 **启用显示报 `refusing to overwrite existing vbios` / 体检提示“旧版显示配置”**
 

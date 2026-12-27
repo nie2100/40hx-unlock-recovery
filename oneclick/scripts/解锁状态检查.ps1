@@ -190,8 +190,8 @@ else { Item 'OFF' 'ReBAR 8 GiB' '读不到' }
 
 if ($policyMode -eq 'gen2') { Item 'OK' 'PCIe 登录任务' '已注册，Gen2-only 动作 -gen2-only（历史任务名 40HX PCIe Gen3 Bring-up）' }
 elseif ($policyMode -eq 'gen3') { Item 'OK' 'PCIe 登录任务' '已注册，Gen3 动作 -gen3（部分卡/平台会 0x40 掉驱动或进系统蓝屏；如遇请用 降级到GEN2.cmd）' }
-elseif ($st.TaskReg -eq $true) { Item 'NG' 'PCIe 登录任务' ('策略与动作/注册表不一致（target=' + $st.TaskTarget + '；动作=' + $st.TaskAction + '；RMPcieLinkSpeed=' + $st.RmPcie + '）—— 运行 一键修复PCIe.cmd') }
-elseif ($st.TaskReg -eq $false) { Item 'NG' 'PCIe 登录任务' '未注册 —— 运行 一键修复PCIe.cmd；或再次运行对应的一键解锁入口自动收尾（首次部署走对应入口）' }
+elseif ($st.TaskReg -eq $true) { Item 'NG' 'PCIe 登录任务' ('策略与动作/注册表不一致（target=' + $st.TaskTarget + '；动作=' + $st.TaskAction + '；RMPcieLinkSpeed=' + $st.RmPcie + '）—— 运行 恢复GEN2或GEN3.cmd') }
+elseif ($st.TaskReg -eq $false) { Item 'NG' 'PCIe 登录任务' '未注册 —— 运行 恢复GEN2或GEN3.cmd；或再次运行对应的一键解锁入口自动收尾（首次部署走对应入口）' }
 else { Item 'OFF' 'PCIe 登录任务' '读不到（需管理员 / v3 状态不可用）' }
 
 if ($policyMode -eq 'gen3') {

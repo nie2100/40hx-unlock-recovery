@@ -140,7 +140,7 @@ $g2 = Invoke-Installer @('-gen2-enable', '-lang', 'zh', '-efi', $script:EfiArg) 
 if ($g2.Code -ne 0) {
   Fail ('写入 Gen2-only 策略失败（exit=' + $g2.Code + '）')
   Say '  请确认 ESP 上是本包 v3.2.1 EFI，并以管理员运行。' 'Yellow'
-  Say '  如反复失败：先运行 解锁状态检查.bat；若当前仍是 Gen3，不要运行 一键修复PCIe.cmd，先确认 ESP/管理员/包哈希，必要时用上游 40HXInstaller.exe -gen3-disable 重试。' 'Yellow'
+  Say '  如反复失败：先运行 解锁状态检查.bat；若当前仍是 Gen3，不要运行 恢复GEN2或GEN3.cmd，先确认 ESP/管理员/包哈希，必要时用上游 40HXInstaller.exe -gen3-disable 重试。' 'Yellow'
   exit 1
 }
 
@@ -178,7 +178,7 @@ if ($target -gt 0) {
 if (-not $taskOk -or -not $regOk -or ($target -gt 0 -and $target -ne 2) -or $st.Code -ne 0) {
   Fail '核对未全部通过；Gen2-only 可能未完全生效。'
   Say '  请把本窗口截图和 %TEMP%\40HX_installer.log 发回；也可再运行一次本脚本。' 'Yellow'
-  Say '  若仍失败：运行 解锁状态检查.bat 确认当前任务/0x5；不要改用 -gen3 或 一键修复PCIe 请求 Gen3。' 'Yellow'
+  Say '  若仍失败：运行 解锁状态检查.bat 确认当前任务/0x5；不要改用 -gen3 或 恢复GEN2或GEN3 请求 Gen3。' 'Yellow'
   exit 1
 }
 
@@ -209,5 +209,5 @@ Say '下一步：完全关机，再开机时选 40HX Unlock（恢复算力/DEVID
 Say '登录约 15 秒后任务只请求 Gen2，不再请求 Gen3。' 'Yellow'
 Say '如果你刚才是不跑码的正常启动：本次算力/DEVID 未解锁，属于正常现象；' 'Yellow'
 Say '冷启动走 40HX Unlock 后才会恢复算力解锁，但 PCIe 只请求 Gen2。' 'Yellow'
-Say '复查：解锁状态检查.bat。当前已是 Gen2-only，不要再用 -gen3 手动请求 Gen3；一键修复PCIe 只按当前模式修，不会切回 Gen3。' 'Yellow'
+Say '复查：解锁状态检查.bat。当前已是 Gen2-only，不要再用 -gen3 手动请求 Gen3；恢复GEN2或GEN3 只按当前模式修，不会切回 Gen3。' 'Yellow'
 exit 0
