@@ -6,19 +6,20 @@
 
 | 项 | 内容 |
 |---|---|
-| 发布包 | `CMP40HX-Windows-v3.2.1`（包内只放运行所需文件） |
+| 发布包 | `CMP40HX-Windows-v3.2.1`（EFI/参考文件来源；安装器按该版本源码重建，见“本地修复”） |
 | 上游 | https://github.com/Cyridd/cmpunlocker （MIT；`FORK_CHANGES.md` 说明该 Windows/UEFI 树源自 PZH1gdmu/CMP40HX-Unlock，并加入 Rust FULL EFI、Gen3 fuse shadow、RT/TTU、+2 SM、DEVID 等改动） |
 | 许可 | **MIT**（Cyridd/cmpunlocker 及上游 PZH1gdmu/CMP40HX-Unlock 的 MIT 声明；本包保留其 `README.md`（已加本包裁剪说明）、`FORK_CHANGES.md`、`SHA256SUMS.txt` 及 v3.2.1 发布附带文件） |
-| 本包使用方式 | **运行** `40HXInstaller.exe`（v3.2.1 构建）安装/升级 EFI、PCIe/DEVID 策略与登录任务；卸载用 `40HXInstaller.exe -uninstall`；自检用本包 `解锁状态检查.bat`。`40HXInstaller.exe` 与 `files\40HXUNLK.EFI` 均取自上游 v3.2.1 发布包，未再自行编译；`40HXCheck.exe` / `40HXUninstaller.exe` 已从本包移除。安装/修复时显式传 `-efi payload\gen3\files\40HXUNLK.EFI`，使用下列上游 v3.2.1 内置 EFI |
+| 本包使用方式 | **运行** `40HXInstaller.exe`（上游 v3.2.1 源码 + 本地修复 + CLI-only 精简重建）安装/升级 EFI、PCIe/DEVID 策略与登录任务；卸载用 `40HXInstaller.exe -uninstall`；自检用本包 `解锁状态检查.bat`。`40HXInstaller.exe` 基于上游 v3.2.1 源码在本地重建（说明见下）；`files\40HXUNLK.EFI` 仍取自上游 v3.2.1 发布包；`40HXCheck.exe` / `40HXUninstaller.exe` 已从本包移除。安装/修复时显式传 `-efi payload\gen3\files\40HXUNLK.EFI`，使用下列上游 v3.2.1 内置 EFI |
 | v3.2.1 内置 EFI | `payload\gen3\files\40HXUNLK.EFI`（sha256 `627fa2c011786562064f837a6f47c98db3143bb5ac4ae01295cd14e1f849f648`，513,024 B）：上游 v3.2.1 原样二进制，含统一 Fuse 阶段（Gen3 + RT/TTU + +2 SM + DEVID）、ReBAR、`FUSE_SHADOWS`/`FUSE_DISPLAY` 日志；Windows 侧 Gen2-only 由安装器/登录任务实现；**不再有本仓库自编译的自定义 EFI/`gen3-custom`** |
-| 包内文件与冻结 sha256 | `40HXInstaller.exe` `ce027cf04153b1026930a8f3a6b84af4845220919a1d4210e725c2cb2904bdf9`；`files\40HXUNLK.EFI` `627fa2c011786562064f837a6f47c98db3143bb5ac4ae01295cd14e1f849f648`；显示参考脚本 `display\*` 与其余文件见 `payload\gen3\SHA256SUMS.txt` |
+| 包内文件与冻结 sha256 | `40HXInstaller.exe` `5476c1c0043e078be2b5e83655d33aa1281e6dc7b4f69118d6eddc7a7ba4444d`；`files\40HXUNLK.EFI` `627fa2c011786562064f837a6f47c98db3143bb5ac4ae01295cd14e1f849f648`；显示参考脚本 `display\*` 与其余文件见 `payload\gen3\SHA256SUMS.txt` |
+| 本地修复 | `40HXInstaller.exe` 不是上游原样发布文件：本仓库按上游 v3.2.1 源码（tag v3.2.1 / 提交 `7fbf61127fc109cae57a8a4301a9d9c1a782abe6`）在本地重建，加入中文用户名任务 XML 的 ANSI/GBK 解析修复，并改为 CLI-only（nogui）构建；上游原版 sha256 `ce027cf04153b1026930a8f3a6b84af4845220919a1d4210e725c2cb2904bdf9`，本包重建 sha256 `5476c1c0043e078be2b5e83655d33aa1281e6dc7b4f69118d6eddc7a7ba4444d`。源码/构建脚本见仓库 `installer/`（Go 1.26.5）；`files\40HXUNLK.EFI` 仍为上游 v3.2.1 原样。上游问题记录：[Cyridd/cmpunlocker#64](https://github.com/Cyridd/cmpunlocker/issues/64)。 |
 | 与旧 Gen2 的关系 | 2026-12-22 起，`一键解锁40HX（原生DEVID-装魔改驱动）.bat` / `一键解锁40HX（改DEVID-官方驱动）.bat`（共用 `scripts\一键解锁40HX.ps1`）**改为调用 v3 方案**。旧 Gen2 的 WinRing0/inpoutx64 路线不再被主入口使用；v3.2.1 的 Gen2-only 仍是 EFI 解锁 + `nvlddmkm` RM 登录任务，不是旧 WinRing0 方案；旧 OnlyEFI/旧 ReBAR 固件已移出当前包，仅保留仓库历史归档作来源记录，当前安装/回滚不再使用 |
 | PCIe 原理 | v3 Rust FULL EFI 在开机 Fuse 阶段清 Gen3 disable fuse shadow；统一 Fuse 阶段还处理 RT、DEVID、ReBAR 与可选的显示输出；Windows 侧选项 1/2 写 `RMPcieLinkSpeed=0x5` + 登录任务 `40HX PCIe Gen3 Bring-up` 通过 `nvlddmkm` RM 请求 Gen3；选项 3/4 清 0x5、任务动作 `-gen2-only`，只请求 Gen2；**不加载第三方内核驱动** |
 | ReBAR | v3.2.1 EFI 内置 ReBAR/8 GiB BAR1 策略，通过 `\EFI\40HX\REBAR.CFG` 开关；两个入口的选项 1/3 用 `-rebar` 启用，选项 2/4 用 `-norebar`；旧链/手动合并部署和旧链回滚支持均已移除 |
 | 官方驱动 + DEVID | v3.2.1 按有效 SM 数写 DEVID：36 SM→`1F07`（RTX 2070），34 SM→`1F06`（RTX 2060 SUPER）；#47 修复换 ID 后的 Gen3/端口发现问题。上游验证官方 621.01，本机历史版本验证 621.14 + 1F07；2026-12-26 用 v3.2.0 #51 + 官方 621.47 + 1F07 复验 Gen3/显示/算力通过（本轮沿用 1F07，未重走完整 1F0B→1F07 换 ID）；2026-12-27 客户实机在 v3.2.1 上单独请求 Gen3 会 0x40 掉驱动（已增加 Gen2-only 选项/降级脚本） |
 | 显示输出（opt-in） | 上游 v3.2.1 的显示输出由 `DISPLAY.CFG` 与 `-display-enable`/`-display-enable-swap` 启用，会关闭 GSP；`display\*.py` 为上游参考脚本（MIT），随包附带。本包**不内置成品 VBIOS**；`scripts\显示补丁迁移.ps1` 优先通过系统 NVIDIA NvAPI 读取当前运行 VBIOS（或使用用户提供的原版），交给 `scripts\生成显示VBIOS.ps1` 生成 V19（见 0b 节），再调用上游安装器写 `DISPLAY.CFG`/显示类键并关闭 GSP。J1 DP（含热插拔）与 J5 DVI 输出已在 2026-12-26 用 v3.2.0 #51 复验（热插拔/J5 为现场确认）；客户实测 J5 物理 DVI 口实际输出 HDMI 2.0b 信号，直插 DVI 显示器无图属预期，J1 是原生 DP |
 
-> 因此“本包完全不调用厂商安装器”只适用于旧 Gen2 主线；本包入口会调用本包内 v3.2.1 安装器。PCIe 解锁依赖 v3 EFI，无法继续用旧 OnlyEFI 实现。
+> 因此“本包完全不调用厂商安装器”只适用于旧 Gen2 主线；本包入口会调用本包内由 v3.2.1 源码重建的安装器。PCIe 解锁依赖 v3 EFI，无法继续用旧 OnlyEFI 实现。
 
 ## 0b. 显示 VBIOS 生成（PowerShell 移植，2026-12-25 新增）
 
@@ -102,7 +103,7 @@
 ## 5. 其它
 
 - 当前包只包含 v3.2.1 且不加载旧 Gen2 驱动；旧 Gen2 的 base64 驱动与 `payload\sha256.txt` 属历史归档，不再随包分发。
-- 新 Gen3 载荷（`payload\gen3\40HXInstaller.exe` 与 `files\40HXUNLK.EFI`）是原样复制的上游 v3.2.1 文件，SHA-256 见 `payload\gen3\SHA256SUMS.txt`，主脚本每次安装前会校验。
+- `payload\gen3\40HXInstaller.exe` 由上游 v3.2.1 源码加本地 ANSI/GBK 解析修复及 CLI-only（nogui）重建（见“本地修复”与仓库 `installer/`）；`files\40HXUNLK.EFI` 仍为上游戏 v3.2.1 原样复制。SHA-256 见 `payload\gen3\SHA256SUMS.txt`，主脚本每次安装前会校验。
 - `payload\gen3\files\40HXUNLK.EFI` 为上游原样二进制，不再由本仓库基于 v3.0.0 源码编译；`payload\gen3\display\*` 为上游参考脚本。本仓库不再分发 `gen3-custom` 或旧链文件。
 - 若你是上述任一项目的作者并认为本包的分发方式不妥，请提 issue，我们会立即调整或移除相应内容。
 

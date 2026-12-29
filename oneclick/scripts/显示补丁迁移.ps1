@@ -12,7 +12,8 @@
 param(
   [string]$VbiosPath = '',
   [switch]$DryRun,
-  [switch]$Restore
+  [switch]$Restore,
+  [switch]$NoPrompt
 )
 $ErrorActionPreference = 'Stop'
 $script:ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
@@ -53,7 +54,7 @@ function Get-DisplayClassState {
 function Assert-PackageInstaller {
   if (-not (Test-Path -LiteralPath $script:Installer -PathType Leaf)) { Fail ('找不到 ' + $script:Installer + '；请重新解压完整包') }
   $sha = Get-Sha256Hex ([IO.File]::ReadAllBytes($script:Installer))
-  if ($sha -ne 'ce027cf04153b1026930a8f3a6b84af4845220919a1d4210e725c2cb2904bdf9') { Fail ('包内 40HXInstaller.exe 哈希不符: ' + $sha + '；请重新解压完整包') }
+  if ($sha -ne '5476c1c0043e078be2b5e83655d33aa1281e6dc7b4f69118d6eddc7a7ba4444d') { Fail ('包内 40HXInstaller.exe 哈希不符: ' + $sha + '；请重新解压完整包') }
 }
 
 function Read-CurrentVbiosNvapi {
@@ -171,8 +172,13 @@ try {
   if ([string]::IsNullOrWhiteSpace($VbiosPath)) {
     $generated = Join-Path $script:Here '显示覆盖-V19.rom'
     if (Test-Path -LiteralPath $generated -PathType Leaf) {
-      $answer = Read-Host ('检测到 ' + $generated + '；直接回车使用，或输入原版 40HX VBIOS / 已生成的 V19 路径')
-      if ([string]::IsNullOrWhiteSpace($answer)) { $VbiosPath = $generated } else { $VbiosPath = $answer }
+      if ($NoPrompt) { $VbiosPath = $generated }
+      else {
+        $answer = Read-Host ('检测到 ' + $generated + '；直接回车使用，或输入原版 40HX VBIOS / 已生成的 V19 路径')
+        if ([string]::IsNullOrWhiteSpace($answer)) { $VbiosPath = $generated } else { $VbiosPath = $answer }
+      }
+    } elseif ($NoPrompt) {
+      Fail ('NvAPI 自动读取当前 VBIOS 失败，且包根目录没有 显示覆盖-V19.rom；非交互模式不询问 VBIOS。请交互运行 显示补丁迁移.cmd，或先把原版 40HX VBIOS / 已生成的 V19 放到包根目录')
     } else {
       $VbiosPath = Read-Host 'NvAPI 自动读取未成功；请把原版 40HX VBIOS（1MB 整颗备份或 327KB 镜像）或已有 V19 拖进本窗口后回车'
     }

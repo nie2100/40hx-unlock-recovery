@@ -1,5 +1,5 @@
-﻿> **本一键包裁剪/集成说明**：本包只带 `40HXInstaller.exe`（上游 CMP40HX-Windows **v3.2.1**，sha256 `ce027cf0…`）。上游的 `40HXCheck.exe` 与 `40HXUninstaller.exe` 已移除（自检请用一键包的 `解锁状态检查.bat`，卸载请用 `一键卸载.cmd`，内部调用 `40HXInstaller.exe -uninstall`）。安装器内置英文成功总结仍可能提到 `40HXCheck.exe`；本包已移除该程序，请以 `解锁状态检查.bat` 为准。
-> **PCIe Gen3 / Gen2-only 双模式（v3.2.1）**：本一键包入口可选 Gen3（选项 1/2）或 Gen2-only（选项 3/4）。客户实机（官方 621.47 + RTX 2070/1F07）在 Gen3 请求时 `SET_PCIE_SPEED(3)` 返回 `0x40` 并立即 GPU is lost；若进系统蓝屏/掉卡：开机选原 Windows 启动项（不要选 40HX Unlock，即“不跑码”）进入 Windows，再运行 `降级到GEN2.cmd`（清除 0x5、任务改 -gen2-only；不改 EFI/DEVID/ReBAR/显示）。算力/RT/+SM/DEVID/ReBAR 不受影响。
+﻿> **本一键包裁剪/集成说明**：本包只带 `40HXInstaller.exe`（上游 CMP40HX-Windows **v3.2.1** 源码 + 本地中文用户名任务解析修复 + CLI-only 精简重建；sha256 `5476c1c0…`；上游原版 sha256 `ce027cf0…`）。上游的 `40HXCheck.exe` 与 `40HXUninstaller.exe` 已移除（自检请用一键包的 `解锁状态检查.bat`，卸载请用 `一键卸载.cmd`，内部调用 `40HXInstaller.exe -uninstall`）。安装器内置英文成功总结仍可能提到 `40HXCheck.exe`；本包已移除该程序，请以 `解锁状态检查.bat` 为准。
+> **PCIe Gen3 / Gen2-only 双模式（v3.2.1）**：本一键包入口可选 Gen3（选项 1/2）或 Gen2-only（选项 3/4）。客户实机（官方 621.47 + RTX 2070/1F07）在 Gen3 请求时 `SET_PCIE_SPEED(3)` 返回 `0x40` 并立即 GPU is lost；若进系统蓝屏/掉卡：开机按启动菜单键（常见 F11）选标准 `Windows Boot Manager`（不跑码；**不要选** `UEFI: <磁盘名>` 设备项或 `40HX Unlock`，这两者都会执行 40HX EFI）进入 Windows，再运行 `降级到GEN2.cmd`（清除 0x5、任务改 -gen2-only；不改 EFI/DEVID/ReBAR/显示）。算力/RT/+SM/DEVID/ReBAR 不受影响。
 > **显示输出（v3.2.0 起 opt-in）**：需要 DP/DVI 输出时，请用本包对应入口首次部署时的显示选择 + 再次运行自动收尾，或运行 `显示补丁迁移.cmd`（用包内 PowerShell `生成显示VBIOS.ps1` 生成 V19，再调用上游 `-display-enable`/`-display-enable-swap`；会关闭 GSP；回滚用 `恢复显示设置.cmd` / `-display-disable`）。`display\*.py` 是上游参考脚本，可选，需要 Python。
 > 下文源自上游说明；指向已移除工具的步骤已替换为本包入口；历史变更见 `FORK_CHANGES.md`。
 
@@ -15,17 +15,18 @@ This one-click package offers Gen3 and Gen2-only modes; Gen2-only clears
 1. In BIOS, enable **Above 4G Decoding** and disable **Secure Boot**, **CSM**,
    and **Fast Boot** while testing. Use UEFI/GPT.
 2. Extract the ZIP to a permanent folder writable only by administrators.
-   Run `40HXInstaller.exe` as Administrator. On upgrade, select **Install EFI
-   and boot entry** and **Configure PCIe logon task**. Keep **Experimental ReBAR
-   relocation** selected only if you want to keep using it. Leave **Disable
-   GSP** unchecked to preserve the current setting. For a Gen2 target, select
-   **Gen2 only**. Click **Install selected**. In this one-click package, options
-   1/2 use Gen3 and options 3/4 use Gen2-only.
+   This one-click package drives the CLI installer through the
+   `一键解锁40HX...` entries; use the matching entry for the target mode and
+   display choice. Direct CLI: `40HXInstaller.exe -y -lang zh -efi
+   files\40HXUNLK.EFI`; add `-rebar`/`-norebar`, `-gen2-enable` for
+   Gen2-only, `-devid-swap`/`-nodevid-swap`, and `-display-enable ...` as
+   required. The installer is CLI-only and has no GUI. In this one-click
+   package, options 1/2 use Gen3 and options 3/4 use Gen2-only.
 3. Shut down fully, power on and choose **40HX Unlock**.
 4. After login, give the PCIe task about 15 seconds to run, then run
    `解锁状态检查.bat` as Administrator (in this one-click package).
 
-The installer GUI and logs support `-lang en`, `-lang ru`, and `-lang zh`.
+The installer CLI and logs support `-lang en`, `-lang ru`, and `-lang zh`.
 English is the default. The same choice can be made with
 `CMP40HX_LANG=en|ru|zh`.
 
@@ -33,7 +34,7 @@ The package includes the Rust FULL EFI with a 960 KiB Booter heap.
 The PCIe logon task runs `40HXInstaller.exe` as SYSTEM with `-gen3 -silent`
 or `-gen2-only -silent`; this one-click package uses `-gen3 -silent` for
 options 1/2 and `-gen2-only -silent` for options 3/4. Keep the executable in place. After moving it, run
-`-gen3-enable` or `-gen2-enable` from the new folder as Administrator. The GUI flags outdated task paths.
+`-gen3-enable` or `-gen2-enable` from the new folder as Administrator. The CLI flags outdated task paths.
 Upgrades remove old Gen2 tasks and project-specific drivers. Shared WinRing0
 and ThrottleStop services and files stay in place.
 
@@ -68,11 +69,10 @@ entry. V19 changes HDCP settings and can cause a black screen.
    [finish the swap](#after-enabling-devid-swap) first.
 2. In GPU-Z, select the ASUS card and save its original BIOS outside the
    package folder. **Never flash the generated image.**
-3. Run **40HXInstaller** as Administrator. Select **Experimental ASUS video
-   outputs (V19)**, leave DEVID clear, click **Install selected** and choose
-   the original `.rom` or `.bin`. The installer checks the ROM hash and
-   builds V19 in memory. No Python installation is needed. An existing
-   supported V19 also works.
+3. Run `显示补丁迁移.cmd` as Administrator, or
+   `40HXInstaller.exe -display-enable <original.rom>`; the installer checks
+   the ROM hash and builds V19 in memory. No Python installation is needed.
+   An existing supported V19 also works.
 4. Wait for **Status rescan complete** and check the log for errors.
    Shut down fully. Connect one monitor to J1 (DisplayPort) or J5 (passive
    DVI-D to HDMI adapter), select that input and boot through **40HX Unlock**.
@@ -87,9 +87,8 @@ entry. V19 changes HDCP settings and can cause a black screen.
    passive DVI-to-HDMI adapter. J5 is a single-link HDMI output; do not assume
    every adapter supports high resolution or high refresh rates. Do not flash
    V19 to the GPU SPI.
-5. Click **Check display setup** or run `.\40HXInstaller.exe -display-status`
-   to check EFI, the NVIDIA driver and the V19 settings. Confirm the picture
-   on the monitor separately.
+5. Run `.\40HXInstaller.exe -display-status` to check EFI, the NVIDIA driver
+   and the V19 settings. Confirm the picture on the monitor separately.
 
 V19 switches GSP off by default. For an active `1F06` or `1F07`, **V19 with
 GSP on** is optional. A [community report](https://github.com/Cyridd/cmpunlocker/issues/55)
@@ -98,10 +97,10 @@ also changed. Physical output on `1F06` remains unverified.
 
 For command-line setup, pass the original dump to `-display-enable` on
 `1F0B`. Use `-display-enable-swap` or `-display-enable-swap-gsp` on an
-already swapped card. To change profiles, IDs or drivers, click **Restore
-display settings** or run `.\40HXInstaller.exe -display-disable` as
-Administrator and cold-boot. For an EFI-only update, leave DEVID and
-display clear and keep ReBAR checked if already in use.
+already swapped card. To change profiles, IDs or drivers, run `恢复显示设置.cmd` or
+`.\40HXInstaller.exe -display-disable` as Administrator and cold-boot. For an
+EFI-only update, do not pass `-devid-swap`/`-display-enable`; keep `-rebar` if
+already in use.
 
 If the screen stays black, use the backup GPU and original Windows entry
 to restore the profile. The [setup and recovery guide](https://github.com/Cyridd/cmpunlocker/blob/main/windows/README.md#experimental-asus-display-output)
@@ -114,20 +113,20 @@ under the MIT license included in `display/LICENSE`.
 
 The optional swap changes the PCI Device ID (36 SM: `1f07`, RTX 2070; 34 SM: `1f06`, RTX 2060 SUPER). The driver installed for CMP 40HX (`1f0b`) does not attach to the new ID, and the card shows up as "3D Video Controller".
 
-1. Enable the swap in `40HXInstaller.exe`. Shut down completely, then power on and select **40HX Unlock**.
+1. Enable the swap with `.\40HXInstaller.exe -devid-swap` (or the one-click official-driver entry). Shut down completely, then power on and select **40HX Unlock**.
 2. Remove the NVIDIA driver with DDU.
 3. Install the official, unmodified NVIDIA driver. With the DEVID swap enabled, the card identifies itself as an RTX 2070 (`1f07`) or RTX 2060 SUPER (`1f06`), so the standard NVIDIA driver can recognize it. RainCandy/dartraiden-modified drivers, previously used for CMP 40HX (`1f0b`), are no longer required.
 4. Run `40HXInstaller.exe -gen3-enable` or `-gen2-enable` as Administrator to
    register the logon task for the desired mode (Gen2-only removes
    `RMPcieLinkSpeed=0x5`). The one-click package does this per the selected
    option. If Gen3 causes a bluescreen or the GPU disappears, boot the
-   original Windows entry and run `降级到GEN2.cmd`. In the GUI, select
-   **Configure PCIe logon task**, choose the target and click **Install selected**.
+   original Windows entry and run `降级到GEN2.cmd`. The one-click entries call the
+   corresponding `-gen3-enable`/`-gen2-enable` command.
 5. Shut down completely. Power on, choose **40HX Unlock**, and run
    `解锁状态检查.bat` about 15 seconds after signing in.
 
 If the task adds a missing registry value at logon, the driver picks it up
-on the next boot. Reapply **Disable GSP** after installing the driver if needed.
+on the next boot. Reapply the display option with GSP off after installing the driver if needed.
 
 ## ReBAR
 
@@ -135,8 +134,8 @@ ReBAR relocation is **experimental and disabled by default**. Compute unlock
 keeps working with the firmware-assigned BARs. Boots without an
 explicit command-line or ESP-policy opt-in retain stock BARs.
 
-Deploy the current FULL EFI and select **Experimental ReBAR relocation
-(8 GB BAR1)** together. Later, `40HXInstaller.exe -rebar` can enable it as
+Deploy the current FULL EFI together with `40HXInstaller.exe -rebar` (or the
+one-click ReBAR option). Later, `40HXInstaller.exe -rebar` can enable it as
 Administrator. The installer verifies BCD loadoptions and writes
 `\EFI\40HX\REBAR.CFG` on the ESP; the EFI reads and caches this policy before
 GPU mutation. This also covers fallback launches on the same ESP, where BCD

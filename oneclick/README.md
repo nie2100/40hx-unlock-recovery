@@ -2,18 +2,25 @@
 
 > **两个入口、各四个选项**：解压 → 双击对应入口（首次部署）→ **完全关机再开机**（不是重启）→ 装好驱动后再次双击**同一个入口**（自动收尾）→ **完全关机再开机** → 双击 `解锁状态检查.bat`。
 > 每个入口都只问一次“是否启用显示输出”；部署阶段不写 `DISPLAY.CFG`、不关 GSP，收尾时按首次选择自动生效。
-> **Gen3 蓝屏/掉卡恢复**：Gen3 请求在部分卡/平台会 `SET_PCIE_SPEED(3)` 返回 `0x40` 并掉驱动，甚至进系统蓝屏。若遇到：开机选原 Windows 启动项（不要选 40HX Unlock，即“不跑码”）进入系统，再运行 `降级到GEN2.cmd`；它只清 `RMPcieLinkSpeed=0x5`、把登录任务切到 `-gen2-only`，不改 EFI/DEVID/ReBAR/显示。降级需要管理员，且 ESP 需已是本包 v3.2.1 EFI（旧版 EFI 会校验失败，先用对应的一键解锁入口重新部署）。
+> **官方驱动路线不需要下载 DDU**：首次部署时 40HX 仍为 `1F0B` 的话，入口会在末尾自动卸载本机 NVIDIA 显示驱动（不重启），冷启动后直接装官方驱动；已经是 `1F06/1F07` 的机器不会自动卸载现有官方驱动。旧 v317 显示键残留、已换 ID 后仍有旧驱动残留，或自动卸载失败时才用 DDU 兜底。
+> **Gen3 蓝屏/掉卡恢复**：Gen3 请求在部分卡/平台会 `SET_PCIE_SPEED(3)` 返回 `0x40` 并掉驱动，甚至进系统蓝屏。若遇到：开机按启动菜单键（常见 F11）选标准 `Windows Boot Manager`（不跑码；**不要选** `UEFI: <磁盘名>` 设备项或 `40HX Unlock`，这两者都会执行 40HX EFI）进入系统，再运行 `降级到GEN2.cmd`；它只清 `RMPcieLinkSpeed=0x5`、把登录任务切到 `-gen2-only`，不改 EFI/DEVID/ReBAR/显示。降级需要管理员，且 ESP 需已是本包 v3.2.1 EFI（旧版 EFI 会校验失败，先用对应的一键解锁入口重新部署）。
 
 > **解锁显示输出后直连显示器闪屏**：推荐使用独立的 [40HX Control Panel](https://github.com/nie2100/40hx-control-panel)（**不随一键包分发**）：管理员运行 → “核心频率下限 (MHz)”保持默认 900 → 点“应用”；需要登录后自动应用就勾“开机保持”。控制面板只做功耗/核心/风扇等设置，不是解锁工具；详见下文常见问题。
 
 > **本次更新（2026-12-27）**：迁移到上游 CMP40HX v3.2.1；选项 1/2 = Gen3（带/不带 ReBAR），3/4 = Gen2-only（带/不带 ReBAR）；新增 `降级到GEN2.cmd`（Gen3 蓝屏/掉卡后，正常启动 Windows 再运行）；`恢复GEN2或GEN3.cmd`（原 `一键修复PCIe.cmd` 改名）按当前模式修复，不切换模式。
+>
+> **本次更新（2026-12-28）**：官方路线首次部署（40HX 仍为 `1F0B`）在 EFI/PCIe/DEVID 写入并校验后，自动用 `pnputil` 卸载本机 NVIDIA 显示驱动包（不重启，完全关机后生效），客户不需要 DDU；冷启动后直接装官方驱动。原生路线不自动卸驱动。
+>
+> **本次更新（2026-12-29，启动链）**：首次部署在安装器写入 EFI/配置后，主脚本自写并回读 40HX 直启项，保留标准 Windows Boot Manager 固件项和 BCD `{bootmgr}` 原路径作为不跑码回退；安装器把 `\EFI\Boot\bootx64.efi` 设为 40HX，冷启动默认仍自动跑码。实测微星固件会把自建的 `Windows (No 40HX)` 重写为 UEFI 设备项，故本版不再创建它；回退请在 F11 选 `Windows Boot Manager`，不要选 `UEFI: <磁盘名>` 设备项或 `40HX Unlock`。旧版请先一键卸载→完全关机→重装本版。旧版自建项若已被固件改写成 `UEFI: <磁盘名>` 设备项，卸载不会按编号删除，也不会误删正常设备项；它只是普通设备项，可在 BIOS 启动顺序中忽略。
+>
+> **本次更新（2026-12-29，安装器）**：`40HXInstaller.exe` 改为 CLI-only 精简重建（无图形界面/对话框，5,121,536 字节），保留全部安装、卸载、状态、显示、DEVID/ReBAR/PCIe 命令；脚本内安装器 SHA-256 已同步。
 
 ## 先选入口
 
 | 你的目标 | 入口 | 准备 |
 |---|---|---|
 | 继续用 / 装回 1F0B 魔改驱动（原生 DEVID） | `一键解锁40HX（原生DEVID-装魔改驱动）.bat` | 1F0B 魔改驱动 |
-| 改用官方 NVIDIA 驱动（改 DEVID） | `一键解锁40HX（改DEVID-官方驱动）.bat` | 显示器先接核显/备用输出；DDU + 官方 NVIDIA 驱动（621.01+，本机复验 621.47） |
+| 改用官方 NVIDIA 驱动（改 DEVID） | `一键解锁40HX（改DEVID-官方驱动）.bat` | 显示器先接核显/备用输出；官方 NVIDIA 驱动（621.01+，本机复验 621.47）；40HX 仍为 `1F0B` 时脚本自动卸载旧 NVIDIA 显示驱动，不用 DDU |
 
 每个入口有四个选项：
 
@@ -32,12 +39,12 @@
 1. 双击入口，选 1-4（1/3 带 ReBAR，2/4 不带；1/2 为 Gen3，3/4 为 Gen2-only）。
 2. 脚本只问一次：**是否启用 40HX 的 DP/DVI 显示输出？** 答案写入 `state\unlock-state.json`。部署阶段**不写** `DISPLAY.CFG`、**不关** GSP。
 3. **完全关机再开机**（开始菜单 → 关机，最好拔电 10 秒再开）；不是“重启”。
-4. 按路线装好驱动：原生路线确认 1F0B 魔改驱动；官方路线用 **DDU** 卸掉旧 NVIDIA/魔改驱动，再装官方 NVIDIA 驱动（设备名 RTX 2070 / RTX 2060 SUPER，状态码 0）。
+4. 按路线装好驱动：原生路线确认 1F0B 魔改驱动；官方路线**不需要 DDU**——首次部署时 40HX 仍是 `1F0B` 的话，脚本已在末尾自动卸载本机 NVIDIA 显示驱动（不重启），冷启动后直接安装官方 NVIDIA 驱动（设备名 RTX 2070 / RTX 2060 SUPER，状态码 0）。
 5. 再次双击**同一个入口**，自动收尾（不再问显示）：
    - 原生路线：检测到 1F0B 魔改驱动就绪；
    - 官方路线：检测到 `1F06/1F07` + 官方驱动就绪；
    - 收尾第一步按所选模式修 Windows 侧 PCIe；首次选了显示才生成 V19、写显示类键 + `DISPLAY.CFG` + 关闭 GSP（原生 `-display-enable`，官方 `-display-enable-swap`）。
-   - 官方路线状态码 **28** = 还没有匹配的官方驱动，属正常中间状态，只提示 DDU + 装驱动，不会执行收尾。
+   - 官方路线状态码 **28** = 还没有匹配的官方驱动，属正常中间状态，只提示装驱动，不会执行收尾。
 6. 收尾后**再完全关机再开机**，等约 15 秒，双击 `解锁状态检查.bat` 看结论。
 
 > 已收尾的入口再次运行：只读确认，不再改 EFI/驱动/显示；`ReBAR` 只读展示，不重写。
@@ -72,21 +79,21 @@
 
 - 如果本机当前已按原生 1F0B 路线部署：默认会被“跨路线阻止”，请先 `一键卸载.cmd` → **完全关机**，再回来双击本入口；高级维护才用 `-AllowRouteSwitch`。
 - **显示器接到主板核显或备用显示输出**；换 ID 后到装好官方驱动前不能出图/跑 CUDA。
-- 准备 **DDU** 和官方 NVIDIA 驱动（621.01+，本机复验 621.47），支持 RTX 2070 / RTX 2060 SUPER。
+- 准备官方 NVIDIA 驱动（621.01+，本机复验 621.47），支持 RTX 2070 / RTX 2060 SUPER；**不需要下载 DDU**，首次部署时 40HX 仍为 `1F0B` 的话入口会在末尾自动卸载旧 NVIDIA 显示驱动。
+- 自动卸载会移除本机**全部 NVIDIA 显示驱动包**（不只 40HX）；机器上还有别的 NVIDIA 显卡在带显示器时，先把显示器接核显/备用输出，装官方驱动后一并恢复。若自动卸载失败或旧 v317 显示键仍在，再用 DDU 兜底。
 - 需要 DP/DVI 显示的不用先手动备份 VBIOS：收尾会通过 NvAPI 读取当前运行 VBIOS、生成 V19 并启用；读取失败时才需要你的原版 40HX VBIOS（327KB 镜像或 1MB 整颗备份），包根已有 `显示覆盖-V19.rom` 时也可直接使用。本包不内置成品 VBIOS。
 - 同一台机器还有真正的 RTX 2070/2060 SUPER 时，脚本会优先按 `SUBSYS_88041043` 定位；无法唯一识别会拒绝收尾。为稳妥仍不建议混用 DEVID 模式。
 
 **步骤**
 
 1. 双击 `一键解锁40HX（改DEVID-官方驱动）.bat`，首次部署选 1-4，按提示输入 `DEVID` 确认，并回答一次是否启用显示。
-   脚本写 v3.2.1 EFI、PCIe 策略（按选项 Gen3 或 Gen2-only）、`DEVID.CFG=1`（选 1/3 还写 `REBAR.CFG=1`）；显示选择只记录、不写入。
+   脚本写 v3.2.1 EFI、PCIe 策略（按选项 Gen3 或 Gen2-only）、`DEVID.CFG=1`（选 1/3 还写 `REBAR.CFG=1`）；显示选择只记录、不写入。写入并校验通过后，若 40HX 仍为 `1F0B`，则用 `pnputil` 自动卸载本机 NVIDIA 显示驱动包（不重启）。
 2. **完全关机再开机**（不是“重启”）。EFI 把 PCI ID 换成 `1F07`（36 SM）或 `1F06`（34 SM）；设备变成“3D 视频控制器”/状态码 28 属正常。
-3. 用 **DDU** 完全卸载旧 NVIDIA/魔改驱动（不要覆盖安装）。
-4. 安装官方 NVIDIA 驱动；设备名应为 **NVIDIA GeForce RTX 2070** 或 **RTX 2060 SUPER**，状态码 0。
-5. 再次双击**同一入口**，自动收尾：
+3. 安装官方 NVIDIA 驱动；设备名应为 **NVIDIA GeForce RTX 2070** 或 **RTX 2060 SUPER**，状态码 0。
+4. 再次双击**同一入口**，自动收尾：
    - 状态码 28 / 驱动未就绪：只提示继续装驱动，不执行收尾；
    - 官方驱动就绪：按所选模式修 PCIe；首次选了显示则生成 V19 + 调用 `-display-enable-swap`（会关闭 GSP）。
-6. 收尾后**完全关机再开机**；登录后等约 15 秒，运行 `解锁状态检查.bat`。
+5. 收尾后**完全关机再开机**；登录后等约 15 秒，运行 `解锁状态检查.bat`。
 
 **成功判据与注意**
 
@@ -119,14 +126,15 @@
 两个入口的首次部署都会调用 `40HXInstaller.exe -y -efi payload\gen3\files\40HXUNLK.EFI`，它通常会：
 
 - 写 `\EFI\40HX\40HXUNLK.EFI`，并按 v3 的 dual-path 方式更新 `\EFI\Boot\bootx64.efi` 兜底（原文件备份为 `bootx64.efi.40hx.bak`；主脚本的内置卸载会处理）；
-- 创建/更新固件启动项 `40HX Unlock`，并把它放到第一位（本包脚本随后核对并修正 BootOrder）；
+- 通过 BCD 创建/更新 `40HX Unlock` 启动项；主脚本随后创建/复用 40HX 直启项、保持 Windows Boot Manager 原路径并调整 BootOrder（安装器全部写入后再回读一次）；
 - 注册登录任务 `40HX PCIe Gen3 Bring-up`（SYSTEM，登录后约 15 秒运行）；
 - 先按上游默认写 `RMPcieLinkSpeed=0x5` + Gen3 登录任务；本包随后按选项调用 `-gen3-enable`（1/2 保留 0x5）或 `-gen2-enable`（3/4 清 0x5、任务动作 `-gen2-only`），并关闭快速启动（不再写 `GEN3.CFG`；统一 Fuse 阶段默认执行）；
 - 清理旧的 Gen2 任务/驱动残留；
 - 选项 1/3 随后调用 `-rebar`；选项 2/4 调用 `-norebar`。官方路线再调用 `-devid-swap` 写 `DEVID.CFG=1`，原生路线调用 `-nodevid-swap` 关闭 DEVID；
 - 显示输出不随首次部署写入（v3.2.0 起 opt-in）；收尾时按首次选择调用 `-display-enable`/`-display-enable-swap`（会关闭 GSP）。
+- 官方路线首次部署（40HX 仍为 `1F0B`）在以上写入和安装后校验通过后，主脚本用 `pnputil /enum-drivers /class Display /format csv` 找到 `Provider=NVIDIA` 的显示驱动包，逐个 `pnputil /delete-driver <oem>.inf /uninstall /force`（不重启）；只删 NVIDIA 显示驱动包，不动 Intel/其它厂商驱动。卸载失败或旧 v317 显示键残留时按提示用 DDU 兜底。
 
-> **为什么仍保留 `40HXInstaller.exe`？** `40HXUNLK.EFI` 只是开机阶段执行的 v3.2.1 EFI；Windows 侧写 ESP、备份/更新 `bootx64.efi`、注册并置首固件启动项、按模式注册登录任务（Gen3 写 `RMPcieLinkSpeed=0x5`；Gen2-only 清 0x5）、切换 `DEVID.CFG`/`REBAR.CFG`/`DISPLAY.CFG`、关闭快速启动，以及内置 `-uninstall`，都由这个安装引擎完成。本版只移除了独立的 Check/Uninstaller exe。
+> **为什么仍保留 `40HXInstaller.exe`？** `40HXUNLK.EFI` 只是开机阶段执行的 v3.2.1 EFI；Windows 侧写 ESP、备份/更新 `bootx64.efi`、注册固件启动项、按模式注册登录任务（Gen3 写 `RMPcieLinkSpeed=0x5`；Gen2-only 清 0x5）、切换 `DEVID.CFG`/`REBAR.CFG`/`DISPLAY.CFG`、关闭快速启动，以及内置 `-uninstall`，都由这个安装引擎完成。本版安装器为 CLI-only 精简重建（无图形界面/对话框，保留全部命令；输出写入 `%TEMP%\40HX_installer.log`），并移除了独立的 Check/Uninstaller exe；安装器本体基于上游 v3.2.1 源码在本地重建（修复中文用户名下任务 XML 的 ANSI/GBK 解析，详见 `THIRD_PARTY.md` 与仓库 `installer/`）。安装器的 BCD `40HX Unlock` 项保留作第三兼容入口；40HX 直启项和 Windows Boot Manager 原样保留由主脚本处理，默认自动跑码同时依赖安装器设置的 `bootx64.efi=40HX`，安装器不是唯一依赖。
 > v3.2.1 的 `-rebar`/`-gen3-enable`/`-gen2-enable`/`-devid-swap` 会校验 EFI 必须是当前安装的 v3.2.1；因此本包所有安装/修复命令都显式传 `-efi payload\gen3\files\40HXUNLK.EFI`。手动直接运行安装器时也必须带 `-efi`。
 > 本包脚本另外会删除旧的 `40HX Unlock + ReBAR` / `40HX REBAR TEST` 固件启动项，并把旧 Gen2 的 `CMP40HX Gen2 PostBind` 等任务清掉。具体以安装器自己的日志为准。
 
@@ -157,7 +165,7 @@
 收集EFI日志.cmd                            收 ESP 日志、driver.txt、display-status.txt（只读，出 zip）
 MBR转GPT.cmd                              MBR 系统盘转 GPT（mbr2gpt 官方工具的安全包装）
 scripts\
-   一键解锁40HX.ps1                       双路线流程引擎：体检/残留体检/切换门禁/部署/安装后验证/收尾/状态文件/修复/撤销/卸载
+   一键解锁40HX.ps1                       双路线流程引擎：体检/残留体检/切换门禁/部署/自动卸载 NVIDIA 显示驱动/安装后验证/收尾/状态文件/修复/撤销/卸载
    降级到GEN2.ps1                         降级到 Gen2-only 的独立实现（正常 Windows 启动即可运行）
    解锁状态检查.ps1                       只读状态检查实现
    显示补丁迁移.ps1                       显示输出启用/恢复实现（调用上游安装器）
@@ -165,7 +173,7 @@ scripts\
    收集EFI日志.ps1                        收 ESP 日志实现
    MBR转GPT.ps1                          MBR→GPT 转换实现
 README.md / 排查指引.md                    说明 / 按现象与退出码排查（v3.2.1 双 PCIe 模式）
-payload\gen3\                              v3.2.1：40HXInstaller.exe / files\40HXUNLK.EFI / display\ / EFI_RECOVERY.md / SHA256SUMS（Check/Uninstaller 已移除）
+payload\gen3\                              v3.2.1：40HXInstaller.exe（CLI-only）/ files\40HXUNLK.EFI / display\ / EFI_RECOVERY.md / SHA256SUMS（Check/Uninstaller 已移除）
 ```
 
 > 旧 Gen2 的 `Install-40HXUnlock.ps1`、`工具-测试与修复\`、`归档-旧版本\`、`文档\`、`GSP体检.cmd`、`一键诊断.cmd`、`payload\drivers\`、`payload\windows\` 等已移到仓库 `archive/移出一键包-20261224/`。旧方案的完整包在 `archive/oneclick-旧Gen2-20261219a/`。
@@ -192,7 +200,7 @@ payload\gen3\                              v3.2.1：40HXInstaller.exe / files\40
 
 **Gen3 进系统蓝屏 / 掉卡（GPU is lost）**
 
-启动时选原 Windows 启动项（不要选 40HX Unlock，即“不跑码”）进入系统；运行 `降级到GEN2.cmd`（需管理员且 ESP 已是本包 v3.2.1 EFI）。它只清 `RMPcieLinkSpeed=0x5`、把登录任务改成 `-gen2-only`，不改 EFI/DEVID/ReBAR/显示；之后完全关机，再开机选 40HX Unlock。不要再请求 Gen3。
+启动时按启动菜单键（常见 F11）选标准 `Windows Boot Manager`（不跑码；**不要选** `UEFI: <磁盘名>` 设备项或 `40HX Unlock`，这两者都会执行 40HX EFI）进入系统；运行 `降级到GEN2.cmd`（需管理员且 ESP 已是本包 v3.2.1 EFI）。它只清 `RMPcieLinkSpeed=0x5`、把登录任务改成 `-gen2-only`，不改 EFI/DEVID/ReBAR/显示；之后完全关机，再开机让默认启动链跑码（不需要手动选 40HX Unlock）。不要再请求 Gen3。
 
 **部署到一半想切换到另一个路线，会出问题吗？**
 
@@ -201,7 +209,7 @@ payload\gen3\                              v3.2.1：40HXInstaller.exe / files\40
 - **跨路线（上次按 A、这次按 B）不会自动重写**，直接以 `switch-blocked` 阻止，并给出固定步骤：`一键卸载.cmd` → **完全关机** → 重新双击 B 入口。这样不会把半成品当成已部署，也不会让不懂技术的用户来回切。
 - **同一路线**的 `phase=deploying` 再次运行会在同路线重新部署并覆盖（用于上次失败的恢复）；它不会被当成已部署去收尾。
 - state 缺失但 ESP 上/`DEVID.CFG` 显示是另一路线时，必须存在 `一键卸载.cmd` 成功写入的 `state\uninstalled.marker`、且已完全关机再开机，才允许按当前入口覆盖并提示；没有标记按 `switch-blocked` 阻止，同一启动内则按 `uninstall-coldboot` 阻止，避免新包目录或手工删 state 绕过防切换。
-- 高级维护才可用 ps1 的 `-AllowRouteSwitch` 强制跨路线；状态会记录 `switchedAtBootTime`，同一次启动内第二次切换会被 `switch-same-boot` 阻止，必须先完全关机。
+- 高级维护才可用 ps1 的 `-AllowRouteSwitch` 强制跨路线；状态会记录 `switchedAtBootTime`，同一次启动内第二次切换会被 `switch-same-boot` 阻止，必须先完全关机。`-SkipDriverRemoval` 可跳过官方路线部署末尾的驱动自动卸载（测试或手动 DDU 用）。
 
 卸载后如需装新路线，仍要按新路线安装匹配驱动（原生 1F0B 魔改驱动 / 官方驱动），并先接好核显/备用显示。
 
@@ -215,8 +223,8 @@ v3 EFI 没有签名，固件不会执行它，所以必须先在 BIOS 里关闭 
 2. 登录后等待至少 15 秒，任务要等 `nvlddmkm` 就绪；
 3. 检查 BIOS：该 x16 槽 PCIe 速率不要锁 Gen1，Above 4G 建议开，CSM/Fast Boot 关闭；
 4. 运行 `40HXInstaller.exe -gen3-status -lang zh` 看 RM 报的当前/最大链路，并核对任务动作（Gen3=`-gen3`，Gen2-only=`-gen2-only`）与 `RMPcieLinkSpeed`（Gen3=0x5，Gen2-only 非 0x5）；
-5. 如果最大链路低于所选模式（Gen2-only 应到 Gen2，Gen3 应到 Gen3），说明这次开机没有执行 v3 EFI：检查启动顺序里的 `40HX Unlock`、Secure Boot、CSM，以及是否真的冷启动了；
-6. **部分微星主板固件不显示/不执行自定义 UEFI 启动项**：在管理员命令行执行 `bcdedit /set {bootmgr} path \EFI\40HX\40HXUNLK.EFI`，让固件只认的 Windows Boot Manager 入口直接加载 40HX EFI（它跑完自己 chainload `\EFI\Microsoft\Boot\bootmgfw.efi` 进 Windows）。回滚：`bcdedit /set {bootmgr} path \EFI\Microsoft\Boot\bootmgfw.efi`。实测板：MSI Z370-A PRO（BIOS 2.D3）。当前包能识别这种启动链。
+5. 如果最大链路低于所选模式（Gen2-only 应到 Gen2，Gen3 应到 Gen3），说明这次开机没有执行 v3 EFI：检查本包启动链（`40HX Unlock` 直启项、标准 `Windows Boot Manager` 回退项、`\EFI\Boot\bootx64.efi` 是否为 40HX）、Secure Boot、CSM，以及是否真的冷启动了；
+6. **部分微星主板固件不显示/不执行自定义 UEFI 启动项**：本包会创建/复用 40HX 直启项，安装器同时把 `\EFI\Boot\bootx64.efi` 设为 40HX，默认冷启动由设备项或直启项跑码；标准 Windows Boot Manager 不改写，保留作回退，不需要手工改 BootOrder。旧版手工 `bcdedit /set {bootmgr} path \EFI\40HX\40HXUNLK.EFI` 只改 BCD 路径，不能单独替代当前自写链；手动回退把该 path 设回 `\EFI\Microsoft\Boot\bootmgfw.efi`。实测板：MSI Z370-A PRO（BIOS 2.D3）。F11 中的 `UEFI: <磁盘名>` 是设备项，会走 bootx64=40HX，不能当 Windows 回退；回退选 `Windows Boot Manager`。
 7. 仍不行时，先运行 `恢复GEN2或GEN3.cmd`（按当前模式）；若提示 EFI 不一致或旧版部署，请用对应的一键解锁入口重新部署 v3.2.1。若当前是 Gen3 且已被证实会 0x40/蓝屏，不要修 Gen3，正常启动后运行 `降级到GEN2.cmd`。
 
 **驱动重装后第一次修 Gen3，当场仍 max=Gen2（下一次启动才生效）**
@@ -227,11 +235,11 @@ v3 EFI 没有签名，固件不会执行它，所以必须先在 BIOS 里关闭 
 
 **从 v3.2.0 升级 / 旧 v317 显示键残留导致 Gen3 报 `0x56` 或 `max=Gen2`**
 
-如果此前用过旧版 v317 显示补丁，类键里会留下 `vbios`/旧 RM 键；Gen3 请求可能返回 `SET_PCIE_SPEED ... 0x56`，或重装驱动后只重启会看到 RM 报 `max=Gen2`。处理：先用 DDU 卸载并重装当前官方 NVIDIA 驱动（显示器接核显/备用输出），然后**完全关机再开机**，等待登录任务。如果这张卡/平台已被证实 Gen3 会 0x40 掉驱动或进系统蓝屏：不要继续修 Gen3，启动时选原 Windows 启动项进系统后运行 `降级到GEN2.cmd`。
+如果此前用过旧版 v317 显示补丁，类键里会留下 `vbios`/旧 RM 键；Gen3 请求可能返回 `SET_PCIE_SPEED ... 0x56`，或重装驱动后只重启会看到 RM 报 `max=Gen2`。处理：先用 DDU 卸载并重装当前官方 NVIDIA 驱动（显示器接核显/备用输出），然后**完全关机再开机**，等待登录任务。如果这张卡/平台已被证实 Gen3 会 0x40 掉驱动或进系统蓝屏：不要继续修 Gen3，启动时按启动菜单键（常见 F11）选标准 `Windows Boot Manager`（不跑码；**不要选** `UEFI: <磁盘名>` 设备项或 `40HX Unlock`，这两者都会执行 40HX EFI）进系统后运行 `降级到GEN2.cmd`。
 
 **状态检查显示 `NVIDIA 驱动: 没起来（nvidia-smi 报告 No devices were found）`**
 
-这表示 NVIDIA 驱动/RM 没把卡枚举出来，常见于：还没装匹配当前设备 ID 的驱动、DDU 之后没装回、或混用过别的解锁工具/模式。此时 `算力解锁 (SS0)`、`PCIe 链路` 读不到都不能当作 EFI 没跑；先 DDU 后只装一种匹配当前 ID 的驱动，确认 `nvidia-smi` 能看到卡，再回来查 PCIe。设备状态码 0 也可能是绑了系统基本显示驱动。
+这表示 NVIDIA 驱动/RM 没把卡枚举出来，常见于：还没装匹配当前设备 ID 的驱动、驱动卸载之后没装回、或混用过别的解锁工具/模式。此时 `算力解锁 (SS0)`、`PCIe 链路` 读不到都不能当作 EFI 没跑；先卸干净（40HX 仍为 `1F0B` 时，官方入口首次部署会自动卸载显示驱动；已换 ID 或自动卸载失败时用 DDU 兜底），再只装一种匹配当前 ID 的驱动，确认 `nvidia-smi` 能看到卡，再回来查 PCIe。设备状态码 0 也可能是绑了系统基本显示驱动。
 
 **体检提示 `ESP EFI: [注意] ... 与包内 v3.2.1 不一致`**
 
@@ -251,7 +259,7 @@ ESP 上 `\EFI\40HX\40HXUNLK.EFI` 或 `\EFI\Boot\bootx64.efi` 被旧版/第三方
 
 **算力没解锁 / 实测算力偏低**
 
-双击 `解锁状态检查.bat`：红色「算力解锁」或红色「算力检查（实测）」都表示没满血。v3 EFI 每次开机都会重写 `SS0/SS1`；如果 EFI 没执行算力就不会解锁 —— 按上面的启动顺序 / Secure Boot / 微星 `{bootmgr} path` 方案 / **完全关机**检查。
+双击 `解锁状态检查.bat`：红色「算力解锁」或红色「算力检查（实测）」都表示没满血。v3 EFI 每次开机都会重写 `SS0/SS1`；如果 EFI 没执行算力就不会解锁 —— 按上面的启动链 / Secure Boot / **完全关机**检查。
 
 **ReBAR 没到 8192 MiB**
 
@@ -261,7 +269,7 @@ ESP 上 `\EFI\40HX\40HXUNLK.EFI` 或 `\EFI\Boot\bootx64.efi` 被旧版/第三方
 
 ## 来源与许可
 
-- **Gen3/Gen2 安装器 / EFI / ReBAR / 显示输出**：`CMP40HX-Windows-v3.2.1`（Cyridd/cmpunlocker，MIT；见 `payload\gen3\README.md`、`payload\gen3\FORK_CHANGES.md` 与 `THIRD_PARTY.md`）。包内使用上游 v3.2.1 内置 EFI/安装器。
+- **Gen3/Gen2 安装器 / EFI / ReBAR / 显示输出**：`CMP40HX-Windows-v3.2.1`（Cyridd/cmpunlocker，MIT；见 `payload\gen3\README.md`、`payload\gen3\FORK_CHANGES.md` 与 `THIRD_PARTY.md`）。包内使用上游 v3.2.1 内置 EFI；安装器基于上游 v3.2.1 源码在本地重建（中文用户名任务解析修复，见 `THIRD_PARTY.md` 与仓库 `installer/`）。
 - **显示 VBIOS 生成**：`scripts\生成显示VBIOS.ps1` 是 `cat3399/cmp40hx-display-unlock` 的 `poc/vbios/patch_vbios.py` 的 PowerShell 移植（MIT；原脚本 Copyright (c) 2026 cat3399 and contributors，移植 Copyright (c) 2026 nie2100）；MIT 全文见 `payload\vbios\LICENSE`，上游 `display\LICENSE` 也随包附带。本包不分发原版或成品 VBIOS。`显示补丁迁移.ps1` 通过 NvAPI 读取当前运行 VBIOS，生成 V19 后调用上游 `-display-enable`/`-display-enable-swap`；本包不随包分发 nvapi64.dll/nvflash64.exe。
 - **旧 Gen2 方案与早期 OnlyEFI**：`PZH1gdmu/CMP40HX-Unlock`、`BardKing-CN/CMP40HX-Unlock-OnlyEFI`（MIT；历史保留，新入口不再使用）。
 - 本包自己的双入口/状态机/体检/备份/日志/清理脚本：见 `LICENSE` 与 `THIRD_PARTY.md`。

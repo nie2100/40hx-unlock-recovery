@@ -11,6 +11,8 @@
 # 流程（首次部署 → 完全关机再开机 → 再次运行同一入口自动收尾）：
 #   · 首次部署：写 v3.2.1 EFI 与所选 PCIe 模式（Gen3 或 Gen2-only）及 DEVID（或原生）策略，只询问一次“是否启用显示输出”，
 #     答案记入 state\unlock-state.json；部署阶段不写 DISPLAY.CFG、不关 GSP。
+#   · 官方路线部署（40HX 仍是 1F0B；含 -AllowRouteSwitch 切到官方路线）：EFI/PCIe/DEVID 写入并校验后、关机之前，用 pnputil 自动卸载本机
+#     NVIDIA 显示驱动包（不重启，完全关机后生效）；客户不需要下载 DDU，冷启动后直接装官方驱动。原生路线不自动卸。
 #   · 自动收尾：按所选模式建 Windows 侧 PCIe 登录任务（Gen3 写 0x5；Gen2-only 清 0x5、任务动作 -gen2-only）；
 #     若首次选了显示，再生成 V19 + 写显示类键 + DISPLAY.CFG + 关 GSP
 #     （原生 -display-enable / 官方 -display-enable-swap）。显示输出以首次选择为准，收尾不再询问。
@@ -21,7 +23,8 @@
 #   · 旧 ReBAR 链支持已移除；老用户先 一键卸载.cmd，完全关机后重装新包。
 #   -Choice 3（无 Route 时）= 只修 PCIe（恢复GEN2或GEN3.cmd 调用）；有 Route 时是公共选项 3（Gen2-only+ReBAR）。undo/uninstall 保留（维护用）。
 #   高级维护（两个入口 .bat 不提供）：-CleanResidue 允许非交互自动禁用残留第三方项；
-#   -AllowRouteSwitch 允许 ps1 强制跨路线（每次切换后仍必须完全关机）。
+#   -AllowRouteSwitch 允许 ps1 强制跨路线（每次切换后仍必须完全关机）；
+#   -SkipDriverRemoval 跳过官方路线部署末尾的 NVIDIA 显示驱动自动卸载（测试/手动清理用）。
 # 说明：包内只带 40HXInstaller.exe；上游 40HXCheck/40HXUninstaller 已由本包入口替代。
 # =============================================================================
 [CmdletBinding()]
@@ -35,6 +38,7 @@ param(
   [switch]$Yes,
   [switch]$CleanResidue,
   [switch]$AllowRouteSwitch,
+  [switch]$SkipDriverRemoval,
   [int]$MainTimeoutSec = 1800
 )
 
@@ -52,10 +56,12 @@ $script:StableInstaller = Join-Path $script:StableDir '40HXInstaller.exe'
 $script:StableEfi = Join-Path $script:StableDir '40HXUNLK.EFI'
 $script:TaskName = '40HX PCIe Gen3 Bring-up'
 $script:MainDesc = '40HX Unlock'
+$script:NoCodeDesc = 'Windows (No 40HX)'
 $script:LegacyReBarDescs = @('40HX Unlock + ReBAR', '40HX REBAR TEST')
 $script:LogDir = Join-Path $script:Here 'logs'
 $script:RcFile = Join-Path $script:Here '一键解锁40HX-上次退出码.txt'
 $script:BkDir = Join-Path $script:Here 'backup-EFI'
+$script:BootChainMarker = Join-Path $script:BkDir 'boot-chain-patch.json'
 $script:StateDir = Join-Path $script:Here 'state'
 $script:StateFile = Join-Path $script:StateDir 'unlock-state.json'
 $script:UninstalledMarker = Join-Path $script:StateDir 'uninstalled.marker'
@@ -70,10 +76,14 @@ $script:LogPath = ''
 $script:LogReady = $false
 $script:Ran = New-Object System.Collections.ArrayList
 $script:UninstallAborted = $false
+$script:AutoRemoveDriver = $false
+$script:DriverRemovalFailed = $false
+$script:DriverRemovalPending = $false
+$script:DriverRemovalNoop = $false
 $script:FwGuid = '{8be4df61-93ca-11d2-aa0d-00e098032b8c}'
 $script:FwTypeLoaded = $false
 $script:Expected = @{
-  Installer   = 'ce027cf04153b1026930a8f3a6b84af4845220919a1d4210e725c2cb2904bdf9'
+  Installer   = '5476c1c0043e078be2b5e83655d33aa1281e6dc7b4f69118d6eddc7a7ba4444d'
   Efi         = '627fa2c011786562064f837a6f47c98db3143bb5ac4ae01295cd14e1f849f648'
   CustomEfi   = '627fa2c011786562064f837a6f47c98db3143bb5ac4ae01295cd14e1f849f648'
 }
@@ -315,6 +325,159 @@ function Get-40HXClassKeys {
   return $out
 }
 
+function Get-NvidiaDisplayPackages {
+  # 返回 @{ Ok; Source; Packages; Error }。优先用 pnputil 的结构化 CSV（列名固定、不受系统语言影响），
+  # 枚举失败时退回 WMI 当前绑定的显示驱动包。
+  $res = @{ Ok = $false; Source = ''; Packages = @(); Error = '' }
+  $rows = @()
+  $csvOk = $false
+  try {
+    $lines = @(& pnputil.exe /enum-drivers /class Display /format csv 2>$null)
+    $code = $LASTEXITCODE
+    if ($code -eq 0 -and @($lines).Count -gt 0) {
+      $rows = @($lines | Where-Object { $_ -and ([string]$_).Trim() } | ConvertFrom-Csv)
+      if (@($rows).Count -gt 0 -and (@($rows)[0].PSObject.Properties.Name -contains 'DriverName')) { $csvOk = $true }
+      else { $res.Error = 'pnputil CSV 没有 DriverName 列（可能不支持 /format csv）' }
+    } else {
+      $res.Error = 'pnputil /enum-drivers exit=' + $code
+    }
+  } catch { $res.Error = $_.Exception.Message }
+
+  if ($csvOk) {
+    $res.Ok = $true
+    $res.Source = 'pnputil'
+    $res.Error = ''
+    $nvRows = @($rows | Where-Object {
+      ([string]$_.ClassName -eq 'Display') -and ([string]$_.ProviderName -match '(?i)NVIDIA')
+    })
+    $res.Packages = @($nvRows | Where-Object { ([string]$_.DriverName -match '^oem\d+\.inf$') } | ForEach-Object {
+      [pscustomobject]@{
+        DriverName = [string]$_.DriverName
+        OriginalName = [string]$_.OriginalName
+        ProviderName = [string]$_.ProviderName
+        DriverVersion = [string]$_.DriverVersion
+      }
+    } | Sort-Object DriverName -Unique)
+    if ($nvRows.Count -gt 0 -and @($res.Packages).Count -eq 0) {
+      $res.Ok = $false
+      $res.Error = '发现 NVIDIA 显示驱动包但名称不是 oemNN.inf，拒绝自动卸载（可用 DDU 兜底）'
+    }
+    return $res
+  }
+
+  try {
+    $bound = @(Get-CimInstance Win32_PnPSignedDriver -ErrorAction Stop | Where-Object {
+      ([string]$_.DeviceClass -eq 'DISPLAY') -and ([string]$_.DriverProviderName -match '(?i)NVIDIA')
+    })
+    $res.Ok = $true
+    $res.Source = 'wmi'
+    $res.Error = ''
+    $res.Packages = @($bound | Where-Object { ([string]$_.InfName -match '^oem\d+\.inf$') } | ForEach-Object {
+      [pscustomobject]@{
+        DriverName = [string]$_.InfName
+        OriginalName = ''
+        ProviderName = [string]$_.DriverProviderName
+        DriverVersion = [string]$_.DriverVersion
+      }
+    } | Sort-Object DriverName -Unique)
+    if ($bound.Count -gt 0 -and @($res.Packages).Count -eq 0) {
+      $res.Ok = $false
+      $res.Error = 'WMI 列出了 NVIDIA 显示驱动但 InfName 不是 oemNN.inf，拒绝自动卸载（可用 DDU 兜底）'
+    }
+    return $res
+  } catch {
+    $res.Ok = $false
+    if ($res.Error) { $res.Error = $res.Error + '；WMI 回退也失败: ' + $_.Exception.Message }
+    else { $res.Error = 'WMI 枚举失败: ' + $_.Exception.Message }
+    return $res
+  }
+}
+
+function Remove-NvidiaDisplayPackage {
+  param([string]$Inf)
+  if ($Inf -notmatch '^oem\d+\.inf$') { return @{ Code = -2; Output = ('拒绝非法驱动包名: ' + $Inf) } }
+  $out = ''
+  $code = -1
+  try {
+    $out = (& pnputil.exe /delete-driver $Inf /uninstall /force 2>&1 | Out-String)
+    $code = [int]$LASTEXITCODE
+  } catch {
+    $out = $_.Exception.Message
+    $code = -1
+  }
+  return @{ Code = $code; Output = $out }
+}
+
+function Invoke-NvidiaDriverRemoval {
+  param([switch]$WhatIfOnly)
+  $script:DriverRemovalPending = $false
+  $script:DriverRemovalNoop = $false
+  $g = Get-NvidiaDisplayPackages
+  if (-not $g.Ok) {
+    Bad ('无法枚举 NVIDIA 显示驱动包（' + [string]$g.Error + '）→ 未自动卸载；可用 DDU 兜底')
+    return $false
+  }
+  if ($g.Source -eq 'wmi') {
+    Wr 'pnputil 结构化枚举不可用，已退回 WMI（只识别当前绑定的 NVIDIA 显示驱动包，旧版本残留可能清不到）。'
+  }
+  $pkgs = @($g.Packages)
+  if ($pkgs.Count -eq 0) {
+    $script:DriverRemovalNoop = $true
+    Ok '没有发现 NVIDIA 显示驱动包（无需自动卸载）'
+    return $true
+  }
+  foreach ($p in $pkgs) {
+    Info ('发现 NVIDIA 显示驱动包: ' + $p.DriverName + ' / ' + $(if ($p.OriginalName) { $p.OriginalName } else { '未知原名' }) + ' / ' + $p.DriverVersion)
+  }
+  if ($WhatIfOnly) {
+    Info '[DryRun] 将用 pnputil 卸载以上 NVIDIA 显示驱动包（不重启）'
+    return $true
+  }
+  if ($g.Source -eq 'wmi') { $script:DriverRemovalPending = $true }
+  $ok = $true
+  foreach ($p in $pkgs) {
+    $r = Remove-NvidiaDisplayPackage $p.DriverName
+    $code = [int]$r.Code
+    Append-Log ('---- 自动卸载 NVIDIA 显示驱动: ' + $p.DriverName + ' (exit=' + $code + ') ----')
+    if ($r.Output) { Append-Log (([string]$r.Output).TrimEnd()) }
+    if ($code -eq 0 -or $code -eq 3010) {
+      Ok ('已卸载 NVIDIA 显示驱动包 ' + $p.DriverName)
+    } else {
+      Bad ('卸载 NVIDIA 显示驱动包失败 ' + $p.DriverName + '（exit=' + $code + '）')
+      $ok = $false
+    }
+  }
+  if ($ok) {
+    $left = Get-NvidiaDisplayPackages
+    if (-not $left.Ok) {
+      $script:DriverRemovalPending = $true
+      Wr ('卸载后无法重新枚举 NVIDIA 显示驱动包（' + [string]$left.Error + '）；按“已提交卸载、下次开机生效”继续；若下次开机驱动仍在，请用 DDU 兜底。')
+    } elseif (@($left.Packages).Count -gt 0) {
+      $script:DriverRemovalPending = $true
+      Wr ('卸载后仍列出 NVIDIA 显示驱动包（可能需下次开机完成）: ' + ((@($left.Packages) | ForEach-Object { $_.DriverName }) -join ', '))
+      Wr '将按“已提交卸载、完全关机后生效”继续；若下次开机仍能看到 40HX 的 NVIDIA 驱动，请用 DDU 兜底后再装官方驱动。'
+    } elseif ($g.Source -eq 'wmi' -or $left.Source -eq 'wmi') {
+      $script:DriverRemovalPending = $true
+      Ok 'WMI 枚举到的 NVIDIA 显示驱动包已卸载（完全关机后生效；旧版本残留可能需 DDU 再确认）'
+    } else {
+      Ok 'NVIDIA 显示驱动包已全部卸载（完全关机后生效）'
+    }
+  } else {
+    Bad 'NVIDIA 显示驱动自动卸载未全部成功；可用 DDU 兜底清理后再继续。'
+  }
+  return $ok
+}
+
+function Test-AutoDriverRemoval {
+  param($H, [string]$Route, [switch]$Skip)
+  if ($Skip) { return $false }
+  if ($Route -ne 'official') { return $false }
+  if (-not $H) { return $false }
+  if ([bool]$H.IsSwapped) { return $false }
+  if ([string]$H.DevId -ne '1F0B') { return $false }
+  return $true
+}
+
 function Get-LegacyDisplayWarnings {
   $out = @()
   try {
@@ -510,6 +673,12 @@ function ConvertFrom-BootEntry {
   if (($idx + $pathLen) -gt $Bytes.Length) { return $null }
   $pathList = New-Object byte[] $pathLen
   [Array]::Copy($Bytes, $idx, $pathList, 0, $pathLen)
+  $optLen = $Bytes.Length - ($idx + $pathLen)
+  $optional = New-Object byte[] 0
+  if ($optLen -gt 0) {
+    $optional = New-Object byte[] $optLen
+    [Array]::Copy($Bytes, $idx + $pathLen, $optional, 0, $optLen)
+  }
   $node = $null
   if ($pathList.Length -ge 4 -and $pathList[0] -eq 0x04 -and $pathList[1] -eq 0x01) {
     $nodeLen = [int]$pathList[2] + 256 * [int]$pathList[3]
@@ -518,7 +687,7 @@ function ConvertFrom-BootEntry {
       [Array]::Copy($pathList, 0, $node, 0, $nodeLen)
     }
   }
-  return [pscustomobject]@{ Attributes = $attrs; PathLength = $pathLen; Description = (-join $chars.ToArray()); PathList = $pathList; DeviceNode = $node }
+  return [pscustomobject]@{ Attributes = $attrs; PathLength = $pathLen; Description = (-join $chars.ToArray()); PathList = $pathList; DeviceNode = $node; OptionalData = $optional; Raw = $Bytes }
 }
 
 function Get-AllBootEntries {
@@ -553,6 +722,285 @@ function Get-EntryPath {
   }
   if ($parts.Count -eq 0) { return '' }
   return (($parts | ForEach-Object { $_.Trim('\') }) -join '\')
+}
+
+function New-HardDriveNode {
+  param($EspPartition)
+  if (-not $EspPartition) { return $null }
+  $sectorSize = [uint64]512
+  try {
+    $disk = Get-Disk -Number $EspPartition.DiskNumber -ErrorAction Stop
+    if ($disk -and $disk.LogicalSectorSize -gt 0) { $sectorSize = [uint64]$disk.LogicalSectorSize }
+  } catch { }
+  $startLba = [uint64]($EspPartition.Offset / $sectorSize)
+  $sizeLba = [uint64]($EspPartition.Size / $sectorSize)
+  $node = New-Object System.Collections.Generic.List[byte]
+  $node.Add(0x04); $node.Add(0x01)
+  $node.Add(0x2A); $node.Add(0x00)
+  $node.AddRange([BitConverter]::GetBytes([uint32]$EspPartition.PartitionNumber))
+  $node.AddRange([BitConverter]::GetBytes([uint64]$startLba))
+  $node.AddRange([BitConverter]::GetBytes([uint64]$sizeLba))
+  $node.AddRange(([Guid]$EspPartition.Guid).ToByteArray())
+  $node.Add(0x02); $node.Add(0x02)
+  return $node.ToArray()
+}
+
+function New-BootEntryBytes {
+  param([byte[]]$DeviceNode, [string]$Description, [string]$EfiPath, [uint32]$Attributes = 1, [byte[]]$OptionalData = $null)
+  if (-not $DeviceNode) { return $null }
+  $pathUtf16 = [Text.Encoding]::Unicode.GetBytes($EfiPath)
+  $fpLen = 4 + $pathUtf16.Length + 2
+  $pathList = New-Object System.Collections.Generic.List[byte]
+  $pathList.AddRange($DeviceNode)
+  $pathList.Add(0x04); $pathList.Add(0x04)
+  $pathList.Add([byte]($fpLen -band 0xFF)); $pathList.Add([byte](($fpLen -shr 8) -band 0xFF))
+  $pathList.AddRange($pathUtf16); $pathList.Add(0); $pathList.Add(0)
+  $pathList.Add(0x7F); $pathList.Add(0xFF); $pathList.Add(0x04); $pathList.Add(0x00)
+  $descBytes = [Text.Encoding]::Unicode.GetBytes($Description)
+  $out = New-Object System.Collections.Generic.List[byte]
+  $out.AddRange([BitConverter]::GetBytes([uint32]($Attributes -bor 1)))
+  $out.AddRange([BitConverter]::GetBytes([uint16]$pathList.Count))
+  $out.AddRange($descBytes); $out.Add(0); $out.Add(0)
+  $out.AddRange($pathList.ToArray())
+  if ($OptionalData -and $OptionalData.Length -gt 0) { $out.AddRange($OptionalData) }
+  return $out.ToArray()
+}
+
+function Get-FreeBootSlot {
+  param($Entries)
+  $used = @($Entries | ForEach-Object { $_.Index })
+  foreach ($range in @((4..255), (0..3))) {
+    foreach ($i in $range) {
+      if ($used -contains $i) { continue }
+      $raw = Read-FwVar ('Boot{0:X4}' -f $i)
+      if (-not $raw) { return $i }
+    }
+  }
+  return -1
+}
+
+function Get-EspBootDeviceNode {
+  $part = $null
+  try { $part = Get-HealthEspPartition } catch { }
+  if (-not $part -and $script:HealthEspPart) { $part = $script:HealthEspPart }
+  if ($part) {
+    try {
+      $node = New-HardDriveNode -EspPartition $part
+      if ($node -and $node.Length -eq 42) { return ([byte[]]$node) }
+    } catch { }
+  }
+  $entries = @(Get-AllBootEntries)
+  $cands = @($entries | Where-Object { $_.Entry.DeviceNode -and ((Get-EntryPath $_.Entry) -match '(?i)BOOTMGFW\.EFI$') })
+  if ($cands.Count -eq 0) { $cands = @($entries | Where-Object { $_.Entry.DeviceNode }) }
+  if ($cands.Count -eq 0) { return $null }
+  Info '无法从当前 ESP 分区构造设备路径，改用现有启动项的设备节点'
+  return ([byte[]]$cands[0].Entry.DeviceNode)
+}
+
+function Get-WindowsBootManagerFirmwareEntry {
+  param($Entries, $Order)
+  $cands = @($Entries | Where-Object {
+    if (-not $_.Entry.DeviceNode) { return $false }
+    if ($_.Entry.Description -eq $script:NoCodeDesc) { return $false }
+    return ((Get-EntryPath $_.Entry) -match '(?i)BOOTMGFW\.EFI$')
+  })
+  if ($cands.Count -eq 0) { return $null }
+  foreach ($idx in @($Order)) {
+    $hit = @($cands | Where-Object { [int]$_.Index -eq [int]$idx } | Select-Object -First 1)
+    if ($hit.Count -gt 0) { return $hit[0] }
+  }
+  return $cands[0]
+}
+
+function Backup-BootChainState {
+  param([string]$Tag = 'bootchain')
+  try {
+    $dir = Join-Path $script:BkDir ('BootChain-' + (Get-Stamp) + '-' + $Tag)
+    Ensure-Dir $dir
+    $bo = Read-FwVar 'BootOrder'
+    if (-not $bo -or $bo.Length -lt 2) { throw '读不到 BootOrder' }
+    [IO.File]::WriteAllBytes((Join-Path $dir 'BootOrder.before.bin'), $bo)
+    $bn = Read-FwVar 'BootNext'
+    if ($bn) { [IO.File]::WriteAllBytes((Join-Path $dir 'BootNext.before.bin'), $bn) }
+    $n = 0
+    foreach ($e in @(Get-AllBootEntries)) {
+      $raw = Read-FwVar $e.Name
+      if ($raw) { [IO.File]::WriteAllBytes((Join-Path $dir ($e.Name + '.before.bin')), $raw); $n++ }
+    }
+    try { & bcdedit.exe /export (Join-Path $dir 'bcd.bcd') 2>&1 | Out-Null } catch { }
+    Info ('启动链原状态已备份: ' + $dir + '（' + $n + ' 个 Boot####）')
+    return $dir
+  } catch {
+    Wr ('备份启动链失败: ' + $_.Exception.Message)
+    return $null
+  }
+}
+
+function Set-BcdBootmgrPath {
+  param([string]$Path)
+  try {
+    & bcdedit.exe /set '{bootmgr}' path $Path 2>&1 | Out-Null
+    if ($LASTEXITCODE -ne 0) { Wr ('bcdedit 设置 {bootmgr} path=' + $Path + ' 失败（exit=' + $LASTEXITCODE + '）'); return $false }
+    return $true
+  } catch { Wr ('bcdedit 设置 {bootmgr} path=' + $Path + ' 异常: ' + $_.Exception.Message); return $false }
+}
+
+function Read-BootChainPatchMarker {
+  if (-not (Test-Path -LiteralPath $script:BootChainMarker -PathType Leaf)) {
+    return [pscustomobject]@{ Version = 1; Patched = @() }
+  }
+  try {
+    $raw = Get-Content -LiteralPath $script:BootChainMarker -Raw -Encoding UTF8 -ErrorAction Stop
+    if ([string]::IsNullOrWhiteSpace($raw)) { return [pscustomobject]@{ Version = 1; Patched = @() } }
+    $m = $raw | ConvertFrom-Json -ErrorAction Stop
+    $list = @()
+    if ($m -and $m.Patched) { $list = @($m.Patched) }
+    return [pscustomobject]@{ Version = 1; Patched = $list }
+  } catch {
+    Wr ('读取启动链修补记录失败: ' + $_.Exception.Message)
+    return $null
+  }
+}
+
+function Save-BootChainPatchMarker {
+  param($Marker)
+  try {
+    Ensure-Dir (Split-Path -Parent $script:BootChainMarker)
+    $obj = [pscustomobject]@{ Version = 1; Patched = @($Marker.Patched) }
+    $json = $obj | ConvertTo-Json -Depth 5
+    [IO.File]::WriteAllText($script:BootChainMarker, $json, (New-Object System.Text.UTF8Encoding($false)))
+    return $true
+  } catch {
+    Wr ('写入启动链修补记录失败: ' + $_.Exception.Message)
+    return $false
+  }
+}
+
+function Get-BootChainRecordedPath {
+  param($Marker, [string]$Name)
+  if ($Marker -and $Marker.Patched) {
+    foreach ($r in @($Marker.Patched)) {
+      if ([string]$r.Name -eq $Name -and $r.OriginalPath) { return [string]$r.OriginalPath }
+    }
+  }
+  return '\EFI\MICROSOFT\BOOT\BOOTMGFW.EFI'
+}
+
+function Repair-BootChain {
+  param([string]$Tag = 'deploy')
+  $f = Get-FirmwareState
+  if (-not $f.Available) { Bad ('无法读取固件启动项: ' + $f.Error); return $false }
+  $entries = @($f.Entries)
+  $order = @($f.Order)
+  if ($order.Count -eq 0) { Bad '读不到 BootOrder，无法建立启动链'; return $false }
+  $win = Get-WindowsBootManagerFirmwareEntry -Entries $entries -Order $order
+  if (-not $win) { Bad '找不到 Windows Boot Manager 固件启动项，无法建立启动链'; return $false }
+  if ($DryRun) {
+    Info '[DryRun] 将创建/复用 40HX 直启项、保持 Windows Boot Manager 原路径并调整 BootOrder'
+    return $true
+  }
+  $espNode = Get-EspBootDeviceNode
+  if (-not $espNode) { Bad '无法得到 ESP 设备路径节点；未改写启动项'; return $false }
+  $bk = Backup-BootChainState $Tag
+  if (-not $bk) { Bad '启动链备份失败 → 拒绝改写启动项'; return $false }
+
+  $winPath = Get-EntryPath $win.Entry
+  $direct = @($entries | Where-Object { $_.Entry.Description -eq $script:MainDesc -and ((Get-EntryPath $_.Entry) -match '(?i)^EFI\\40HX\\40HXUNLK\.EFI$') } | Select-Object -First 1)
+  if ($direct.Count -eq 0) {
+    $slot = Get-FreeBootSlot $entries
+    if ($slot -lt 0) { Bad '没有空闲 Boot#### 槽位，无法创建 40HX 启动项'; return $false }
+    $name = 'Boot{0:X4}' -f $slot
+    $bytes = [byte[]](New-BootEntryBytes -DeviceNode $espNode -Description $script:MainDesc -EfiPath '\EFI\40HX\40HXUNLK.EFI' -Attributes ([uint32]$win.Entry.Attributes))
+    if (-not $bytes) { Bad '构造 40HX 启动项失败'; return $false }
+    Re-EnableFwPriv
+    if (-not (Write-FwVar $name $bytes)) { Bad ('写入固件启动项 ' + $name + ' 失败'); return $false }
+    $rb = Read-FwVar $name
+    if (-not $rb -or ([Convert]::ToBase64String($rb) -ne [Convert]::ToBase64String($bytes))) { Bad ('固件启动项 ' + $name + ' 回读不一致'); return $false }
+    Info ('已创建固件启动项 ' + $name + '（40HX 直启）')
+    $entries = @(Get-AllBootEntries)
+    $direct = @($entries | Where-Object { $_.Entry.Description -eq $script:MainDesc -and ((Get-EntryPath $_.Entry) -match '(?i)^EFI\\40HX\\40HXUNLK\.EFI$') } | Select-Object -First 1)
+    if ($direct.Count -eq 0) { Bad '创建后仍找不到 40HX 固件启动项'; return $false }
+  }
+  $directIndex = [int]$direct[0].Index
+
+  $fallbackPath = if ($winPath) { if ($winPath.StartsWith('\')) { $winPath } else { '\' + $winPath } } else { '\EFI\MICROSOFT\BOOT\BOOTMGFW.EFI' }
+  Info ($win.Name + '（' + $win.Entry.Description + '）保持 Windows 原路径，用作不跑码回退')
+
+  # 默认自动跑码由固件设备启动项（\EFI\Boot\bootx64.efi=40HX）或 40HX 直启项负责；
+  # Windows Boot Manager 与 BCD {bootmgr} 保留原路径，文件级回退才会真正不跑码。
+  if (-not (Set-BcdBootmgrPath $fallbackPath)) { Bad ('bcdedit 恢复 {bootmgr} path 到 Windows 失败（' + $fallbackPath + '）'); return $false }
+
+  $newOrder = @([int]$directIndex, [int]$win.Index)
+  foreach ($idx in $order) {
+    if ($newOrder -notcontains [int]$idx) { $newOrder += [int]$idx }
+  }
+  $newOrder = @($newOrder | Select-Object -Unique)
+  if (-not (Write-BootOrderIndices -Indices $newOrder -BackupDir $null)) { Bad '写入 BootOrder 失败'; return $false }
+  $rbOrder = @(Get-BootOrderIndices)
+  if ((Format-BootOrderIndices $rbOrder) -ne (Format-BootOrderIndices $newOrder)) { Bad ('BootOrder 回读不符: ' + (Format-BootOrderIndices $rbOrder)); return $false }
+
+  Ok ('启动链已修复: BootOrder=' + (Format-BootOrderIndices $rbOrder) + '；' + ('Boot{0:X4}' -f $directIndex) + '（40HX 直启），' + $win.Name + '（Windows Boot Manager 原路径回退）')
+  return $true
+}
+
+function Remove-SelfBootChain {
+  param([string]$Tag = 'uninstall')
+  $f = Get-FirmwareState
+  if (-not $f.Available) { Wr ('无法读取固件启动项，跳过自写启动链清理: ' + $f.Error); return $false }
+  $entries = @($f.Entries)
+  $order = @($f.Order)
+  $direct = @($entries | Where-Object { $_.Entry.Description -eq $script:MainDesc -and ((Get-EntryPath $_.Entry) -match '(?i)^EFI\\40HX\\40HXUNLK\.EFI$') })
+  $patchedWin = @($entries | Where-Object {
+    if ($script:LegacyReBarDescs -contains $_.Entry.Description) { return $false }
+    if ($_.Entry.Description -eq $script:MainDesc) { return $false }
+    return (((Get-EntryPath $_.Entry) -match '(?i)^EFI\\40HX\\40HXUNLK\.EFI$'))
+  })
+  $noCode = @($entries | Where-Object { $_.Entry.Description -eq $script:NoCodeDesc })
+  if ($direct.Count -eq 0 -and $patchedWin.Count -eq 0 -and $noCode.Count -eq 0) {
+    if ($DryRun) { Info '[DryRun] 自写启动链已清空；将恢复 BCD {bootmgr} path 到 Windows'; return $true }
+    if (-not (Set-BcdBootmgrPath '\EFI\Microsoft\Boot\bootmgfw.efi')) { Bad '恢复 BCD {bootmgr} path 到 Windows 失败'; return $false }
+    Info '自写启动链已清空（无需删除固件项）'
+    return $true
+  }
+  if ($DryRun) { Info ('[DryRun] 将恢复 ' + $patchedWin.Count + ' 个被改指 40HX 的 Windows 项、删除 ' + (@($direct).Count + @($noCode).Count) + ' 个自写固件项并调整 BootOrder'); return $true }
+  $bk = Backup-BootChainState $Tag
+  if (-not $bk) { Bad '启动链备份失败 → 拒绝清理'; return $false }
+  $marker = Read-BootChainPatchMarker
+
+  foreach ($w in $patchedWin) {
+    $origPath = Get-BootChainRecordedPath $marker $w.Name
+    $node = $w.Entry.DeviceNode
+    if (-not $node) { $node = Get-EspBootDeviceNode }
+    $wbytes = [byte[]](New-BootEntryBytes -DeviceNode $node -Description $w.Entry.Description -EfiPath $origPath -Attributes ([uint32]$w.Entry.Attributes) -OptionalData ([byte[]]$w.Entry.OptionalData))
+    if (-not $wbytes) { Bad ('构造恢复启动项失败: ' + $w.Name); return $false }
+    Re-EnableFwPriv
+    if (-not (Write-FwVar $w.Name $wbytes)) { Bad ('恢复 ' + $w.Name + ' 路径失败'); return $false }
+    $rb = Read-FwVar $w.Name
+    if (-not $rb -or ([Convert]::ToBase64String($rb) -ne [Convert]::ToBase64String($wbytes))) { Bad ('恢复 ' + $w.Name + ' 路径后回读不一致'); return $false }
+    Info ('已恢复 ' + $w.Name + '（' + $w.Entry.Description + '）固件路径到 ' + $origPath)
+  }
+
+  $removeEntries = @()
+  $removeEntries += @($direct)
+  $removeEntries += @($noCode)
+  $delOk = $true
+  if ($removeEntries.Count -gt 0) {
+    if ($order.Count -eq 0) { Bad '读不到 BootOrder，拒绝删除启动项'; return $false }
+    $removeIdx = @($removeEntries | ForEach-Object { [int]$_.Index })
+    $newOrder = @($order | Where-Object { $removeIdx -notcontains [int]$_ })
+    if ($newOrder.Count -eq 0) { Bad '清理后 BootOrder 为空，拒绝删除启动项'; return $false }
+    if (-not (Write-BootOrderIndices -Indices $newOrder -BackupDir $null)) { Bad '清理后写入 BootOrder 失败（尚未删除 Boot####）'; return $false }
+    $rbOrder = @(Get-BootOrderIndices)
+    if ((Format-BootOrderIndices $rbOrder) -ne (Format-BootOrderIndices $newOrder)) { Bad ('清理后 BootOrder 回读不符: ' + (Format-BootOrderIndices $rbOrder)); return $false }
+    foreach ($r in $removeEntries) {
+      if (-not (Remove-FwVar $r.Name)) { Bad ('删除固件启动项 ' + $r.Name + ' 失败'); $delOk = $false }
+      else { Info ('已删除自写固件启动项 ' + $r.Name + '（' + $r.Entry.Description + '）') }
+    }
+  }
+  if (-not (Set-BcdBootmgrPath '\EFI\Microsoft\Boot\bootmgfw.efi')) { Bad '清理后恢复 BCD {bootmgr} path 到 Windows 失败'; return $false }
+  if (-not $delOk) { Bad 'BootOrder 已安全更新，但部分 Boot#### 未删除；请重试卸载'; return $false }
+  Ok '自写启动链已清理（40HX 直启项/旧不跑码备用项已删、旧版改指的 Windows 启动项已恢复原路径）'
+  return $true
 }
 
 function Get-BootOrderIndices {
@@ -604,7 +1052,7 @@ function Get-FirmwareState {
     if ($first) {
       $f.FirstDesc = [string]$first.Entry.Description
       $f.FirstPath = Get-EntryPath $first.Entry
-      # 某些 BIOS 不认自定义启动项，实际通过 Windows Boot Manager 的 BCD path 指向 40HX EFI。
+      # 某些 BIOS 不认自定义启动项，实际通过 Windows Boot Manager 的固件启动项路径指向 40HX EFI。
       # 实测该 workaround 会把固件 Boot#### 路径改成 40HXUNLK.EFI；若第一项已经是该路径（且不是同名独立项），
       # 就把它视为当前主启动链，即使还存在另一个未生效的 40HX Unlock 项。
       if (($first.Entry.Description -ne $script:MainDesc) -and ($f.FirstPath -match '(?i)40HXUNLK\.EFI')) {
@@ -664,7 +1112,7 @@ function Ensure-MainEntryFirst {
   $path = Get-EntryPath $f.Main.Entry
   if ($path -notmatch '40HXUNLK\.EFI') { Wr ('40HX Unlock 启动项路径不是 40HXUNLK.EFI: ' + $path) }
   if ($f.MainViaBootmgrPath) {
-    Ok ('启动链正常: BootOrder 第一项 ' + $f.Main.Name + '（' + $f.Main.Entry.Description + '）→ ' + $path + '（Windows Boot Manager 路径方式；不需要单独的 40HX Unlock 项）')
+    Ok ('启动链正常: BootOrder 第一项 ' + $f.Main.Name + '（' + $f.Main.Entry.Description + '）→ ' + $path + '（Windows Boot Manager 路径方式；另保留 40HX 直启兜底）')
     return $true
   }
   if (@($f.Order).Count -eq 0) { Wr '读不到 BootOrder（无法把 40HX Unlock 设为第一）'; return $false }
@@ -1183,6 +1631,10 @@ function Get-ResidueScan {
       }
       $path = ''
       try { $path = [string](Get-EntryPath $e.Entry) } catch { }
+      # 自写启动链的正常条目：40HX 直启项（含安装器自建项与脚本直启项）、不跑码备用项，
+      # 以及被改指到 40HX EFI 的 Windows Boot Manager，不按第三方残留告警。
+      if ($desc -eq $script:NoCodeDesc) { continue }
+      if (($path -match '(?i)40HXUNLK\.EFI$') -and (($desc -eq $script:MainDesc) -or ($desc -match '(?i)^Windows Boot Manager'))) { continue }
       if (Test-ResidueTextMatch ($desc + ' ' + $path) -Loose) {
         if ($order -contains $idx) {
           & $add 'fw' 'confirm' ([string]$e.Name) ('可疑固件启动项：' + $desc + ' → ' + $path + '（确认后只从启动顺序移除，不删除变量）') $e
@@ -1694,13 +2146,13 @@ function Show-SetupHints {
   elseif ($H.DiskStyle -ne 'GPT') { [void]$nice.Add('读不到系统盘分区样式 → 请自行确认是 GPT；MBR 必须先转 GPT') }
   if (-not $H.GpuDetected) { [void]$must.Add('没检测到 CMP 40HX → 插紧/换槽；NVIDIA 驱动没装也要先装') }
   if ($H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') {
-    if ($H.DevCode -eq '28') { [void]$must.Add('设备状态码 = 28（没有匹配驱动）' + $(if ($H.IsSwapped) { ' → 用 DDU 卸载旧 NVIDIA/魔改驱动，再安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）；装好后再次运行 一键解锁40HX（改DEVID-官方驱动）.bat 自动收尾' } else { ' → 装回 1F0B 魔改驱动' })) }
+    if ($H.DevCode -eq '28') { [void]$must.Add('设备状态码 = 28（没有匹配驱动）' + $(if ($H.IsSwapped) { ' → 安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）；已换 ID 后官方入口不会自动卸载现有显示驱动，旧驱动残留请先用 DDU 清理；装好后再次运行 一键解锁40HX（改DEVID-官方驱动）.bat 自动收尾' } else { ' → 装回 1F0B 魔改驱动' })) }
     else { [void]$must.Add('设备状态码 = ' + $H.DevCode + '（43 = 驱动没起来）→ 设备管理器里「禁用设备→启用设备」，再【完全关机】再开机') }
   }
-  if ($H.DriverMissing) { [void]$must.Add('nvidia-smi 看不到显卡（NVIDIA 驱动没起来）→ 先修驱动：DDU 后只装一种与当前设备 ID 匹配的驱动（原生 1F0B 用 1F0B 魔改驱动；官方驱动走 一键解锁40HX（改DEVID-官方驱动）.bat）；驱动没起来时 unlocked=false/PCIe 读不到不能当 EFI 没跑的证据') }
+  if ($H.DriverMissing) { [void]$must.Add('nvidia-smi 看不到显卡（NVIDIA 驱动没起来）→ 先修驱动：只装一种与当前设备 ID 匹配的驱动（原生 1F0B 用 1F0B 魔改驱动；官方驱动走 一键解锁40HX（改DEVID-官方驱动）.bat）；旧驱动残留：40HX 仍为 1F0B 时可用官方入口首次部署自动卸载，否则用 DDU 兜底；驱动没起来时 unlocked=false/PCIe 读不到不能当 EFI 没跑的证据') }
   if ($H.EspBad.Count -gt 0) { [void]$must.Add('ESP 上的解锁 EFI 与包内 v3.2.1 不一致（' + ($H.EspBad -join '，') + '）→ 用对应的一键解锁入口重新部署本包覆盖两条路径；只跑「恢复GEN2或GEN3」会因 EFI 校验不一致而失败；混用过旧包/第三方解锁工具的先停用并清理') }
   if ($H.IsSwapped) { [void]$nice.Add('当前是官方驱动 + DEVID 模式（' + $H.DevId + '）；需要解锁 DP、DVI 输出口的，再次运行 一键解锁40HX（改DEVID-官方驱动）.bat 自动收尾（会关闭 GSP）') }
-  elseif ($H.GpuDetected) { [void]$nice.Add('想改用官方驱动（不再用魔改驱动）：运行 一键解锁40HX（改DEVID-官方驱动）.bat 重新部署；先把显示器接核显/备用输出，换 ID 后准备 DDU 和官方驱动') }
+  elseif ($H.GpuDetected) { [void]$nice.Add('想改用官方驱动（不再用魔改驱动）：运行 一键解锁40HX（改DEVID-官方驱动）.bat 重新部署；先把显示器接核显/备用输出，换 ID 后安装官方驱动（40HX 仍为 1F0B 时，官方入口部署末尾会自动卸载旧显示驱动）') }
   if ($H.GpuDetected) { [void]$nice.Add('需要 DP、DVI 显示输出：首次部署时选择启用显示，装好当前模式对应驱动后再次运行对应入口自动收尾；已收尾后要补开/重做显示，运行 显示补丁迁移.cmd（会关闭 GSP）') }
   if ($H.Above4G.State -eq 'no') { [void]$nice.Add('Above 4G Decoding 无证据 → 想开 ReBAR 就先在 BIOS 打开 Above 4G memory/Crypto Currency mining（必要时关 CSM）') }
   if ($H.Above4G.State -eq 'unknown') { [void]$nice.Add('Above 4G Decoding 读不到 → 不确定时选不带 ReBAR 的选项 2 更稳，想试 ReBAR 选 1') }
@@ -1739,19 +2191,19 @@ function Get-Advice {
   if ($H.DiskStyle -eq 'MBR') { return @{ Recommended = 'r'; Why = '系统盘是 MBR' + $H.DiskLabel + ' → 先用根目录 MBR转GPT.cmd 转 GPT（先备份/暂停 BitLocker；转换后重启进 BIOS 关闭 CSM/改 UEFI），再回来重跑本入口。' } }
   if ($H.DiskStyle -ne 'GPT') { return @{ Recommended = 'r'; Why = '读不到系统盘分区样式 → 请先确认是 GPT；如果是 MBR，先跑 MBR转GPT.cmd（见 README/排查指引）。' } }
   if ($H.IsSwapped -and $H.DevOk -and $H.DevCode -eq '28') {
-    return @{ Recommended = 'r'; Why = 'DEVID 已换 ID（' + $H.DevId + '）但还没有匹配驱动 → 用 DDU 卸载旧 NVIDIA/魔改驱动，再安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）；装好后再次运行 一键解锁40HX（改DEVID-官方驱动）.bat 自动收尾。' }
+    return @{ Recommended = 'r'; Why = 'DEVID 已换 ID（' + $H.DevId + '）但还没有匹配驱动 → 安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）；已换 ID 后官方入口不会自动卸载现有显示驱动，旧驱动残留请先用 DDU 清理；装好后再次运行 一键解锁40HX（改DEVID-官方驱动）.bat 自动收尾。' }
   }
   if ($H.IsSwapped -and $H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') {
     return @{ Recommended = 'r'; Why = '设备状态码 = ' + $H.DevCode + ' → 先修设备/驱动；装好官方驱动后再次运行 一键解锁40HX（改DEVID-官方驱动）.bat 自动收尾。' }
   }
   if ($H.IsSwapped -and -not $H.DriverMissing -and $H.EspBad.Count -eq 0) {
-    return @{ Recommended = '3'; Why = 'DEVID 已换 ID（' + $H.DevId + '，官方驱动）：运行 恢复GEN2或GEN3.cmd 只修复 Windows 侧 PCIe（按当前模式：Gen3 或 Gen2-only），不重装 EFI/驱动；若当前是 Gen3 且遇到 0x40/蓝屏，启动时选原 Windows 启动项、进系统后运行 降级到GEN2.cmd。' }
+    return @{ Recommended = '3'; Why = 'DEVID 已换 ID（' + $H.DevId + '，官方驱动）：运行 恢复GEN2或GEN3.cmd 只修复 Windows 侧 PCIe（按当前模式：Gen3 或 Gen2-only），不重装 EFI/驱动；若当前是 Gen3 且遇到 0x40/蓝屏，启动时选原 Windows Boot Manager（不跑码；不要选 UEFI 设备项或 40HX Unlock）、进系统后运行 降级到GEN2.cmd。' }
   }
   if ($H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') {
     return @{ Recommended = 'r'; Why = '设备管理器状态码 = ' + $H.DevCode + '（43 = 驱动没起来）→ 先按上面提示修好（设备管理器禁用→启用设备 / 完全关机再开机）再装。' }
   }
   if ($H.DriverMissing) {
-    return @{ Recommended = 'r'; Why = 'nvidia-smi 看不到显卡（NVIDIA 驱动没起来）→ 先修驱动（DDU 后只装一种与当前设备 ID 匹配的驱动）；驱动没起来时 unlocked=false/PCIe 读不到不能当 EFI 没跑的证据。' }
+    return @{ Recommended = 'r'; Why = 'nvidia-smi 看不到显卡（NVIDIA 驱动没起来）→ 先修驱动（只装一种与当前设备 ID 匹配的驱动；旧驱动残留：40HX 仍为 1F0B 时可用官方入口首次部署自动卸载，否则用 DDU 兜底）；驱动没起来时 unlocked=false/PCIe 读不到不能当 EFI 没跑的证据。' }
   }
   if ($H.Blockers.Count -gt 0) {
     return @{ Recommended = 'r'; Why = '体检有阻塞项（见上面红字）→ 先处理干净再装；最常见是 Secure Boot 没关。' }
@@ -1906,7 +2358,9 @@ function Invoke-Install {
     Ok 'RMPcieLinkSpeed=0x5 已写入'
   }
 
-  $entryOk = Ensure-MainEntryFirst
+  $entryOk = Repair-BootChain -Tag 'deploy'
+  if (-not $entryOk) { Bad '自写启动链修复失败（见上面）' }
+  if ($entryOk) { $entryOk = Ensure-MainEntryFirst }
   # 成功装完后，顺手清掉旧版本留在 C:\ProgramData\CMP40HXGen3 根目录的副本
   # （新版稳定副本在 ...\app；根目录里的旧文件可能是上次失败留下的）
   try {
@@ -1937,6 +2391,9 @@ function Invoke-Install {
     if ($rd.Code -ne 0) { Bad ('关闭 DEVID 换 ID 失败（exit=' + $rd.Code + '）；原生 1F0B 模式未完成'); return $false }
     Ok 'DEVID 换 ID 已关闭（DEVID.CFG=0；保持/回到原生 1F0B）'
   }
+  $finalChainOk = Repair-BootChain -Tag 'deploy-post'
+  if (-not $finalChainOk) { Bad '部署末尾启动链回读/修复失败（见上面）'; return $false }
+  if (-not (Ensure-MainEntryFirst)) { Bad '部署末尾启动链核对失败'; return $false }
   $modeLabel = if (Test-DevidOption $Pick) { '官方驱动 DEVID 换 ID' } else { '原生 1F0B' }
   Add-Ran ('算力 + PCIe ' + $pcieLabel + $(if (Test-RebarOption $Pick) { ' + ReBAR 8 GiB' } else { '（不启用 ReBAR）' }) + ' + ' + $modeLabel)
   return $true
@@ -2044,6 +2501,10 @@ function Invoke-Uninstall {
     if ($ans -ne 'YES') { Ln '已取消，什么都没改。' 'Yellow'; $script:UninstallAborted = $true; return $false }
   }
   if ($DryRun) { Info '[DryRun] 将调用 40HXInstaller.exe -uninstall -y -lang zh 并清理旧 Gen2 任务'; return $true }
+  if (-not (Remove-SelfBootChain -Tag 'uninstall-pre')) {
+    Bad '未能先清理/恢复自写启动项（避免删掉 EFI 后启动项仍指向它）→ 未执行卸载'
+    return $false
+  }
   if (-not (Remove-LegacyReBarEntries)) { Bad '旧 Gen2 ReBAR 启动项清理/备份失败 → 未执行卸载'; return $false }
   if (-not (Remove-LegacyTasks)) { Bad '旧 Gen2 任务清理/备份失败 → 未执行卸载'; return $false }
   $unOk = $true
@@ -2054,6 +2515,8 @@ function Invoke-Uninstall {
   } else { Wr '找不到有效的 40HXInstaller.exe，无法执行内置卸载'; $unOk = $false }
   $legacyOk2 = Remove-LegacyReBarEntries
   $unOk = $unOk -and $legacyOk2
+  $selfCleanOk = Remove-SelfBootChain -Tag 'uninstall-post'
+  $unOk = $unOk -and $selfCleanOk
   try {
     $stillTask = Get-ScheduledTask -TaskName $script:TaskName -ErrorAction SilentlyContinue
     if ($stillTask) {
@@ -2067,6 +2530,13 @@ function Invoke-Uninstall {
   if ($fwAfter.Available -and $fwAfter.Main) {
     Wr ('卸载后仍存在 40HX Unlock 固件启动项 ' + $fwAfter.Main.Name + ' —— 建议再跑一次一键卸载，或进 BIOS 手动删除')
     $unOk = $false
+  }
+  if ($fwAfter.Available) {
+    $remaining40 = @($fwAfter.Entries | Where-Object { (Get-EntryPath $_.Entry) -match '(?i)^EFI\\40HX\\40HXUNLK\.EFI$' })
+    if ($remaining40.Count -gt 0) {
+      Wr ('卸载后仍有指向 40HX EFI 的固件启动项: ' + (($remaining40 | ForEach-Object { $_.Name + '（' + $_.Entry.Description + '）' }) -join '、') + ' —— 建议再跑一次一键卸载，或进 BIOS 手动删除')
+      $unOk = $false
+    }
   }
   if ($unOk) {
     try {
@@ -2305,6 +2775,9 @@ function Test-DeployPostCheck {
       Bad ('安装后验证失败：40HX Unlock 不是第一启动项（当前 ' + $h2.Fw.FirstDesc + '）')
       $ok = $false
     }
+    $wbmCheck = Get-WindowsBootManagerFirmwareEntry -Entries $h2.Fw.Entries -Order $h2.Fw.Order
+    if (-not $wbmCheck) { Bad '安装后验证失败：缺少 Windows Boot Manager 文件级回退启动项'; $ok = $false }
+    elseif (@($h2.Fw.Order) -notcontains [int]$wbmCheck.Index) { Bad '安装后验证失败：Windows Boot Manager 回退启动项不在 BootOrder 中'; $ok = $false }
     if (@($h2.Fw.OldReBar).Count -gt 0) { Bad '安装后验证失败：旧 Gen2 ReBAR 启动项仍在'; $ok = $false }
   }
   $scan2 = Get-ResidueScan $h2
@@ -2343,7 +2816,7 @@ function Invoke-DisplayEnable {
   } elseif ($Yes) {
     $rom = Join-Path $script:Here '显示覆盖-V19.rom'
     if (Test-Path -LiteralPath $rom -PathType Leaf) { $a += @('-VbiosPath', $rom) }
-    else { Wr '非交互模式未找到 显示覆盖-V19.rom，跳过显示输出启用（避免显示脚本等待输入）'; return $false }
+    $a += '-NoPrompt'
   }
   Info ('调用显示输出收尾: ' + $ds)
   & $psExe @a
@@ -2384,13 +2857,13 @@ function Show-RouteStatus {
       Ln '下一次启动后 PCIe 策略/显示等更改生效；再运行会进入只读确认。'
     } else {
       Ln '部署已完成，但还没冷启动生效：请【完全关机】再开机（不是重启），然后再次运行本入口。'
-      if ($R -eq 'official') { Ln '冷启动后 40HX 会变成 1F06/1F07；再用 DDU 卸载旧驱动并安装官方驱动。' }
+      if ($R -eq 'official') { Ln '冷启动后 40HX 会变成 1F06/1F07；安装官方 NVIDIA 驱动后再次运行本入口。' }
       else { Ln '冷启动后确认 1F0B 魔改驱动已安装。' }
     }
   } elseif ($Phase -eq 'wait-driver') {
     if ($R -eq 'official') {
       Ln ('官方驱动还没就绪（当前设备 ' + $H.DevId + '，状态码 ' + $H.DevCode + '，设备名 ' + $H.GpuName + '）。')
-      Ln '设备名应为 NVIDIA GeForce RTX 2070 / RTX 2060 SUPER、状态码 0、nvidia-smi 能看到卡；请用 DDU 卸载旧 NVIDIA/魔改驱动，再安装官方 NVIDIA 驱动；装好后再次运行本入口。'
+      Ln '设备名应为 NVIDIA GeForce RTX 2070 / RTX 2060 SUPER、状态码 0、nvidia-smi 能看到卡；请安装官方 NVIDIA 驱动；装好后再次运行本入口。'
       Ln '状态码 28 = 还没有匹配驱动，属正常中间状态，不是 EFI 失败。'
     } else {
       Ln ('1F0B 魔改驱动还没就绪（当前设备 ' + $H.DevId + '，状态码 ' + $H.DevCode + '）。')
@@ -2414,7 +2887,16 @@ function Show-RouteNextSteps {
     if ($R -eq 'native') {
       Ln '  2. 确认 1F0B 魔改驱动已安装；进入 Windows 等待约 15 秒后，再次双击本入口。'
     } else {
-      Ln '  2. 冷启动后 40HX 变 1F06/1F07、状态码 28 属正常；用 DDU 卸载旧 NVIDIA/魔改驱动，再安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）。'
+      Ln '  2. 冷启动后 40HX 变 1F06/1F07、状态码 28 属正常；直接安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）。'
+      if ($script:DriverRemovalFailed) {
+        Ln '     [注意] 自动卸载尚未全部成功：如旧驱动仍在，请先用 DDU 清理后再装官方驱动。'
+      } elseif (-not $DryRun -and $script:AutoRemoveDriver) {
+        if ($script:DriverRemovalPending) {
+          Ln '     NVIDIA 显示驱动卸载已提交，可能需下次开机完成；若开机后仍能看到 40HX 的驱动，请用 DDU 兜底。'
+        } elseif (-not $script:DriverRemovalNoop) {
+          Ln '     脚本已在本机自动卸载 NVIDIA 显示驱动（不重启），不需要 DDU。'
+        }
+      }
       Ln '  3. 官方驱动装好（状态码 0、设备名正常）后，再次双击本入口。'
     }
     Ln '  再次运行本入口会自动收尾（PCIe 策略 + 按首次选择启用显示）；不需要另外找收尾脚本。'
@@ -2438,11 +2920,16 @@ function Write-RouteNextFile {
     if ($Stage -eq 'deploy') {
       $lines += ('CMP 40HX 首次部署完成 —— ' + (Get-RouteLabel $R) + '（' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '）')
       $lines += ''
-      $lines += '★ 必须【完全关机】再开机（不是重启）：算力解锁和 DEVID 在开机 EFI 阶段生效；PCIe 策略在登录后由任务执行。'
+      $lines += '★ 必须【完全关机】再开机（不是重启）：算力解锁和 DEVID 在开机 EFI 阶段生效；PCIe 策略与显示在收尾后生效。'
       $lines += '做法：开始菜单→关机，最好拔电 10 秒再开机。'
       $lines += ''
       if ($R -eq 'official') {
-        $lines += '1. 开机后 40HX 变 1F06/1F07、状态码 28 属正常；用 DDU 卸载旧 NVIDIA/魔改驱动，再安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）。'
+        $lines += '1. 开机后 40HX 变 1F06/1F07、状态码 28 属正常；直接安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）。'
+        if ($script:DriverRemovalFailed) { $lines += '   [注意] 自动卸载尚未全部成功：如旧驱动仍在，请先用 DDU 清理后再装官方驱动。' }
+        elseif ($script:AutoRemoveDriver) {
+          if ($script:DriverRemovalPending) { $lines += '   （驱动卸载已提交，可能需下次开机完成；若开机后仍能看到 40HX 的驱动，请用 DDU 兜底）' }
+          elseif (-not $script:DriverRemovalNoop) { $lines += '   （部署末尾已自动卸载本机 NVIDIA 显示驱动，不重启；不需要 DDU）' }
+        }
         $lines += '2. 官方驱动装好（状态码 0、设备名正常）后，再次双击本入口：会自动收尾（PCIe 策略 + 按首次选择启用显示）。'
       } else {
         $lines += '1. 冷启动后确认 1F0B 魔改驱动已安装。'
@@ -2656,8 +3143,12 @@ if ($Route -ne 'auto') {
   }
   Ln ''
   Ln ('首次部署：' + (Get-RouteLabel $Route)) 'Cyan'
+  $script:AutoRemoveDriver = [bool](Test-AutoDriverRemoval $H $Route -Skip:$SkipDriverRemoval)
   if ($Route -eq 'official') {
-    Ln '  准备：显示器先接核显/备用输出；准备 DDU 和官方 NVIDIA 驱动（621.01+）。'
+    Ln '  准备：显示器先接核显/备用输出；准备官方 NVIDIA 驱动（621.01+）。'
+    if ($script:AutoRemoveDriver) { Ln '  本机现有 NVIDIA 显示驱动会在部署末尾自动卸载（不重启，不需要 DDU）。' }
+    elseif ($SkipDriverRemoval) { Ln '  本次用 -SkipDriverRemoval 跳过了 NVIDIA 显示驱动自动卸载。' }
+    else { Ln '  当前 40HX 不是 1F0B（已换 ID 或未检测到）；本次不会自动卸载现有显示驱动。' }
   } elseif ($H.IsSwapped) {
     Ln '  当前是 DEVID 官方驱动模式；切回原生 1F0B 需准备 1F0B 魔改驱动，并把显示器接核显/备用输出。'
   } else {
@@ -2732,7 +3223,8 @@ if (Test-RebarOption $Choice) {
   Ln '  2) 需要 BIOS 打开 Above 4G Decoding；不满足时 EFI 会整体回滚，系统照常启动。'
   Ln '  3) 首次冷启动后看 BAR1 是否从 64 MiB 变成 8192 MiB。'
   Ln '  4) 随时可退：维护时用 -Choice undo 撤销 ReBAR（不会动算力和 PCIe）；或 一键卸载后重装。'
-  $rebarRisk = ($H.Above4G.State -ne 'yes') -or ($H.DevOk -and $H.DevCode -and $H.DevCode -ne '0')
+  # 28 = 没有匹配驱动（刚卸完驱动等预期中间状态），不是设备/驱动故障，不按 ReBAR 风险处理。
+  $rebarRisk = ($H.Above4G.State -ne 'yes') -or ($H.DevOk -and $H.DevCode -and $H.DevCode -notin @('0','28'))
   if ($rebarRisk) {
     if ($Force) { Wr '按 -Force 继续（Above 4G 未知 / 设备状态码异常）' }
     else {
@@ -2750,19 +3242,25 @@ if (Test-DevidOption $Choice) {
   Ln '---- 官方驱动路线（DEVID 换 ID）必须知情的事 ----' 'Yellow'
   if ($H.IsSwapped) {
     Ln ('  当前已经是 DEVID 状态（设备 ' + $H.DevId + '）；本次部署会重写 v3.2.1 EFI/PCIe 策略与首次显示选择，不会更换驱动。')
-    Ln '  官方驱动正常（状态码 0）时，只想修复 PCIe（按当前模式）请用 恢复GEN2或GEN3.cmd；若状态码 28 或驱动异常，准备 DDU 和官方驱动后重新处理。'
+    Ln '  官方驱动正常（状态码 0）时，只想修复 PCIe（按当前模式）请用 恢复GEN2或GEN3.cmd；若状态码 28 或驱动异常，准备官方驱动后重新处理（旧驱动可用 DDU 兜底）。'
   }
   Ln '  1) 本次写入 v3.2.1 EFI、PCIe 策略和 DEVID.CFG=1（选 1 还写 REBAR.CFG=1）；显示输出先只记录选择。'
   Ln '  2) 完全关机再开机；EFI 把 PCI ID 换成 1F07（36 SM）或 1F06（34 SM）。'
-  Ln '  3) 冷启动后用 DDU 卸载旧 NVIDIA/魔改驱动，再安装官方 NVIDIA 驱动；设备名应为 NVIDIA GeForce RTX 2070 / RTX 2060 SUPER，状态码 0。'
+  if ($script:AutoRemoveDriver) {
+    Ln '  3) 部署末尾脚本会自动卸载本机 NVIDIA 显示驱动（不重启）；冷启动后直接安装官方 NVIDIA 驱动；设备名应为 NVIDIA GeForce RTX 2070 / RTX 2060 SUPER，状态码 0。'
+  } else {
+    Ln '  3) 本次不自动卸载现有 NVIDIA 显示驱动；冷启动后安装/确认官方 NVIDIA 驱动；设备名应为 NVIDIA GeForce RTX 2070 / RTX 2060 SUPER，状态码 0。'
+  }
   Ln '  4) 官方驱动装好后再次运行本入口：自动收尾（PCIe 策略 + 按首次选择启用显示；启用会关闭 GSP）。'
   Ln '  5) 同一台机器若还有真正的 RTX 2070/2060 SUPER：不要用 DEVID 模式（设备 ID 相同会误匹配）。'
+  $devAutoNote = if ($script:AutoRemoveDriver) { '并接受自动卸载本机 NVIDIA 显示驱动' } else { '本次不自动卸载现有显示驱动' }
   if (-not $DryRun) {
     if ($Yes) {
-      if (-not $Force) { Bad '非交互模式部署官方路线必须显式 -Force（先确认显示器/备用输出、DDU 和官方驱动已准备好）'; Set-Rc 2 'need-force'; exit 2 }
+      if (-not $Force) { Bad ('非交互模式部署官方路线必须显式 -Force（先确认显示器/备用输出、官方驱动已准备好，' + $devAutoNote + '）'); Set-Rc 2 'need-force'; exit 2 }
       Wr '按 -Force 继续（非交互）'
     } else {
-      $ansDev = Read-Host '确认已把显示器接到核显/备用输出、并准备好 DDU 和官方驱动？输入 DEVID 回车继续，其它退出'
+      if ($script:AutoRemoveDriver) { $ansDev = Read-Host '确认已把显示器接到核显/备用输出、准备好官方驱动，并同意脚本自动卸载本机全部 NVIDIA 显示驱动（不重启）？输入 DEVID 回车继续，其它退出' }
+      else { $ansDev = Read-Host '确认已把显示器接到核显/备用输出、准备好官方驱动，本次不自动卸载现有显示驱动？输入 DEVID 回车继续，其它退出' }
       if ($ansDev -ne 'DEVID') { Ln ''; Ln '已停下，什么都没改。' 'Yellow'; Set-Rc 0 'user-abort'; exit 0 }
     }
   }
@@ -2868,6 +3366,7 @@ $fail = $false
 if (Test-InstallOption $Choice) {
   if (-not (Invoke-Install $H $Choice)) { $fail = $true }
   elseif ($script:ActiveRoute -ne 'auto') {
+    $removeOk = $true
     if (-not $DryRun) {
       if (-not (Test-DeployPostCheck $script:ActiveRoute (Test-RebarOption $Choice) $script:PcieMode)) {
         Bad '安装后验证未通过；本次按失败退出。状态保持在 deploying，下一次运行会重新部署（不会跳过验证直接收尾）。'
@@ -2880,11 +3379,22 @@ if (Test-InstallOption $Choice) {
         Set-Rc 1 'state-write-failed'
         exit 1
       }
+      if ($script:AutoRemoveDriver) {
+        Info '部署已写入；现在自动卸载本机 NVIDIA 显示驱动（不重启）'
+        $removeOk = [bool](Invoke-NvidiaDriverRemoval)
+        if (-not $removeOk) {
+          $script:DriverRemovalFailed = $true
+          Bad '部署已完成，但 NVIDIA 显示驱动自动卸载未全部成功；可继续完全关机走流程（换 ID 后旧 1F0B 驱动不会再绑定），或先用 DDU 兜底清理。'
+        }
+      }
       Write-RouteNextFile $script:ActiveRoute 'deploy' $H
+    } else {
+      if ($script:AutoRemoveDriver) { [void](Invoke-NvidiaDriverRemoval -WhatIfOnly) }
     }
     Show-RouteNextSteps $script:ActiveRoute 'deploy' $H
     Ln ''
     Ln ('日志: ' + $script:LogPath) 'Cyan'
+    if (-not $removeOk) { Set-Rc 1 'driver-remove-failed'; exit 1 }
     Set-Rc 0 'deploy-done'
     exit 0
   }

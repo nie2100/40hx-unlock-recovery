@@ -6,7 +6,8 @@ title CMP 40HX 一键解锁（改 DEVID / 官方驱动）
 rem ============================================================================
 rem 一键解锁40HX（改DEVID-官方驱动）.bat
 rem   入口：改 DEVID / 官方驱动；首次部署 = 写 EFI / PCIe 策略（Gen3 或 Gen2-only）/ DEVID；
-rem   完全关机再开机 -> DDU 卸载旧驱动 -> 安装官方 NVIDIA 驱动 -> 再次运行本入口 = 自动收尾
+rem   首次部署时 40HX 仍为 1F0B 的话，末尾自动卸载本机 NVIDIA 显示驱动（不重启，不需要 DDU）
+rem   完全关机再开机 -> 安装官方 NVIDIA 驱动 -> 再次运行本入口 = 自动收尾
 rem   选项 1：算力 + Gen3 + RT/光追 + 开核SM（仅非缺陷）+ 7-Gate 显示探针 + ReBAR 8GiB
 rem   选项 2：同上，不启用 ReBAR
 rem   选项 3：算力 + Gen2-only + RT/光追 + 开核SM（仅非缺陷）+ 7-Gate 显示探针 + ReBAR 8GiB
@@ -41,7 +42,7 @@ if /i "%~2"=="force" set "ARG=%ARG% -Force"
 echo ============================================================
 echo   一键解锁 40HX —— 改 DEVID / 官方驱动
 echo ============================================================
-echo   首次运行 = 部署；完全关机再开机、DDU 卸旧驱动、装官方驱动后，再次运行 = 自动收尾
+echo   首次运行 = 部署（1F0B 时末尾自动卸载 NVIDIA 显示驱动）；关机再开机、装官方驱动后，再次运行 = 自动收尾
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\一键解锁40HX.ps1" %ARG%
 set "RC=%ERRORLEVEL%"
 echo.
