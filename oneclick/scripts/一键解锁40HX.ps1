@@ -111,6 +111,22 @@ function Info { param([string]$T) Say ('  - ' + $T) }
 function Ok   { param([string]$T) Say ('[OK] ' + $T) 'Green' }
 function Wr   { param([string]$T) Say ('[注意] ' + $T) 'Yellow' }
 function Bad  { param([string]$T) Say ('[失败] ' + $T) 'Red' }
+function Write-ActionBand {
+  param([string]$Text, [switch]$Danger)
+  if ($Danger) { Write-Host ('  ' + $Text + '  ') -ForegroundColor White -BackgroundColor DarkRed }
+  else { Write-Host ('  ' + $Text + '  ') -ForegroundColor Black -BackgroundColor Yellow }
+}
+function Write-StepLines {
+  param([string[]]$Auto = @(), [string[]]$You = @())
+  foreach ($t in $Auto) {
+    Write-Host '  [自动]' -ForegroundColor Green -NoNewline
+    Write-Host ('  ' + $t) -ForegroundColor Gray
+  }
+  foreach ($t in $You) {
+    Write-Host '  [你做]' -ForegroundColor Yellow -NoNewline
+    Write-Host ('  ' + $t) -ForegroundColor White
+  }
+}
 function Add-Ran { param([string]$T) [void]$script:Ran.Add($T) }
 function Ensure-Dir { param([string]$P) if (-not (Test-Path -LiteralPath $P)) { New-Item -ItemType Directory -Force -Path $P | Out-Null } }
 function Get-Stamp { return (Get-Date -Format 'yyyyMMdd-HHmmss') }
@@ -575,20 +591,31 @@ function Get-PnpState {
 }
 
 function Get-Above4G {
-  $r = @{ State = 'unknown'; Summary = '' }
+  $r = @{ State = 'unknown'; Summary = ''; Source = 'none' }
   try {
     $devp = $null
     $pnp = @(Get-CimInstance Win32_PnPEntity -ErrorAction Stop | Where-Object { $_.DeviceID -match 'DEV_(1F0B|1F06|1F07)' })
     $devp = @($pnp | Where-Object { $_.DeviceID -match 'DEV_1F0B' }) | Select-Object -First 1
     if (-not $devp) { $devp = @($pnp | Where-Object { $_.DeviceID -match 'SUBSYS_88041043' }) | Select-Object -First 1 }
     if (-not $devp) { $devp = @($pnp | Where-Object { (($_.HardwareID -join ',') -match '(?i)CC_0302') }) | Select-Object -First 1 }
+    $ranges = @()
     if ($devp) {
-      $ranges = @(Get-CimAssociatedInstance -InputObject $devp -ResultClassName CIM_MemoryMappedIO -ErrorAction SilentlyContinue)
-      $uniq = @($ranges | ForEach-Object { [pscustomobject]@{ S = [uint64]$_.StartingAddress; E = [uint64]$_.EndingAddress } } | Sort-Object S -Unique)
-      if ($uniq.Count -gt 0) {
-        $r.Summary = (($uniq | ForEach-Object { '0x' + $_.S.ToString('X') + '(+' + [int](($_.E - $_.S + 1) / 1MB) + 'MB)' }) -join ' ')
-        if (@($uniq | Where-Object { $_.S -ge 0x100000000 }).Count -gt 0) { $r.State = 'yes' } else { $r.State = 'no' }
-      }
+      $ranges = @(Get-CimAssociatedInstance -InputObject $devp -ResultClassName CIM_MemoryMappedIO -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ S = [uint64]$_.StartingAddress; E = [uint64]$_.EndingAddress } } | Sort-Object S -Unique)
+    }
+    if ($ranges.Count -gt 0) {
+      $r.Source = 'device'
+    } else {
+      try {
+        $up = @(Get-CimInstance -ClassName CIM_MemoryMappedIO -ErrorAction Stop | ForEach-Object { [pscustomobject]@{ S = [uint64]$_.StartingAddress; E = [uint64]$_.EndingAddress } } | Where-Object { $_.S -ge 0x100000000 } | Sort-Object S -Unique)
+        if ($up.Count -gt 0) { $ranges = $up; $r.Source = 'system' }
+      } catch { }
+    }
+    if ($ranges.Count -gt 0) {
+      $show = @($ranges | Select-Object -First 4)
+      $summary = (($show | ForEach-Object { '0x' + $_.S.ToString('X') + '(+' + [int](($_.E - $_.S + 1) / 1MB) + 'MB)' }) -join ' ')
+      if ($ranges.Count -gt $show.Count) { $summary = $summary + ' ...共' + $ranges.Count + '段' }
+      $r.Summary = $summary
+      if (@($ranges | Where-Object { $_.S -ge 0x100000000 }).Count -gt 0) { $r.State = 'yes' } else { $r.State = 'no' }
     }
   } catch { }
   return $r
@@ -2079,7 +2106,8 @@ function Show-Health {
     Ln ('  官方状态: [注意] 读不到（' + $H.Status.Error + '）')
     if ($H.Bar1 -gt 0) { Ln ('  BAR1: ' + $H.Bar1 + ' MiB') }
   }
-  Ln ('  Above 4G 证据: ' + $(if ($H.Above4G.State -eq 'yes') { '[OK] ' + $H.Above4G.Summary } elseif ($H.Above4G.State -eq 'no') { '[注意] 只看到 4G 以下窗口: ' + $H.Above4G.Summary } else { '[注意] 读不到' }))
+  $aboveSrc = if ($H.Above4G.Source -eq 'device') { '（40HX 设备窗口）' } elseif ($H.Above4G.Source -eq 'system') { '（全系统 4G 以上窗口）' } else { '' }
+  Ln ('  Above 4G 证据: ' + $(if ($H.Above4G.State -eq 'yes') { '[OK] ' + $H.Above4G.Summary + $aboveSrc } elseif ($H.Above4G.State -eq 'no') { '[注意] 只看到 4G 以下窗口: ' + $H.Above4G.Summary + $aboveSrc } else { '[注意] 读不到' }))
   if ($H.Fw.Available) {
     if ($H.Fw.MainViaBootmgrPath) { Ln ('  启动链: [OK] BootOrder 第一项 ' + $H.Fw.Main.Name + '（' + $H.Fw.Main.Entry.Description + '）→ ' + (Get-EntryPath $H.Fw.Main.Entry) + '（Windows Boot Manager 路径方式）') }
     elseif ($H.Fw.Main) { Ln ('  40HX Unlock 启动项: ' + $H.Fw.Main.Name + ' → ' + (Get-EntryPath $H.Fw.Main.Entry)) }
@@ -3142,31 +3170,38 @@ if ($Route -ne 'auto') {
     exit $rz.Rc
   }
   Ln ''
-  Ln ('首次部署：' + (Get-RouteLabel $Route)) 'Cyan'
+  $routeTitle = if ($Route -eq 'official') { '改用官方驱动' } else { '1F0B 魔改驱动' }
   $script:AutoRemoveDriver = [bool](Test-AutoDriverRemoval $H $Route -Skip:$SkipDriverRemoval)
-  if ($Route -eq 'official') {
-    Ln '  准备：显示器先接核显/备用输出；准备官方 NVIDIA 驱动（621.01+）。'
-    if ($script:AutoRemoveDriver) { Ln '  本机现有 NVIDIA 显示驱动会在部署末尾自动卸载（不重启，不需要 DDU）。' }
-    elseif ($SkipDriverRemoval) { Ln '  本次用 -SkipDriverRemoval 跳过了 NVIDIA 显示驱动自动卸载。' }
-    else { Ln '  当前 40HX 不是 1F0B（已换 ID 或未检测到）；本次不会自动卸载现有显示驱动。' }
-  } elseif ($H.IsSwapped) {
-    Ln '  当前是 DEVID 官方驱动模式；切回原生 1F0B 需准备 1F0B 魔改驱动，并把显示器接核显/备用输出。'
-  } else {
-    Ln '  准备：确认 1F0B 魔改驱动已安装。'
-  }
   $rebarRecommend = if ($H.Bar1 -eq 8192 -or $H.Above4G.State -eq 'yes') { '1' } else { '2' }
   $routeChoiceNo = ''
   if ($Choice -eq 'menu') {
     if ($Yes) { $routeChoiceNo = $rebarRecommend }
     else {
+      Ln ('40HX 一键解锁 · 首次部署（' + $routeTitle + '）') 'Cyan'
       Ln ''
-      Ln ('---- 选择部署选项（直接回车 = ' + $(if ($rebarRecommend -eq '1') { '1' } else { '2' }) + '；Gen3 若遇 0x40/蓝屏请选 3 或 4）----') 'Cyan'
-      Ln '  1  算力 + Gen3 + RT/光追 + 开核SM（仅非缺陷）+ 7-Gate 显示探针 + ReBAR 8GiB'
-      Ln '  2  算力 + Gen3 + RT/光追 + 开核SM（仅非缺陷）+ 7-Gate 显示探针（不启用 ReBAR）'
-      Ln '  3  算力 + Gen2-only + RT/光追 + 开核SM（仅非缺陷）+ 7-Gate 显示探针 + ReBAR 8GiB'
-      Ln '  4  算力 + Gen2-only + RT/光追 + 开核SM（仅非缺陷）+ 7-Gate 显示探针（不启用 ReBAR）'
+      Ln '第 1/3 步 · 选解锁方式' 'White'
+      Ln ''
+      Ln '  [+] 所有方案都解锁：算力 + 光追 + 开核 + 显示检测' 'Green'
+      Ln '  “开核”由显卡自动判断；缺陷芯片会自动跳过' 'DarkGray'
+      Ln ''
+      Ln '        传输模式          ReBAR（显存窗口）'
+      $optionLines = @(
+        @{ No = '1'; Text = '  Gen3（快）        开启' },
+        @{ No = '2'; Text = '  Gen3（快）        关闭' },
+        @{ No = '3'; Text = '  Gen2（更稳）      开启' },
+        @{ No = '4'; Text = '  Gen2（更稳）      关闭' }
+      )
+      foreach ($ol in $optionLines) {
+        Write-Host ('  [' + $ol.No + ']') -ForegroundColor Cyan -NoNewline
+        Write-Host $ol.Text -ForegroundColor White -NoNewline
+        if ($ol.No -eq $rebarRecommend) { Write-Host '  ★ 推荐' -ForegroundColor Green } else { Write-Host '' }
+      }
+      Ln ''
+      Ln '  遇到蓝屏 / 黑屏 → 下次改选 3 或 4' 'Yellow'
+      Ln ''
+      Write-ActionBand ('>> 输入 1 / 2 / 3 / 4 后回车        （直接回车 = ' + $rebarRecommend + '）')
       for ($tryR = 1; $tryR -le 3; $tryR++) {
-        $ansR = Read-Host '  输入 1 / 2 / 3 / 4 后回车'
+        $ansR = Read-Host '  >'
         if ([string]::IsNullOrWhiteSpace($ansR)) { $routeChoiceNo = $rebarRecommend; break }
         $aR = $ansR.Trim()
         if ($aR -in @('1','2','3','4')) { $routeChoiceNo = $aR; break }
@@ -3182,7 +3217,8 @@ if ($Route -ne 'auto') {
   if (-not $pick) { Bad ('无法识别选项: ' + $routeChoiceNo); Set-Rc 2 'bad-choice'; exit 2 }
   $Choice = $pick
   Ln ''
-  Ln ('== 本次选择：选项 ' + $routeChoiceNo + '（ReBAR ' + $(if (Test-RebarOption $Choice) { '开启' } else { '关闭' }) + '，PCIe ' + $(if ($script:PcieMode -eq 'gen2') { 'Gen2-only' } else { 'Gen3' }) + '）==') 'Cyan'
+  Ln ('第 2/3 步 · 确认开始（' + $routeTitle + '）') 'White'
+  Ln ('已选：' + $routeChoiceNo + ' · ' + $(if ($script:PcieMode -eq 'gen2') { 'Gen2' } else { 'Gen3' }) + ' · ReBAR ' + $(if (Test-RebarOption $Choice) { '开启' } else { '关闭' })) 'Gray'
 }
 
 if ($Choice -eq 'undo') {
@@ -3216,75 +3252,99 @@ if ($Choice -eq 'uninstall') {
   exit 1
 }
 
-if (Test-RebarOption $Choice) {
   Ln ''
-  Ln '---- ReBAR 8 GiB 必须知情的事 ----' 'Yellow'
-  Ln '  1) ReBAR 只能在开机 EFI 阶段配置；v3 的 ReBAR 仍是实验性功能。'
-  Ln '  2) 需要 BIOS 打开 Above 4G Decoding；不满足时 EFI 会整体回滚，系统照常启动。'
-  Ln '  3) 首次冷启动后看 BAR1 是否从 64 MiB 变成 8192 MiB。'
-  Ln '  4) 随时可退：维护时用 -Choice undo 撤销 ReBAR（不会动算力和 PCIe）；或 一键卸载后重装。'
-  # 28 = 没有匹配驱动（刚卸完驱动等预期中间状态），不是设备/驱动故障，不按 ReBAR 风险处理。
-  $rebarRisk = ($H.Above4G.State -ne 'yes') -or ($H.DevOk -and $H.DevCode -and $H.DevCode -notin @('0','28'))
-  if ($rebarRisk) {
-    if ($Force) { Wr '按 -Force 继续（Above 4G 未知 / 设备状态码异常）' }
-    else {
-      Wr 'ReBAR 前提没完全满足 —— 现在装带 ReBAR 的选项 1 有风险'
-      if ($Yes) { Bad '非交互模式且没给 -Force → 不自动放行，退出（要强行装请加 -Force）'; Set-Rc 2 'need-force'; exit 2 }
-      $ans = Read-Host '确实要强制装吗？输入 FORCE 回车继续，其它任意键退出'
-      if ($ans -ne 'FORCE') { Ln ''; Ln '已停下，什么也没改。' 'Yellow'; Set-Rc 0 'user-abort'; exit 0 }
-      Wr '用户执意继续（FORCE）'
+  Ln '接下来会自动做' 'Cyan'
+  if (Test-DevidOption $Choice) {
+    if ($H.IsSwapped) {
+      Write-StepLines -Auto @('重写开机引导和显卡传输设置（不换显卡型号）', '本次不卸载现有 NVIDIA 显卡驱动') -You @('确认官方 NVIDIA 驱动正常（有问题先装好）', '再运行一次本入口 → 完成收尾')
+    } elseif ($script:AutoRemoveDriver) {
+      Write-StepLines -Auto @('写好开机引导和显卡传输设置', '卸载本机全部 NVIDIA 显卡驱动（不用重启）') -You @('完全关机再开机 → 显卡显示为 RTX 2070 / 2060 SUPER', '安装官方 NVIDIA 驱动（621.01 或更新）', '再运行一次本入口 → 完成收尾')
+    } else {
+      Write-StepLines -Auto @('写好开机引导和显卡传输设置', '本次不卸载现有 NVIDIA 显卡驱动') -You @('完全关机再开机 → 显卡显示为 RTX 2070 / 2060 SUPER', '安装/确认官方 NVIDIA 驱动（621.01 或更新）', '再运行一次本入口 → 完成收尾')
     }
-  }
-}
-
-if (Test-DevidOption $Choice) {
-  Ln ''
-  Ln '---- 官方驱动路线（DEVID 换 ID）必须知情的事 ----' 'Yellow'
-  if ($H.IsSwapped) {
-    Ln ('  当前已经是 DEVID 状态（设备 ' + $H.DevId + '）；本次部署会重写 v3.2.1 EFI/PCIe 策略与首次显示选择，不会更换驱动。')
-    Ln '  官方驱动正常（状态码 0）时，只想修复 PCIe（按当前模式）请用 恢复GEN2或GEN3.cmd；若状态码 28 或驱动异常，准备官方驱动后重新处理（旧驱动可用 DDU 兜底）。'
-  }
-  Ln '  1) 本次写入 v3.2.1 EFI、PCIe 策略和 DEVID.CFG=1（选 1 还写 REBAR.CFG=1）；显示输出先只记录选择。'
-  Ln '  2) 完全关机再开机；EFI 把 PCI ID 换成 1F07（36 SM）或 1F06（34 SM）。'
-  if ($script:AutoRemoveDriver) {
-    Ln '  3) 部署末尾脚本会自动卸载本机 NVIDIA 显示驱动（不重启）；冷启动后直接安装官方 NVIDIA 驱动；设备名应为 NVIDIA GeForce RTX 2070 / RTX 2060 SUPER，状态码 0。'
+  } elseif ((Test-NativeOption $Choice) -and $H.IsSwapped) {
+    Write-StepLines -Auto @('写好开机引导和显卡传输设置，关闭官方驱动型号切换') -You @('完全关机再开机 → 显卡回到 1F0B', '安装 1F0B 魔改驱动', '再运行一次本入口 → 完成收尾')
   } else {
-    Ln '  3) 本次不自动卸载现有 NVIDIA 显示驱动；冷启动后安装/确认官方 NVIDIA 驱动；设备名应为 NVIDIA GeForce RTX 2070 / RTX 2060 SUPER，状态码 0。'
+    Write-StepLines -Auto @('写好开机引导和显卡传输设置') -You @('完全关机再开机', '确认 1F0B 魔改驱动正常（如未装先装好）', '再运行一次本入口 → 完成收尾')
   }
-  Ln '  4) 官方驱动装好后再次运行本入口：自动收尾（PCIe 策略 + 按首次选择启用显示；启用会关闭 GSP）。'
-  Ln '  5) 同一台机器若还有真正的 RTX 2070/2060 SUPER：不要用 DEVID 模式（设备 ID 相同会误匹配）。'
-  $devAutoNote = if ($script:AutoRemoveDriver) { '并接受自动卸载本机 NVIDIA 显示驱动' } else { '本次不自动卸载现有显示驱动' }
-  if (-not $DryRun) {
-    if ($Yes) {
-      if (-not $Force) { Bad ('非交互模式部署官方路线必须显式 -Force（先确认显示器/备用输出、官方驱动已准备好，' + $devAutoNote + '）'); Set-Rc 2 'need-force'; exit 2 }
-      Wr '按 -Force 继续（非交互）'
-    } else {
-      if ($script:AutoRemoveDriver) { $ansDev = Read-Host '确认已把显示器接到核显/备用输出、准备好官方驱动，并同意脚本自动卸载本机全部 NVIDIA 显示驱动（不重启）？输入 DEVID 回车继续，其它退出' }
-      else { $ansDev = Read-Host '确认已把显示器接到核显/备用输出、准备好官方驱动，本次不自动卸载现有显示驱动？输入 DEVID 回车继续，其它退出' }
-      if ($ansDev -ne 'DEVID') { Ln ''; Ln '已停下，什么都没改。' 'Yellow'; Set-Rc 0 'user-abort'; exit 0 }
-    }
-  }
-}
-
-if ((Test-NativeOption $Choice) -and $H.IsSwapped) {
   Ln ''
-  Ln '---- 切回原生 1F0B 必须知情的事 ----' 'Yellow'
-  Ln ('  当前已经是 DEVID 官方驱动模式（' + $H.DevId + '）；切换到 1F0B 通常没有正向收益，反而要重装魔改驱动并重新启用显示输出。')
-  Ln '  仅在你有明确理由（例如特意要回到 1F0B 魔改驱动）时才继续。'
-  Ln '  1) 本次会关闭 DEVID（-nodevid-swap）；下次完全关机再开机后设备回到原生 1F0B。'
-  Ln '  2) 旧官方驱动不再绑定，装回 1F0B 魔改驱动前 40HX 会变状态码 28，不能出图/跑算力。'
-  Ln '  3) 先把显示器接到核显或备用显示输出，并准备 1F0B 魔改驱动。'
-  Ln '  4) 显示输出按本次首次选择执行：装好 1F0B 驱动后再次运行本入口自动收尾（启用显示会关闭 GSP）。'
-  if (-not $DryRun) {
-    if ($Yes) {
-      if (-not $Force) { Bad '非交互模式从 DEVID 切回原生 1F0B 必须显式 -Force（先确认显示器/备用输出和魔改驱动已准备好）'; Set-Rc 2 'need-force'; exit 2 }
-      Wr '按 -Force 继续（非交互）'
+  Ln '[注意] 开始前请确认' 'Yellow'
+  if (Test-DevidOption $Choice) {
+    Ln '  · 显示器接核显或备用接口（不要接 40HX）' 'White'
+    if ($H.IsSwapped) {
+      Ln '  · 官方驱动正常、只想修传输速度 → 可改用 恢复GEN2或GEN3.cmd' 'White'
+      Ln '  · 显卡显示异常或未识别 → 先装好官方驱动（旧驱动残留用 DDU）' 'White'
     } else {
-      $ansNative = Read-Host '确认已把显示器接到核显/备用输出、并准备好 1F0B 魔改驱动？输入 NATIVE 回车继续，其它退出'
-      if ($ansNative -ne 'NATIVE') { Ln ''; Ln '已停下，什么都没改。' 'Yellow'; Set-Rc 0 'user-abort'; exit 0 }
+      Ln '  · 官方 NVIDIA 驱动已下载好' 'White'
+      if ($script:AutoRemoveDriver) { Ln '  · 同意卸载本机全部 NVIDIA 显卡驱动' 'White' }
+      Ln '  · 本机没有真正的 RTX 2070 / 2060 SUPER（会误认型号）' 'White'
+    }
+  } else {
+    Ln '  · 显示器接核显或备用接口（不要接 40HX）' 'White'
+    Ln '  · 1F0B 魔改驱动已准备好' 'White'
+    if ($H.IsSwapped) { Ln '  · 有明确理由要切回 1F0B（切回通常没有收益）' 'White' }
+  }
+
+  if (Test-RebarOption $Choice) {
+    Ln ''
+    Ln 'ReBAR 说明（实验功能）' 'Yellow'
+    if ($H.Above4G.State -eq 'yes') {
+      Ln '  [OK] 系统检测：Above 4G 已开启' 'Green'
+    } elseif ($H.Above4G.State -eq 'no') {
+      Ln '  [注意] 系统检测：未检测到 4G 以上窗口' 'Yellow'
+      Ln '         要用 ReBAR 请进 BIOS 打开 Above 4G Decoding；没把握就选不带 ReBAR 的方案' 'Yellow'
+    } else {
+      Ln '  [注意] 系统检测：读不到 4G 以上窗口' 'Yellow'
+      Ln '         没把握就选不带 ReBAR 的方案；有把握可在 BIOS 确认 Above 4G Decoding' 'Yellow'
+    }
+    Ln '  · 要用 ReBAR，BIOS 里还需要打开 Re-Size BAR Support；不满足会自动恢复，系统照常启动'
+    Ln '  · 首次冷启动后，看显存窗口是否从 64 MB 变成 8 GB'
+    Ln '  · 想取消：一键卸载后重装（维护命令见排查指引）'
+    # 28 = 没有匹配驱动（刚卸完驱动等预期中间状态），不是设备/驱动故障，不按 ReBAR 风险处理。
+    $rebarRisk = ($H.Above4G.State -ne 'yes') -or ($H.DevOk -and $H.DevCode -and $H.DevCode -notin @('0','28'))
+    if ($rebarRisk) {
+      $riskWhy = @()
+      if ($H.Above4G.State -ne 'yes') { $riskWhy += '未确认 Above 4G' }
+      if ($H.DevOk -and $H.DevCode -and $H.DevCode -notin @('0','28')) { $riskWhy += ('显卡驱动异常（状态码 ' + $H.DevCode + '）') }
+      $riskWhyTxt = ($riskWhy -join '；')
+      if ($Force) { Wr ('按 -Force 继续（ReBAR 前提没完全满足：' + $riskWhyTxt + '）') }
+      else {
+        Wr ('ReBAR 前提没完全满足（' + $riskWhyTxt + '）——现在装带 ReBAR 的方案有风险')
+        if ($Yes) { Bad '非交互模式且没给 -Force → 不自动放行，退出（要强行装请加 -Force）'; Set-Rc 2 'need-force'; exit 2 }
+        Write-ActionBand '>> 仍要强制安装？输入 FORCE 后回车        其它键 = 退出' -Danger
+        $ans = Read-Host '  >'
+        if ($ans -ne 'FORCE') { Ln ''; Ln '已停下，什么也没改。' 'Yellow'; Set-Rc 0 'user-abort'; exit 0 }
+        Wr '用户执意继续（FORCE）'
+      }
     }
   }
-}
+
+  if (Test-DevidOption $Choice) {
+    $devAutoNote = if ($script:AutoRemoveDriver) { '并接受自动卸载本机 NVIDIA 显示驱动' } else { '本次不自动卸载现有显示驱动' }
+    if (-not $DryRun) {
+      if ($Yes) {
+        if (-not $Force) { Bad ('非交互模式部署官方路线必须显式 -Force（先确认显示器/备用输出、官方驱动已准备好，' + $devAutoNote + '）'); Set-Rc 2 'need-force'; exit 2 }
+        Wr '按 -Force 继续（非交互）'
+      } else {
+        Write-ActionBand '>> 确认无误：输入 DEVID 后回车        其它键 = 退出，不改任何东西'
+        $ansDev = Read-Host '  >'
+        if ($ansDev -ne 'DEVID') { Ln ''; Ln '已停下，什么都没改。' 'Yellow'; Set-Rc 0 'user-abort'; exit 0 }
+      }
+    }
+  }
+
+  if ((Test-NativeOption $Choice) -and $H.IsSwapped) {
+    if (-not $DryRun) {
+      if ($Yes) {
+        if (-not $Force) { Bad '非交互模式从 DEVID 切回原生 1F0B 必须显式 -Force（先确认显示器/备用输出和魔改驱动已准备好）'; Set-Rc 2 'need-force'; exit 2 }
+        Wr '按 -Force 继续（非交互）'
+      } else {
+        Write-ActionBand '>> 确认无误：输入 NATIVE 后回车        其它键 = 退出，不改任何东西'
+        $ansNative = Read-Host '  >'
+        if ($ansNative -ne 'NATIVE') { Ln ''; Ln '已停下，什么都没改。' 'Yellow'; Set-Rc 0 'user-abort'; exit 0 }
+      }
+    }
+  }
 
 if ($script:ActiveRoute -ne 'auto') {
   if ($Display -eq 'yes') { $script:DisplayWanted = $true }
@@ -3293,13 +3353,20 @@ if ($script:ActiveRoute -ne 'auto') {
   elseif ($Yes) { $script:DisplayWanted = $false; Info '非交互模式：显示输出按不启用记录（要启用请加 -Display yes）' }
   else {
     Ln ''
-    Ln '---- 显示输出（首次部署只问一次，收尾自动生效）----' 'Cyan'
-    if ($Route -eq 'official') { Ln '  是否启用 40HX 的 DP/DVI 显示输出？官方驱动装好后收尾会自动生成 V19 并启用（会关闭 GSP）。' }
-    else { Ln '  是否启用 40HX 的 DP/DVI 显示输出？1F0B 魔改驱动就绪后收尾会自动生成 V19 并启用（会关闭 GSP）。' }
-    Ln '  部署阶段不写 DISPLAY.CFG、不关 GSP；本次选择会记录到 state\unlock-state.json。'
+    Ln '第 3/3 步 · 要不要用 40HX 接显示器（只问一次）' 'White'
+    Ln '  启用 40HX 的显示器接口（DP / DVI）？' 'White'
+    Ln '  启用后，收尾时会自动设好显示输出（下次开机生效）' 'Gray'
+    Ln '  部署阶段先不改显示设置，只记住这次选择' 'Gray'
+    Ln ''
+    Write-Host '  [y]' -ForegroundColor Green -NoNewline
+    Write-Host '  启用' -ForegroundColor White -NoNewline
+    Write-Host '        [n]' -ForegroundColor Green -NoNewline
+    Write-Host '  不启用' -ForegroundColor White
+    Ln ''
+    Write-ActionBand '>> 输入 y 启用 / n 不启用        （直接回车 = n）'
     $selD = $false
     for ($tryD = 1; $tryD -le 3; $tryD++) {
-      $ansD = Read-Host '  输入 y 启用 / n 不启用（回车 = n）'
+      $ansD = Read-Host '  >'
       if ([string]::IsNullOrWhiteSpace($ansD)) { $selD = $false; break }
       $ad = $ansD.Trim().ToLowerInvariant()
       if ($ad -in @('y','yes')) { $selD = $true; break }

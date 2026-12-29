@@ -1,6 +1,6 @@
 014ac1e5bd011b010934c7782de365e7       320  .gitattributes
 018a7bd905ccb317df54c1c05bf761e3      7785  LICENSE
-47eec39856a914865f92cd92eef2d047     41803  README.md
+38f6d3778a59d00f3136193c78969c66     42973  README.md
 22fe8ed3373c4f38e208162af2da6f22     19973  THIRD_PARTY.md
 aa031f9a2089a7dfed24bcac9f591339      2594  archive/README.md
 cc4a3adb52affbf9789a2af60fc95836      1025  archive/oneclick-旧Gen2-20261219a/GSP体检.cmd
@@ -401,7 +401,7 @@ a4032b6b5f1282244c7a9e5f2bc3ef0c     39763  installer/src/inst40hx/main.go
 674d870cd0da2b6962126336786224ee      3216  installer/src/inst40hx/rsrc_windows_amd64.syso
 018a7bd905ccb317df54c1c05bf761e3      7785  oneclick/LICENSE
 1b363ff47e420d47c96413a6c87c90fb      2184  oneclick/MBR转GPT.cmd
-9612632badeca2e10048a5379d652792     38923  oneclick/README.md
+14c49e5152b5e4daa41903258e169c86     40093  oneclick/README.md
 22fe8ed3373c4f38e208162af2da6f22     19973  oneclick/THIRD_PARTY.md
 a78c267aad72ad40a463685b7559c87e   5121536  oneclick/payload/gen3/40HXInstaller.exe
 d1473c1c69f91001910377490b5011c0      3843  oneclick/payload/gen3/EFI_RECOVERY.md
@@ -418,7 +418,7 @@ d5e5908a8c827ab8128c0fd05b1ac239    513024  oneclick/payload/gen3/files/40HXUNLK
 0205e4efe674ad963e1f480bc991f723      1279  oneclick/payload/vbios/LICENSE
 62a16c4e571e3c0d81115e27f2c35cb0      1238  oneclick/payload/vbios/README.txt
 5871a857840f3017532d56134d91d2b9     10847  oneclick/scripts/MBR转GPT.ps1
-e69037aec667c4f9cc065d8f89e8abdf    191404  oneclick/scripts/一键解锁40HX.ps1
+1877c57b9b78a5963f649e8ddf7dbbd2    193522  oneclick/scripts/一键解锁40HX.ps1
 063276c9b448ee61da2d3018e6d3196a     15252  oneclick/scripts/收集EFI日志.ps1
 989e0a7f1b42a1aef49eb33d3dfacfd0     20062  oneclick/scripts/显示补丁迁移.ps1
 13800a6eb959b9d0d36aae0ac8489bf0     16425  oneclick/scripts/生成显示VBIOS.ps1
