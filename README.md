@@ -7,7 +7,10 @@
 **[下载最新版 40hx-oneclick.zip](https://github.com/nie2100/40hx-unlock-recovery/releases/latest/download/40hx-oneclick.zip)**  
 Windows · UEFI · 约 2.6 MB
 
-国内访问慢：在下载链接前加 `https://ghfast.top/`。
+国内镜像（已实测，sha256 与官方一致）：
+- [ghproxy.net](https://ghproxy.net/https://github.com/nie2100/40hx-unlock-recovery/releases/latest/download/40hx-oneclick.zip)
+- [gh-proxy.org](https://gh-proxy.org/https://github.com/nie2100/40hx-unlock-recovery/releases/latest/download/40hx-oneclick.zip)
+- [gh-proxy.com](https://gh-proxy.com/https://github.com/nie2100/40hx-unlock-recovery/releases/latest/download/40hx-oneclick.zip)
 
 > 下载后解压，先看 [使用说明.txt](oneclick/使用说明.txt)，再运行 `一键解锁40HX.bat`。
 
