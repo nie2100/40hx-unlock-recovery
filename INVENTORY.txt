@@ -1,6 +1,7 @@
 014ac1e5bd011b010934c7782de365e7       320  .gitattributes
 c280baaa0859a1cc8ff500988d2df42c      8082  LICENSE
-55011dbd7ce3a37f7c4881b64b3b3881     46214  README.md
+2d77226a686695c915d8e95596c110e0      3766  README.md
+6994f8705475da8e8340ef1ec7505c9e     38632  TECHNICAL.md
 577b7e8ec67112ede6f4070e59d512b2     21500  THIRD_PARTY.md
 aa031f9a2089a7dfed24bcac9f591339      2594  archive/README.md
 cc4a3adb52affbf9789a2af60fc95836      1025  archive/oneclick-旧Gen2-20261219a/GSP体检.cmd
@@ -442,7 +443,7 @@ ee33e147fa7e7848a76d6436bffc41cf     22989  oneclick/scripts/显示补丁迁移.
 707811fb6380090e5afda85b21386b6f     12389  oneclick/scripts/降级到GEN2.ps1
 c7328a9eb8f5f13e8a41dd074631174f      2526  oneclick/一键解锁40HX.bat
 39b974cccdc64f2b51ee0cbd98c72912      4285  oneclick/使用说明.txt
-f79672b200df5572a45c93423bccaa55     35426  oneclick/排查指引.md
+8620fc1960a5e4dbc5ffa74df8f1b857     36190  oneclick/排查指引.md
 29eb3af360ab18e66a8ff28cdadce63e      1539  oneclick/维护工具/MBR转GPT.cmd
 499fdedf00d923f0df36eef79f4b4227      1658  oneclick/维护工具/一键卸载.cmd
 4e94faf9f49c8523828cfaf75e6eee91      1469  oneclick/维护工具/使用说明.txt
