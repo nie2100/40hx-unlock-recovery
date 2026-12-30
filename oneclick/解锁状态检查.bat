@@ -9,8 +9,8 @@ cd /d "%~dp0"
 title 40HX 解锁状态检查
 if not exist "%~dp0scripts\解锁状态检查.ps1" goto nops
 if /i "%~1"=="elevated" shift
-fltmc >nul 2>&1
-if errorlevel 1 net session >nul 2>&1
+rem 用 whoami 高完整性 SID 判断是否已提权（不依赖 Server 服务/fltmc，避免管理员被误判后重复弹 UAC）
+whoami /groups 2>nul | findstr /i /r /c:"S-1-16-12288" /c:"S-1-16-16384" >nul
 if errorlevel 1 goto elevate
 goto run
 

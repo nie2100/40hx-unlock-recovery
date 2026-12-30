@@ -7,6 +7,7 @@ package hxcore
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"regexp"
@@ -19,8 +20,8 @@ import (
 
 const bootDesc40 = "40HX Unlock"
 
-// UninstallTaskNames: 本工具历史上用过的全部计划任务名(含 40HXGen2Retry 重试任务与 Gen3 任务)
-var UninstallTaskNames = []string{"40HXGen2", "40HX PCIe Gen2 Bring-up", "40HXGen2Retry", "40HXGspEnsure", Gen3TaskName}
+// UninstallTaskNames: 本工具历史上用过的全部计划任务名(含 40HXGen2Retry 重试任务、Gen3 任务与 Gen2 兼容重训任务)
+var UninstallTaskNames = []string{"40HXGen2", "40HX PCIe Gen2 Bring-up", "40HXGen2Retry", "40HXGspEnsure", Gen3TaskName, "Gen2Win Rebind"}
 
 // UninstallTasks: 删除计划任务, 返回实际删掉的名字
 func UninstallTasks() []string {
@@ -130,6 +131,12 @@ func UninstallEspEfi() bool {
 	} else if !os.IsNotExist(err) {
 		fmt.Printf("  [Gen3] could not remove ESP policy %s: %v\n", gen3Policy, err)
 	}
+	gen2Policy := esp + ":\\EFI\\40HX\\GEN2.CFG"
+	if err := os.Remove(gen2Policy); err == nil {
+		removed = true
+	} else if !os.IsNotExist(err) {
+		fmt.Printf("  [Gen2] could not remove ESP policy %s: %v\n", gen2Policy, err)
+	}
 	devidPolicy := esp + ":\\EFI\\40HX\\DEVID.CFG"
 	if err := os.Remove(devidPolicy); err == nil {
 		removed = true
@@ -167,20 +174,27 @@ func UninstallEspEfi() bool {
 // ThrottleStop or WinRing0 name alone does not establish ownership.
 var legacyDrivers = [...]string{"40hx_bridge", "40hx_early", "40hx_early-d"}
 
+// Gen2 compat services use public drivers but dedicated service names.
+var gen2CompatServices = [...]string{"inpoutx64T", "WinRing0_40HX"}
+
 // UninstallDriverServices stops and removes the old 40HX services.
 func UninstallDriverServices() {
 	for _, name := range legacyDrivers {
-		RunOut("sc.exe", "stop", name)
-		time.Sleep(300 * time.Millisecond)
-		out, err := RunOut("sc.exe", "delete", name)
-		switch {
-		case err == nil || strings.Contains(strings.ToLower(out), "success") || strings.Contains(out, "成功"):
-			fmt.Printf(T("  Service %s removed\n", "  Служба %s удалена\n", "  服务 %s 已删除\n"), name)
-		case strings.Contains(out, "不存在") || strings.Contains(strings.ToLower(out), "not") || strings.Contains(out, "1060"):
-			fmt.Printf(T("  Service %s does not exist (skipped)\n", "  Служба %s не существует (пропущено)\n", "  服务 %s 不存在(跳过)\n"), name)
-		default:
-			fmt.Printf(T("  Could not remove service %s: %s\n", "  Не удалось удалить службу %s: %s\n", "  服务 %s 删除失败: %s\n"), name, strings.TrimSpace(out))
-		}
+		removeService(name)
+	}
+}
+
+func removeService(name string) {
+	RunOut("sc.exe", "stop", name)
+	time.Sleep(300 * time.Millisecond)
+	out, err := RunOut("sc.exe", "delete", name)
+	switch {
+	case err == nil || strings.Contains(strings.ToLower(out), "success") || strings.Contains(out, "成功"):
+		fmt.Printf(T("  Service %s removed\n", "  Служба %s удалена\n", "  服务 %s 已删除\n"), name)
+	case strings.Contains(out, "不存在") || strings.Contains(strings.ToLower(out), "not") || strings.Contains(out, "1060"):
+		fmt.Printf(T("  Service %s does not exist (skipped)\n", "  Служба %s не существует (пропущено)\n", "  服务 %s 不存在(跳过)\n"), name)
+	default:
+		fmt.Printf(T("  Could not remove service %s: %s\n", "  Не удалось удалить службу %s: %s\n", "  服务 %s 删除失败: %s\n"), name, strings.TrimSpace(out))
 	}
 }
 
@@ -195,6 +209,46 @@ func UninstallDriverFiles() {
 			}
 		} else {
 			fmt.Printf(T("  Removed %s\n", "  Удалено: %s\n", "  已删除 %s\n"), name)
+		}
+	}
+}
+
+// UninstallGen2CompatArtifacts removes the Gen2 compatibility task payload:
+// dedicated driver services, known driver files, and copied helper scripts.
+func UninstallGen2CompatArtifacts() {
+	for _, name := range gen2CompatServices {
+		removeService(name)
+	}
+	programData := os.Getenv("ProgramData")
+	if programData == "" {
+		programData = `C:\ProgramData`
+	}
+	files := []struct {
+		path string
+		hash string
+	}{
+		{programData + `\CMP40HXGen2\drivers\inpoutx64.dll`, "5f27ed4d5cd58a1ee23deeb802e09e73f3a1d884ce2135f6e827f67b171269e7"},
+	}
+	// Shared WinRing0x64/inpoutx64 copies can be used by other tools. Remove
+	// only project-owned copies and dedicated services; preserve the shared files.
+	for _, f := range files {
+		data, err := os.ReadFile(f.path)
+		if err != nil {
+			continue
+		}
+		if fmt.Sprintf("%x", sha256.Sum256(data)) != f.hash {
+			continue
+		}
+		if err := os.Remove(f.path); err != nil && !os.IsNotExist(err) {
+			fmt.Printf(T("  Could not delete %s (likely in use; it will be removable after a reboot)\n", "  Не удалось удалить %s (вероятно, файл занят; получится после перезагрузки)\n", "  %s 删除失败(可能被占用, 重启后自动可删)\n"), f.path)
+		} else if err == nil {
+			fmt.Printf(T("  Removed %s\n", "  Удалено: %s\n", "  已删除 %s\n"),
+				f.path)
+		}
+	}
+	for _, dir := range []string{programData + `\Gen2Win`, programData + `\CMP40HXGen2`} {
+		if err := os.RemoveAll(dir); err != nil {
+			fmt.Printf(T("  Could not remove %s: %v\n", "  Не удалось удалить %s: %v\n", "  无法删除 %s: %v\n"), dir, err)
 		}
 	}
 }

@@ -158,6 +158,9 @@ func setupPCIeTask(target uint32) error {
 			"/sc", "onlogon", "/ru", "SYSTEM", "/delay", "0000:15", "/f")
 		if cerr == nil {
 			if currentPCIeTask() != target {
+				if cleanupErr := removeGen3Task(hxcore.RunOut); cleanupErr != nil {
+					return fmt.Errorf("cannot verify Gen%d logon task; cleanup failed: %v", target, cleanupErr)
+				}
 				return fmt.Errorf("cannot verify Gen%d logon task", target)
 			}
 			fmt.Println(tr(
@@ -178,12 +181,13 @@ func setupPCIeTask(target uint32) error {
 // removeLegacyGen2Artifacts cleans up obsolete BYOVD Gen2 tasks, Run key,
 // and kernel driver services/files when upgrading from an older install.
 func removeLegacyGen2Artifacts() {
-	for _, tn := range []string{"40HXGen2", "40HX PCIe Gen2 Bring-up", "40HXGen2Retry", "40HXGspEnsure"} {
+	for _, tn := range []string{"40HXGen2", "40HX PCIe Gen2 Bring-up", "40HXGen2Retry", "40HXGspEnsure", "Gen2Win Rebind"} {
 		_, _ = hxcore.RunOut("schtasks.exe", "/delete", "/tn", tn, "/f")
 	}
 	hxcore.UninstallRunKey()
 	hxcore.UninstallDriverServices()
 	hxcore.UninstallDriverFiles()
+	hxcore.UninstallGen2CompatArtifacts()
 }
 
 // Windows can request a link speed independently of the mandatory FULL Fuse stage.
@@ -216,6 +220,20 @@ func configureWindowsPCIe(target uint32) bool {
 			return false
 		}
 		if target == 2 {
+			if err := verifyInstalledGen2Fuse(); err != nil {
+				fmt.Println("  [Gen2]", err)
+				return false
+			}
+			gen2Original, gen2Existed, gen2ReadErr := readGen2Policy(esp)
+			if gen2ReadErr != nil {
+				fmt.Println("  [Gen2] cannot read existing GEN2.CFG:", gen2ReadErr)
+				return false
+			}
+			rollbackGen2 := func(stage string) {
+				if err := restoreGen2Policy(esp, gen2Original, gen2Existed); err != nil {
+					fmt.Printf("  [Gen2] GEN2.CFG rollback failed after %s: %v\n", stage, err)
+				}
+			}
 			// Remove a stale Gen3 action first so a failed replacement cannot
 			// leave it armed at the next sign-in.
 			if err := removeGen3Task(hxcore.RunOut); err != nil {
@@ -226,8 +244,14 @@ func configureWindowsPCIe(target uint32) bool {
 				fmt.Println("[Gen2]", err)
 				return false
 			}
+			if err := applyGen2Policy(esp, true); err != nil {
+				fmt.Println("  [Gen2] GEN2.CFG write/readback failed:", err)
+				rollbackGen2("write")
+				return false
+			}
 			if err := setupPCIeTask(2); err != nil {
 				fmt.Println("[Gen2]", err)
+				rollbackGen2("task setup")
 				return false
 			}
 			fmt.Println(tr("[Gen2] Logon task set to Gen2 only. Power off before the next boot.", "[Gen2] Задача входа запросит только Gen2. Полностью выключите компьютер.", "[Gen2] 登录任务仅请求 Gen2，请完全关机。"))
@@ -241,6 +265,10 @@ func configureWindowsPCIe(target uint32) bool {
 		if err := setupPCIeTask(3); err != nil {
 			fmt.Printf("  [Gen3] warning: %v\n", err)
 			fmt.Println("  [Gen3] You can still run `40HXInstaller.exe -gen3` manually after a full shutdown and boot through 40HX Unlock.")
+			return false
+		}
+		if err := applyGen2Policy(esp, false); err != nil {
+			fmt.Println("  [Gen3] warning: could not remove GEN2.CFG:", err)
 			return false
 		}
 		fmt.Println(tr(

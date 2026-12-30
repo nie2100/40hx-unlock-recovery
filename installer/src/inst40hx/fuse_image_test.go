@@ -17,8 +17,8 @@ func TestEmbeddedRustEfiSupportsFuseStage(t *testing.T) {
 	if fuseStageSupported(zero) || fuseStageSupported(append(data, zero...)) {
 		t.Fatal("ZERO and ambiguous image markers must be rejected")
 	}
-	if bytes.Contains(data, []byte("CMPUNLOCKER-GEN3:")) || bytes.Contains(data, []byte("CMPUNLOCKER-GEN2:")) {
-		t.Fatal("embedded EFI still includes a legacy stage")
+	if !gen2PolicySupported(data) {
+		t.Fatal("embedded EFI must support Gen2.CFG compatibility policy")
 	}
 	if fuseStageSupported([]byte("not an EFI image")) {
 		t.Fatal("arbitrary bytes must not pass fuseStageSupported")

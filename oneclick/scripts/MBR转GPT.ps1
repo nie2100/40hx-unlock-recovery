@@ -2,7 +2,7 @@
 # Copyright (c) 2026 nie2100 —— 本文件属本仓库自写部分，保留所有权利（未经许可不得再分发 / 二次打包 / 转卖）。
 # ============================================================
 #  MBR 系统盘一键转 GPT（mbr2gpt 官方工具的安全包装）
-#  双击本包根目录的 MBR转GPT.cmd 使用（会自动提权；实现脚本在 scripts\）
+#  双击 维护工具\MBR转GPT.cmd 使用（会自动提权；实现脚本在 scripts\）
 #  设计原则：先体检再确认再动手；validate 不过就什么都不改；
 #           转完必须进 BIOS 把引导改成 UEFI（关 CSM），否则开不了机。
 # ============================================================
@@ -13,6 +13,7 @@ function Ok   { param([string]$T) Say ("  [OK]   " + $T) 'Green' }
 function Warn { param([string]$T) Say ("  [提示] " + $T) 'Yellow' }
 function Bad  { param([string]$T) Say ("  [失败] " + $T) 'Red'; $script:FailCount++ }
 function Info { param([string]$T) Say ("  - " + $T) }
+function ActionBand { param([string]$T) Write-Host $T -ForegroundColor Black -BackgroundColor Yellow }
 
 Say ''
 Say '============================================================' 'Cyan'
@@ -26,7 +27,7 @@ Say ''
 
 # ---- 0) 管理员 ----
 $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
-if (-not $isAdmin) { Bad '需要管理员权限（用 MBR转GPT.cmd 双击会自动提权）'; exit 2 }
+if (-not $isAdmin) { Bad '需要管理员权限（用 维护工具\MBR转GPT.cmd 双击会自动提权）'; exit 2 }
 
 # ---- 1) 系统盘样式 ----
 $disk = $null
@@ -41,7 +42,7 @@ if (-not $disk) { Bad '读不到系统盘信息（Storage 接口坏了）—— 
 $style = [string]$disk.PartitionStyle
 $dn = $disk.Number
 Info ('系统盘: 磁盘 ' + $dn + '（' + [string]$disk.FriendlyName + '）  当前样式: ' + $style)
-if ($style -eq 'GPT') { Ok '系统盘已经是 GPT —— 不需要转换。直接去跑对应的一键解锁入口 .bat 即可'; exit 0 }
+if ($style -eq 'GPT') { Ok '系统盘已经是 GPT —— 不需要转换。直接去跑一键解锁40HX.bat 即可'; exit 0 }
 if ($style -ne 'MBR') { Bad ('系统盘样式不是 MBR 也不是 GPT（' + $style + '）—— 不属本工具处理范围'); exit 1 }
 
 # ---- 2) 预检 ----
@@ -91,7 +92,8 @@ Say '  ② 2011 年以前的老主板可能没有 UEFI —— 那种机器不能
 Say '  ③ 有双系统/Linux 的话，那个系统会进不去' 'Yellow'
 Say '  ④ 转换本身几秒钟完成，不动数据；但断电/强制关机别赶在这几秒' 'Yellow'
 Say '============================================================' 'Yellow'
-$ans = Read-Host '确定要转换？输入大写 YES 继续，其它任意键取消'
+ActionBand '>> 确认转换：输入大写 YES 后回车        其它任意键 = 取消'
+$ans = Read-Host '  >'
 if ($ans -cne 'YES') { Say '已取消，什么都没改。' 'Gray'; exit 0 }
 
 # ---- 5) 转换 ----
@@ -156,7 +158,7 @@ Say '  接下来（缺一步都不行）：' 'Yellow'
 Say '  1. 重启，开机猛按 Del/F2 进 BIOS' 'Yellow'
 Say '  2. 引导模式改成 UEFI（关掉 CSM / Legacy）；Secure Boot 保持关闭' 'Yellow'
 Say '  3. 保存退出。能正常进 Windows = 成功；进不去 = 第 2 步没改对，再进 BIOS 检查' 'Yellow'
-Say '  4. 进了 Windows 之后，双击对应的一键解锁入口 .bat 开始装 40HX 解锁' 'Yellow'
+Say '  4. 进了 Windows 之后，双击一键解锁40HX.bat 开始装 40HX 解锁' 'Yellow'
 Say ''
 # 写一份到桌面，重启后也能看
 try {
@@ -168,7 +170,7 @@ MBR→GPT 转换已完成（mbr2gpt 官方工具）。接下来：
 1. 重启进 BIOS（开机按 Del/F2）
 2. 引导模式：Legacy/CSM 改成 UEFI；Secure Boot 保持关；Above 4G Decoding 开
 3. 保存退出，能进 Windows 就成功
-4. 进 Windows 后双击 40HX 包里的对应一键解锁入口 .bat
+4. 进 Windows 后双击 40HX 包里的一键解锁40HX.bat
 
 进不去系统别慌：数据没丢，再进 BIOS 检查引导模式是不是 UEFI。
 '@

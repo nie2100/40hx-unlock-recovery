@@ -1,14 +1,17 @@
-﻿> **本一键包裁剪/集成说明**：本包只带 `40HXInstaller.exe`（上游 CMP40HX-Windows **v3.2.1** 源码 + 本地中文用户名任务解析修复 + CLI-only 精简重建；sha256 `5476c1c0…`；上游原版 sha256 `ce027cf0…`）。上游的 `40HXCheck.exe` 与 `40HXUninstaller.exe` 已移除（自检请用一键包的 `解锁状态检查.bat`，卸载请用 `一键卸载.cmd`，内部调用 `40HXInstaller.exe -uninstall`）。安装器内置英文成功总结仍可能提到 `40HXCheck.exe`；本包已移除该程序，请以 `解锁状态检查.bat` 为准。
-> **PCIe Gen3 / Gen2-only 双模式（v3.2.1）**：本一键包入口可选 Gen3（选项 1/2）或 Gen2-only（选项 3/4）。客户实机（官方 621.47 + RTX 2070/1F07）在 Gen3 请求时 `SET_PCIE_SPEED(3)` 返回 `0x40` 并立即 GPU is lost；若进系统蓝屏/掉卡：开机按启动菜单键（常见 F11）选标准 `Windows Boot Manager`（不跑码；**不要选** `UEFI: <磁盘名>` 设备项或 `40HX Unlock`，这两者都会执行 40HX EFI）进入 Windows，再运行 `降级到GEN2.cmd`（清除 0x5、任务改 -gen2-only；不改 EFI/DEVID/ReBAR/显示）。算力/RT/+SM/DEVID/ReBAR 不受影响。
-> **显示输出（v3.2.0 起 opt-in）**：需要 DP/DVI 输出时，请用本包对应入口首次部署时的显示选择 + 再次运行自动收尾，或运行 `显示补丁迁移.cmd`（用包内 PowerShell `生成显示VBIOS.ps1` 生成 V19，再调用上游 `-display-enable`/`-display-enable-swap`；会关闭 GSP；回滚用 `恢复显示设置.cmd` / `-display-disable`）。`display\*.py` 是上游参考脚本，可选，需要 Python。
+﻿> **本一键包裁剪/集成说明**：本包只带 `40HXInstaller.exe`（上游 CMP40HX-Windows v3.2.1 之后的 main 源码，含 ACP=936 任务解析与 J1 DP++/可选 GSP 能力 + CLI-only 精简重建；sha256 `36fc840d…`；上游 v3.2.1 原版 sha256 `ce027cf0…`）。上游的 `40HXCheck.exe` 与 `40HXUninstaller.exe` 已移除（自检请用一键包的 `解锁状态检查.bat`，卸载请用 `维护工具\一键卸载.cmd`，内部调用 `40HXInstaller.exe -uninstall`）。安装器内置英文成功总结仍可能提到 `40HXCheck.exe`；本包已移除该程序，请以 `解锁状态检查.bat` 为准。
+> **零驱动首次部署（本包）**：首次部署调用 `40HXInstaller.exe -y -defer-pcie ...`，只写 EFI/DEVID/REBAR，不写 PCIe 策略和登录任务；装好驱动后再次运行入口，收尾阶段再调用 `-gen3-enable`/`-gen2-enable`。直接手动运行 `-y`（不带 `-defer-pcie`）仍会立即写 PCIe 策略/登录任务，需要 40HX 显示类键。
+> **PCIe Gen3 / Gen2-only 双模式（v3.2.1）**：本一键包首次部署是终端选单：先选路线（原生 1F0B / 官方 DEVID），再勾选 PCIe Gen3、ReBAR、显示输出与 J1 无源项，`Enter` 到第 2/2 步确认（`Esc` 可返回修改）。客户实机（官方 621.47 + RTX 2070/1F07）在 Gen3 请求时 `SET_PCIE_SPEED(3)` 返回 `0x40` 并立即 GPU is lost；若进系统蓝屏/掉卡：开机按启动菜单键（常见 F11）选标准 `Windows Boot Manager`（不跑码；**不要选** `UEFI: <磁盘名>` 设备项或 `40HX Unlock`，这两者都会执行 40HX EFI）进入 Windows，再运行 `维护工具\切换PCIe模式为GEN2.cmd`（写 GEN2.CFG、清 0x5、任务改 -gen2-only、安装旧 Gen2 重训任务；不改 EFI 文件本体/DEVID/ReBAR/显示）。算力/RT/+SM/DEVID/ReBAR 不受影响。
+> **显示输出（v3.2.0 起 opt-in）**：需要 DP/DVI 输出时，请用本包 `一键解锁40HX.bat` 首次部署时的显示选择 + 再次运行自动收尾，或运行 `维护工具\重新启用或补做显示输出.cmd`（用包内 PowerShell `生成显示VBIOS.ps1` 生成 V19，再调用上游 `-display-enable`/`-display-enable-swap`；会关闭 GSP；回滚用 `维护工具\关闭显示输出.cmd` / `-display-disable`）。`display\*.py` 是上游参考脚本，可选，需要 Python。
+> **J1 被动式 DP→HDMI 转接头**：运行 `维护工具\切换DP接口有源或无源模式.cmd` 选 1 启用 J1 DP++，选 2 切回标准 V19（原生 DP 显示器/有源转换器/J5）；只改显示 profile，不改 EFI/DEVID/ReBAR，会关闭 GSP。
 > 下文源自上游说明；指向已移除工具的步骤已替换为本包入口；历史变更见 `FORK_CHANGES.md`。
 
 # CMP 40HX Windows Unlock - Release Package
 
 This package is for NVIDIA CMP 40HX (TU106, PCI ID `10de:1f0b`). It restores
 compute, Tensor and RT cores. The FULL EFI enables PCIe Gen3 support.
-This one-click package offers Gen3 and Gen2-only modes; Gen2-only clears
-`RMPcieLinkSpeed=0x5` and requests Gen2 only. It contains no third-party kernel driver.
+This one-click package offers Gen3 and Gen2-only modes. Gen2-only writes
+`GEN2.CFG` for the EFI Gen2 pre-burial and installs the legacy Windows retrain
+task (WinRing0x64/inpoutx64); Gen3 mode does not install or load those drivers.
 
 ## Quick Start
 
@@ -16,8 +19,8 @@ This one-click package offers Gen3 and Gen2-only modes; Gen2-only clears
    and **Fast Boot** while testing. Use UEFI/GPT.
 2. Extract the ZIP to a permanent folder writable only by administrators.
    This one-click package drives the CLI installer through the
-   `一键解锁40HX...` entries; use the matching entry for the target mode and
-   display choice. Direct CLI: `40HXInstaller.exe -y -lang zh -efi
+   `一键解锁40HX.bat` entry; the terminal menu chooses the route and display
+   choice. Direct CLI: `40HXInstaller.exe -y -lang zh -efi
    files\40HXUNLK.EFI`; add `-rebar`/`-norebar`, `-gen2-enable` for
    Gen2-only, `-devid-swap`/`-nodevid-swap`, and `-display-enable ...` as
    required. The installer is CLI-only and has no GUI. In this one-click
@@ -41,10 +44,10 @@ and ThrottleStop services and files stay in place.
 ## Files
 
 - `40HXInstaller.exe` - install and configure the components.
-- `一键卸载.cmd` - not included as a separate exe; calls `40HXInstaller.exe -uninstall` to remove the components and restore the boot entry.
+- `维护工具\一键卸载.cmd` - not included as a separate exe; calls `40HXInstaller.exe -uninstall` to remove the components and restore the boot entry.
 - `解锁状态检查.bat` - verify compute throughput, GSP, ReBAR, and PCIe status (provided by this one-click package).
-- `降级到GEN2.cmd` - switch an installed Gen3 policy to Gen2-only from a normal Windows boot (clears `0x5`, task action `-gen2-only`; does not change the EFI, DEVID, ReBAR or display settings).
-- `恢复GEN2或GEN3.cmd` - restore the current Gen3 or Gen2-only Windows policy without switching modes.
+- `维护工具\切换PCIe模式为GEN2.cmd` - switch an installed Gen3 policy to Gen2-only from a normal Windows boot (clears `0x5`, task action `-gen2-only`; does not change the EFI, DEVID, ReBAR or display settings).
+- `维护工具\恢复GEN2或GEN3.cmd` - restore the current Gen3 or Gen2-only Windows policy without switching modes.
 - `files/40HXUNLK.EFI` - UEFI unlock application.
 - `display/` - software VBIOS generator, Windows diagnostics and MIT license.
 - `make_usb_efi.bat` and `copy_efi_verified.ps1` - prepare a FAT32 unlock USB.
@@ -69,7 +72,7 @@ entry. V19 changes HDCP settings and can cause a black screen.
    [finish the swap](#after-enabling-devid-swap) first.
 2. In GPU-Z, select the ASUS card and save its original BIOS outside the
    package folder. **Never flash the generated image.**
-3. Run `显示补丁迁移.cmd` as Administrator, or
+3. Run `维护工具\重新启用或补做显示输出.cmd` as Administrator, or
    `40HXInstaller.exe -display-enable <original.rom>`; the installer checks
    the ROM hash and builds V19 in memory. No Python installation is needed.
    An existing supported V19 also works.
@@ -97,7 +100,7 @@ also changed. Physical output on `1F06` remains unverified.
 
 For command-line setup, pass the original dump to `-display-enable` on
 `1F0B`. Use `-display-enable-swap` or `-display-enable-swap-gsp` on an
-already swapped card. To change profiles, IDs or drivers, run `恢复显示设置.cmd` or
+already swapped card. To change profiles, IDs or drivers, run `维护工具\关闭显示输出.cmd` or
 `.\40HXInstaller.exe -display-disable` as Administrator and cold-boot. For an
 EFI-only update, do not pass `-devid-swap`/`-display-enable`; keep `-rebar` if
 already in use.
@@ -120,7 +123,7 @@ The optional swap changes the PCI Device ID (36 SM: `1f07`, RTX 2070; 34 SM: `1f
    register the logon task for the desired mode (Gen2-only removes
    `RMPcieLinkSpeed=0x5`). The one-click package does this per the selected
    option. If Gen3 causes a bluescreen or the GPU disappears, boot the
-   original Windows entry and run `降级到GEN2.cmd`. The one-click entries call the
+   original Windows entry and run `维护工具\切换PCIe模式为GEN2.cmd`. The one-click entries call the
    corresponding `-gen3-enable`/`-gen2-enable` command.
 5. Shut down completely. Power on, choose **40HX Unlock**, and run
    `解锁状态检查.bat` about 15 seconds after signing in.
@@ -180,7 +183,7 @@ pauses. Read `%TEMP%\40HX_installer.log` before the next command or add
 in both modes.
 
 If Gen3 causes a bluescreen or the GPU disappears while entering Windows, boot
-the original Windows entry (do not run the 40HX EFI) and run `降级到GEN2.cmd`
+the original Windows entry (do not run the 40HX EFI) and run `维护工具\切换PCIe模式为GEN2.cmd`
 at the package root. It clears `RMPcieLinkSpeed=0x5` and switches the logon
 task to `-gen2-only` without changing the EFI, DEVID, ReBAR or display settings.
 
@@ -212,3 +215,5 @@ documentation, see the
 
 The PCIe Gen3 unlock depends on the platform and the NVIDIA driver.
 Do not use this package on another GPU family without independent hardware validation.
+
+> **Gen2 兼容补充（2026-12-30）**：`files\40HXUNLK.EFI` 已不是上游 v3.2.1 原样文件；它在上游源码上增加了 `GEN2.CFG` 分支与旧生产序列的 Gen2 预埋（保留 +2SM/DP/DEVID/Gen3）。Gen2-only 模式会在 Windows 登录后运行旧 `Gen2Win Rebind` 重训任务；Gen3 模式不加载该任务。

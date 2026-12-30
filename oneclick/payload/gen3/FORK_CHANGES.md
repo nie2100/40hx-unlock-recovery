@@ -71,12 +71,16 @@ The notice asking for manual boot-order setup uses an information icon.
    and PCIe Gen3 support before the driver loads. DEVID swap and ASUS display
    output are optional. The upgrade test in `tools/inst40hx/efi_upgrade_test.go`
    pins the SHA-256 of the embedded `40HXUNLK.EFI`.
-10. The Windows tools load no third-party kernel driver. The WinRing0 and
-    ThrottleStop binaries, the `windows/40HX_Gen2_Windows/` folder, the old
-    Gen2 code (`tsdrv.go`, `regs.go`, `drvstate.go`, `defender.go`, `av.go`,
-    `gen2_*.go`) and the `.sys` packaging step in the release workflow are gone.
-    Upgrades and uninstallation remove old Gen2 tasks and project-specific
-    drivers. They preserve shared WinRing0 and ThrottleStop services and files.
+10. The upstream Windows tools load no third-party kernel driver. In this
+    fork, Gen3 mode keeps that behavior; Gen2-only compatibility mode additionally
+    installs the legacy `Gen2Win Rebind` task with `WinRing0x64` / `inpoutx64` to
+    recover the policy and retrain the link. The `ThrottleStop` binaries, the
+    `windows/40HX_Gen2_Windows/` folder, the old Gen2 code (`tsdrv.go`, `regs.go`,
+    `drvstate.go`, `defender.go`, `av.go`, `gen2_*.go`) and the `.sys` packaging
+    step in the upstream release workflow are not part of this fork. Upgrades
+    and uninstallation remove old Gen2 tasks, the fork's `Gen2Win Rebind` task,
+    its dedicated services/files, and project-specific drivers. They preserve
+    shared `WinRing0_1_2_0` services and files.
 11. `tools/40hxcore` has a shared RM and CUDA PTX engine. It reads PCIe speed
     and width (`NV2080_CTRL_CMD_BUS_GET_INFO_V2`) and the BAR1 size
     (`NV2080_CTRL_CMD_BUS_GET_PCI_BAR_INFO`, `0x20801803`), and requests the speed
@@ -120,8 +124,9 @@ unlock state is lost.
   NVIDIA `621.01` on Windows. Permanent fuse programming is not possible on
   stock boards, because the `FP_FUSE_GPU` supply circuit is unpopulated. See the
   [Gen3 report](https://github.com/Cyridd/cmpunlocker/blob/main/docs/research/PCIE_GEN3_CMP40HX_RESEARCH.md).
-- This fork no longer ships or loads WinRing0, ThrottleStop or any other
-  third-party kernel driver.
+- Gen3 mode no longer loads WinRing0, ThrottleStop or any other third-party
+  kernel driver. Gen2-only compatibility mode additionally ships WinRing0x64
+  and inpoutx64 and installs the `Gen2Win Rebind` task.
 - EFI, driver, and firmware changes are volatile hardware experiments. Keep a
   recovery path (Windows installer USB or a second boot entry) before testing.
 

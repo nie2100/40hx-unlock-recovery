@@ -1,0 +1,388 @@
+diff --git a/windows/efi-rust/app/src/fuse.rs b/windows/efi-rust/app/src/fuse.rs
+index 6338d26..ca508d9 100644
+--- a/windows/efi-rust/app/src/fuse.rs
++++ b/windows/efi-rust/app/src/fuse.rs
+@@ -124,6 +124,7 @@ pub fn execute(
+     mmio: &mut Mmio,
+     snapshot: &GateSnapshot,
+     devid_swap: bool,
++    gen2: bool,
+     output: &mut Output,
+ ) -> Result<(), Status> {
+     let roots = RebarRoots::collect(pci).ok();
+@@ -152,7 +153,11 @@ pub fn execute(
+         roots,
+         trace,
+     };
+-    let report = fuse::run(&mut backend, snapshot, shadows, devid_swap);
++    let report = if gen2 {
++        fuse::run_gen2(&mut backend, snapshot, shadows, devid_swap)
++    } else {
++        fuse::run(&mut backend, snapshot, shadows, devid_swap)
++    };
+     if report.result.is_err() {
+         output.diagnostic();
+     }
+diff --git a/windows/efi-rust/app/src/policy.rs b/windows/efi-rust/app/src/policy.rs
+index 66504b5..cc1aa32 100644
+--- a/windows/efi-rust/app/src/policy.rs
++++ b/windows/efi-rust/app/src/policy.rs
+@@ -85,6 +85,25 @@ pub fn devid_swap_requested() -> bool {
+     enabled
+ }
+ 
++#[cfg(feature = "unlock")]
++pub fn gen2_requested() -> bool {
++    let Ok(image) = protocol::<LoadedImage>(boot::image_handle()) else {
++        return false;
++    };
++    let policy = read_policy(
++        &image,
++        cstr16!("\\EFI\\40HX\\GEN2.CFG"),
++        cmp40_efi_core::fuse::gen2_file_policy,
++    );
++    let enabled = matches!(policy, Ok(Some(true)));
++    crate::cprintln!(
++        "CMPUNLOCKER-GEN2: POLICY file={:?} requested={}",
++        policy,
++        enabled
++    );
++    enabled
++}
++
+ #[cfg(feature = "unlock")]
+ pub fn display_requested(swap: bool) -> cmp40_efi_core::fuse::Profile {
+     use cmp40_efi_core::fuse::{self, Profile};
+diff --git a/windows/efi-rust/app/src/unlock.rs b/windows/efi-rust/app/src/unlock.rs
+index f99d824..7d829a5 100644
+--- a/windows/efi-rust/app/src/unlock.rs
++++ b/windows/efi-rust/app/src/unlock.rs
+@@ -27,6 +27,7 @@ struct RunOptions {
+     rebar: bool,
+     fuse: Option<Profile>,
+     devid_swap: bool,
++    gen2: bool,
+ }
+ 
+ #[derive(Clone, Copy)]
+@@ -128,6 +129,7 @@ fn entry_variant(image: ComputeImage) -> Status {
+     // Cache the policies on this image's volume before any GPU mutation.
+     let rebar_requested = policy::rebar_requested();
+     let full = control == Control::Full;
++    let gen2 = full && policy::gen2_requested();
+     // A distinct literal per image lets the installer recognize FULL even
+     // when both binaries retain the same shared Fuse logging code.
+     crate::cprintln!("{}", image.fuse_banner);
+@@ -142,6 +144,7 @@ fn entry_variant(image: ComputeImage) -> Status {
+         rebar: rebar_requested,
+         fuse: full.then_some(Profile::Standard),
+         devid_swap,
++        gen2,
+     };
+     // Resolve all targets without any writes. No-device QEMU exits here.
+     let mut gpus = match Pci::discover_all() {
+@@ -441,7 +444,14 @@ fn unlock_one(
+         }
+         output.checkpoint(format_args!("CMPUNLOCKER: NATIVE_READY {:?}\n", control))?;
+         if let Some(ref gates) = fuse_gates {
+-            fuse::execute(pci, &mut io.mmio, gates, options.devid_swap, output)
++            fuse::execute(
++                pci,
++                &mut io.mmio,
++                gates,
++                options.devid_swap,
++                options.gen2,
++                output,
++            )
+         } else {
+             output.write(format_args!("CMPUNLOCKER-FUSE: SKIPPED ZERO control\n"))
+         }
+diff --git a/windows/efi-rust/core/src/fuse.rs b/windows/efi-rust/core/src/fuse.rs
+index 331cb40..9fa3491 100644
+--- a/windows/efi-rust/core/src/fuse.rs
++++ b/windows/efi-rust/core/src/fuse.rs
+@@ -78,6 +78,7 @@ pub const SCP_CTL_STAT_DEBUG_MODE: u32 = 1 << 20;
+ 
+ pub const XVE_LINK_CAP: u32 = 0x0008_8084;
+ pub const XVE_LINK_CAP2: u32 = 0x0008_80a4;
++pub const XVE_OVR: u32 = 0x0008_872c;
+ pub const XVE_PRIV_MISC1: u32 = 0x0008_841c;
+ pub const XVE_VSEC_DEVICE: u32 = 0x0008_860c;
+ pub const XVE_VSEC_HIERARCHY: u32 = 0x0008_8610;
+@@ -269,6 +270,14 @@ pub fn devid_swap_requested(options: &[u8], file_policy: Option<bool>) -> bool {
+     file_policy.unwrap_or(false)
+ }
+ 
++pub fn gen2_file_policy(bytes: &[u8]) -> Option<bool> {
++    match bytes {
++        b"CMP40HX_GEN2_V1=1\n" => Some(true),
++        b"CMP40HX_GEN2_V1=0\n" => Some(false),
++        _ => None,
++    }
++}
++
+ #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+ pub enum PayloadError {
+     HandshakeMismatch,
+@@ -613,6 +622,22 @@ fn seed_tls_gen3(io: &mut impl Io, device: Device, cap: u8, require_port_gen3: b
+     io.config_write16(device, cap + 0x30, wanted)
+ }
+ 
++fn seed_tls_gen2(io: &mut impl Io, device: Device, cap: u8) -> bool {
++    let ctl2_dw = io.config_read(device, cap + 0x30);
++    if ctl2_dw == u32::MAX {
++        return false;
++    }
++    let old = ctl2_dw as u16;
++    if old & 0x410 != 0 {
++        return false;
++    }
++    let wanted = (old & !0xf) | 2;
++    if (old & 0xf) == 2 {
++        return true;
++    }
++    io.config_write16(device, cap + 0x30, wanted)
++}
++
+ fn check_native_full(io: &mut impl ReadIo) -> Result<(), Error> {
+     if !bar_ready(io.mmio_read(0)) {
+         return Err(Error::NativeState);
+@@ -636,7 +661,7 @@ fn check_native_full(io: &mut impl ReadIo) -> Result<(), Error> {
+     Ok(())
+ }
+ 
+-/// Execute the volatile software PCIe Gen3, RT/TTU, SM speed-select,
++/// Execute the volatile software PCIe policy, RT/TTU, SM speed-select,
+ /// non-defective TPC (+2 SM), optional PCI Device ID swap, and experimental
+ /// display-output probe after native Booter completion. Always closes
+ /// gates in the captured profile.
+@@ -645,6 +670,28 @@ pub fn run(
+     snapshot: &GateSnapshot,
+     shadows: &mut [u32; FUSE_SHADOW_COUNT],
+     devid_swap: bool,
++) -> Report {
++    run_mode(io, snapshot, shadows, devid_swap, false)
++}
++
++/// Gen2 compatibility mode: keep the compute, RT/TTU, SM and optional display
++/// work, but leave the three Gen3-disable fuse shadows at their pre-boot
++/// values and seed the legacy Gen2 PCIe policy for the Windows retrain helper.
++pub fn run_gen2(
++    io: &mut impl Io,
++    snapshot: &GateSnapshot,
++    shadows: &mut [u32; FUSE_SHADOW_COUNT],
++    devid_swap: bool,
++) -> Report {
++    run_mode(io, snapshot, shadows, devid_swap, true)
++}
++
++fn run_mode(
++    io: &mut impl Io,
++    snapshot: &GateSnapshot,
++    shadows: &mut [u32; FUSE_SHADOW_COUNT],
++    devid_swap: bool,
++    gen2: bool,
+ ) -> Report {
+     let mut report = Report {
+         result: Ok(()),
+@@ -680,7 +727,7 @@ pub fn run(
+         display: DisplayProbeReport::default(),
+     };
+ 
+-    let work_result = execute_body(io, shadows, devid_swap, snapshot.profile, &mut report);
++    let work_result = execute_body(io, shadows, devid_swap, snapshot.profile, gen2, &mut report);
+ 
+     let (gates, gates_ok) = restore_gates(&mut PcieMmio(io), snapshot);
+     report.gates = gates;
+@@ -713,8 +760,12 @@ pub fn run(
+     report.lcap2 = io.mmio_read(XVE_LINK_CAP2);
+     report.vsec = io.mmio_read(XVE_VSEC_DEVICE);
+     report.xp0 = io.mmio_read(XP3G_STATUS0);
+-    if bad(report.lcap) || bad(report.lcap2) || (report.lcap & 0xf) < 3 || (report.lcap2 & 0x8) == 0
+-    {
++    let capabilities_ok = if gen2 {
++        (report.lcap & 0xf) >= 2 && (report.lcap2 & 0x4) != 0
++    } else {
++        (report.lcap & 0xf) >= 3 && (report.lcap2 & 0x8) != 0
++    };
++    if bad(report.lcap) || bad(report.lcap2) || !capabilities_ok {
+         report.result = Err(Error::CapabilityNotPersistent);
+         return report;
+     }
+@@ -734,6 +785,7 @@ fn execute_body(
+     shadows: &mut [u32; FUSE_SHADOW_COUNT],
+     devid_swap: bool,
+     profile: Profile,
++    gen2: bool,
+     report: &mut Report,
+ ) -> Result<(), Error> {
+     const TPC_REGS: [(u32, u32, u32, u32, u32); TU106_GPC_COUNT] = [
+@@ -823,9 +875,11 @@ fn execute_body(
+             }
+         }
+     }
+-    io.mmio_write(FUSE_OPT_DISABLE_GEN3_SPEED, 0);
+-    io.mmio_write(FUSE_OPT_PCIE_BOOT_GEN23_DIS, 0);
+-    io.mmio_write(FUSE_OPT_PCIE_BOOT_GEN3_DIS, 0);
++    if !gen2 {
++        io.mmio_write(FUSE_OPT_DISABLE_GEN3_SPEED, 0);
++        io.mmio_write(FUSE_OPT_PCIE_BOOT_GEN23_DIS, 0);
++        io.mmio_write(FUSE_OPT_PCIE_BOOT_GEN3_DIS, 0);
++    }
+     io.mmio_write(FUSE_OPT_SM_TTU_EN, 1);
+     for index in 0..FUSE_OPT_SM_SPEED_SELECT_COUNT as u32 {
+         io.mmio_write(FUSE_OPT_SM_SPEED_SELECT_START + index * 4, 0);
+@@ -900,10 +954,10 @@ fn execute_body(
+     if report.wdata != 0 {
+         return Err(Error::WdataNonZero);
+     }
++    let gen3_fuses_ok = gen2
++        || (report.disable_gen3 == 0 && report.boot_gen23_dis == 0 && report.boot_gen3_dis == 0);
+     if report.en_sw != 1
+-        || report.disable_gen3 != 0
+-        || report.boot_gen23_dis != 0
+-        || report.boot_gen3_dis != 0
++        || !gen3_fuses_ok
+         || report.sm_ttu_en != 1
+         || report.sm_speed_select_or != 0
+         || report.priv_sec_en != 1
+@@ -937,24 +991,39 @@ fn execute_body(
+         display::run(io, &mut report.display)?;
+     }
+ 
+-    let hier = io.mmio_read(XVE_VSEC_HIERARCHY);
+-    let cya = io.mmio_read(XP_PL_CYA0);
+-    let cfg = io.mmio_read(XP_LINK_CFG0);
+-    let pl = io.mmio_read(XP_PL_LINK_RATE);
+-    if bad(hier) || bad(cya) || bad(cfg) || bad(pl) {
+-        return Err(Error::PolicyUnreadable);
++    if gen2 {
++        // Production OnlyEFI Gen2 primer sequence. The Windows PostBind helper
++        // owns the root-port retrain; EFI deliberately only seeds the policy
++        // and target link speed.
++        io.mmio_write(XVE_OVR, 0x0000_0006);
++        io.mmio_write(XP_LINK_CFG0, 0x8008_5800);
++        io.mmio_write(XVE_PRIV_MISC1, 0x2034_2d00);
++        io.mmio_write(XP_PL_CYA0, 0x0687_31b3);
++        io.delay_us(200);
++    } else {
++        let hier = io.mmio_read(XVE_VSEC_HIERARCHY);
++        let cya = io.mmio_read(XP_PL_CYA0);
++        let cfg = io.mmio_read(XP_LINK_CFG0);
++        let pl = io.mmio_read(XP_PL_LINK_RATE);
++        if bad(hier) || bad(cya) || bad(cfg) || bad(pl) {
++            return Err(Error::PolicyUnreadable);
++        }
++        io.mmio_write(XVE_VSEC_HIERARCHY, (hier & !(1 << 12)) | 1);
++        io.mmio_write(XVE_PRIV_MISC1, 0x60b4_ad00);
++        io.mmio_write(XP3G_VAL0, 0x0000_0000);
++        io.mmio_write(XP3G_OVR0, 0x0000_0001);
++        io.mmio_write(XP_PL_CYA0, cya & !((1 << 2) | (1 << 3)));
++        io.mmio_write(XP_LINK_CFG0, (cfg & !0x000c_0000) | 0x000c_0000);
++        io.mmio_write(XP_PL_LINK_RATE, (pl & !0x0006_0000) | 0x0006_0000);
++        io.delay_us(200);
+     }
+-    io.mmio_write(XVE_VSEC_HIERARCHY, (hier & !(1 << 12)) | 1);
+-    io.mmio_write(XVE_PRIV_MISC1, 0x60b4_ad00);
+-    io.mmio_write(XP3G_VAL0, 0x0000_0000);
+-    io.mmio_write(XP3G_OVR0, 0x0000_0001);
+-    io.mmio_write(XP_PL_CYA0, cya & !((1 << 2) | (1 << 3)));
+-    io.mmio_write(XP_LINK_CFG0, (cfg & !0x000c_0000) | 0x000c_0000);
+-    io.mmio_write(XP_PL_LINK_RATE, (pl & !0x0006_0000) | 0x0006_0000);
+-    io.delay_us(200);
+ 
+     if let Some(gpu_cap) = pcie_cap_offset(io, Device::Gpu) {
+-        report.gpu_tls_set = seed_tls_gen3(io, Device::Gpu, gpu_cap, false);
++        report.gpu_tls_set = if gen2 {
++            seed_tls_gen2(io, Device::Gpu, gpu_cap)
++        } else {
++            seed_tls_gen3(io, Device::Gpu, gpu_cap, false)
++        };
+     }
+     // Discovery runs after the swap. Only the exact ID selected for this
+     // boot may identify the endpoint on the original CMP bus.
+@@ -966,7 +1035,11 @@ fn execute_body(
+     if let Ok(port) = pcie::discover(io, expected_id) {
+         let port_dev = Device::Port(port.bridge);
+         if let Some(port_cap) = pcie_cap_offset(io, port_dev) {
+-            report.port_tls_set = seed_tls_gen3(io, port_dev, port_cap, true);
++            report.port_tls_set = if gen2 {
++                seed_tls_gen2(io, port_dev, port_cap)
++            } else {
++                seed_tls_gen3(io, port_dev, port_cap, true)
++            };
+         }
+     }
+     Ok(())
+diff --git a/windows/efi-rust/core/tests/fuse.rs b/windows/efi-rust/core/tests/fuse.rs
+index c15c96a..1a64192 100644
+--- a/windows/efi-rust/core/tests/fuse.rs
++++ b/windows/efi-rust/core/tests/fuse.rs
+@@ -116,6 +116,7 @@ impl FakeHardware {
+         mmio.insert(fuse::GSP_SCP_CTL_STAT, 0x0000_0002);
+ 
+         mmio.insert(fuse::XVE_VSEC_HIERARCHY, 0x0000_1000);
++        mmio.insert(fuse::XVE_OVR, 0x0000_0000);
+         mmio.insert(fuse::XVE_PRIV_MISC1, 0x0000_0000);
+         mmio.insert(fuse::XP3G_VAL0, 0x0000_0001);
+         mmio.insert(fuse::XP3G_OVR0, 0x0000_0000);
+@@ -212,6 +213,19 @@ impl FakeHardware {
+             self.mmio.insert(fuse::XVE_LINK_CAP, 0x0045_3d03);
+             self.mmio.insert(fuse::XVE_LINK_CAP2, 0x0000_000e);
+         }
++        let ovr = *self.mmio.get(&fuse::XVE_OVR).unwrap_or(&0);
++        let cfg = *self.mmio.get(&fuse::XP_LINK_CFG0).unwrap_or(&0);
++        if en == 1
++            && g3 == 1
++            && g23 == 1
++            && bg3 == 1
++            && misc == 0x2034_2d00
++            && (ovr & 0x7) == 6
++            && (cfg & 0x000c_0000) == 0x0008_0000
++        {
++            self.mmio.insert(fuse::XVE_LINK_CAP, 0x0045_3d02);
++            self.mmio.insert(fuse::XVE_LINK_CAP2, 0x0000_0006);
++        }
+     }
+ }
+ 
+@@ -916,3 +930,39 @@ fn stale_id_or_invalid_topology_never_seeds_the_upstream_port() {
+         assert_eq!(hw.port_cfg[&0x88], 1);
+     }
+ }
++
++#[test]
++fn gen2_policy_parser_is_exact() {
++    assert_eq!(fuse::gen2_file_policy(b"CMP40HX_GEN2_V1=1\n"), Some(true));
++    assert_eq!(fuse::gen2_file_policy(b"CMP40HX_GEN2_V1=0\n"), Some(false));
++    assert_eq!(fuse::gen2_file_policy(b"CMP40HX_GEN2_V1=1"), None);
++    assert_eq!(fuse::gen2_file_policy(b""), None);
++}
++
++#[test]
++fn gen2_mode_primes_production_policy_and_both_tls_without_gen3_fuses() {
++    let mut hw = FakeHardware::new();
++    let snapshot = GateSnapshot::capture(Profile::Standard, |_| 0xffff_ff8f);
++    let report = fuse::run_gen2(
++        &mut hw,
++        &snapshot,
++        &mut [0; FUSE_SHADOW_COUNT],
++        false,
++    );
++
++    assert_eq!(report.result, Ok(()));
++    assert_eq!(hw.mmio[&fuse::XVE_OVR], 0x0000_0006);
++    assert_eq!(hw.mmio[&fuse::XP_LINK_CFG0], 0x8008_5800);
++    assert_eq!(hw.mmio[&fuse::XVE_PRIV_MISC1], 0x2034_2d00);
++    assert_eq!(hw.mmio[&fuse::XP_PL_CYA0], 0x0687_31b3);
++    assert_eq!(report.lcap, 0x0045_3d02);
++    assert_eq!(report.lcap2, 0x0000_0006);
++    assert!(report.gpu_tls_set && report.port_tls_set);
++    assert_eq!(hw.gpu_cfg[&(0x78 + 0x30)] & 0xf, 2);
++    assert_eq!(hw.port_cfg[&(0x58 + 0x30)] & 0xf, 2);
++    assert_eq!(report.disable_gen3, 1);
++    assert_eq!(report.boot_gen23_dis, 1);
++    assert_eq!(report.boot_gen3_dis, 1);
++    assert_eq!(report.active_sms, 36);
++    assert!(!hw.wrote_wdata && !hw.wrote_cmd_write);
++}

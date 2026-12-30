@@ -14,6 +14,8 @@ func TestInstallerCommand(t *testing.T) {
 		{[]string{"-gen3", "-silent"}, "-gen3", -1},
 		{[]string{"-y", "-uninstall"}, "-uninstall", -1},
 		{[]string{"-y"}, installAction, -1},
+		{[]string{"-y", "-defer-pcie"}, installAction, -1},
+		{[]string{"-defer-pcie", "-y"}, installAction, -1},
 		{[]string{"-efi", "signed.efi"}, installAction, -1},
 		{[]string{"-log", "test.log", "-lang", "en", displaySwap, "V19 image.bin", "-elevated"}, displaySwap, 5},
 	} {
@@ -26,6 +28,8 @@ func TestInstallerCommand(t *testing.T) {
 		{"-gen2"}, {"-gen3-staus"}, {"-silent"}, {"-y", "-unknown"},
 		{"-lang", "-y"}, {"-efi"}, {"-log"}, {"-status", "-rebar"},
 		{displayStock, "-y"}, {"-lang="}, {"-gen3", "extra"}, {"-efi", "a", "-efi", "b"},
+		{"-defer-pcie"}, {"-defer-pcie", "-status"}, {"-defer-pcie", "-gen3-enable"},
+		{"-y", "-uninstall", "-defer-pcie"},
 	} {
 		if _, _, err := installerCommand(args); err == nil {
 			t.Errorf("accepted %v", args)

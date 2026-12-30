@@ -54,7 +54,7 @@ if (Test-Path -LiteralPath $inst) {
   $tmp = Join-Path $env:TEMP ('40hx_state_' + $PID + '.txt')
   try { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue } catch { }
   try {
-    $p = Start-Process -FilePath $inst -ArgumentList @('-status', '-lang', 'zh', '-log', ('"' + $tmp + '"')) -PassThru -WindowStyle Hidden -WorkingDirectory (Split-Path -Parent $inst) -ErrorAction Stop
+    $p = Start-Process -FilePath $inst -ArgumentList @('-elevated', '-status', '-lang', 'zh', '-log', ('"' + $tmp + '"')) -PassThru -WindowStyle Hidden -WorkingDirectory (Split-Path -Parent $inst) -ErrorAction Stop
     if (-not $p.WaitForExit(120000)) { try { $p.Kill() } catch { } }
     if (Test-Path -LiteralPath $tmp) {
       $t = [IO.File]::ReadAllText($tmp, [Text.Encoding]::UTF8)
@@ -189,16 +189,16 @@ elseif ($st.Bar1 -gt 0) { Item 'OFF' 'ReBAR 8 GiB' ('BAR1 = ' + $st.Bar1 + ' MiB
 else { Item 'OFF' 'ReBAR 8 GiB' '读不到' }
 
 if ($policyMode -eq 'gen2') { Item 'OK' 'PCIe 登录任务' '已注册，Gen2-only 动作 -gen2-only（历史任务名 40HX PCIe Gen3 Bring-up）' }
-elseif ($policyMode -eq 'gen3') { Item 'OK' 'PCIe 登录任务' '已注册，Gen3 动作 -gen3（部分卡/平台会 0x40 掉驱动或进系统蓝屏；如遇请用 降级到GEN2.cmd）' }
-elseif ($st.TaskReg -eq $true) { Item 'NG' 'PCIe 登录任务' ('策略与动作/注册表不一致（target=' + $st.TaskTarget + '；动作=' + $st.TaskAction + '；RMPcieLinkSpeed=' + $st.RmPcie + '）—— 运行 恢复GEN2或GEN3.cmd') }
-elseif ($st.TaskReg -eq $false) { Item 'NG' 'PCIe 登录任务' '未注册 —— 运行 恢复GEN2或GEN3.cmd；或再次运行对应的一键解锁入口自动收尾（首次部署走对应入口）' }
+elseif ($policyMode -eq 'gen3') { Item 'OK' 'PCIe 登录任务' '已注册，Gen3 动作 -gen3（部分卡/平台会 0x40 掉驱动或进系统蓝屏；如遇请用 维护工具\切换PCIe模式为GEN2.cmd）' }
+elseif ($st.TaskReg -eq $true) { Item 'NG' 'PCIe 登录任务' ('策略与动作/注册表不一致（target=' + $st.TaskTarget + '；动作=' + $st.TaskAction + '；RMPcieLinkSpeed=' + $st.RmPcie + '）—— 运行 维护工具\恢复GEN2或GEN3.cmd') }
+elseif ($st.TaskReg -eq $false) { Item 'NG' 'PCIe 登录任务' '未注册 —— 运行 维护工具\恢复GEN2或GEN3.cmd；或再次运行一键解锁40HX.bat自动收尾（首次部署在入口终端里选路线）' }
 else { Item 'OFF' 'PCIe 登录任务' '读不到（需管理员 / v3 状态不可用）' }
 
 if ($policyMode -eq 'gen3') {
   if ($st.RmPcie -match '0x5|^5$|0x05') { Item 'OK' 'RMPcieLinkSpeed' ($st.RmPcie + '（Gen3 策略）') }
   else { Item 'NG' 'RMPcieLinkSpeed' ($st.RmPcie + '（Gen3 期望 0x5）') }
 } elseif ($policyMode -eq 'gen2') {
-  if ($st.RmPcie -match '0x5|^5$|0x05') { Item 'NG' 'RMPcieLinkSpeed' ($st.RmPcie + '（Gen2-only 不应保留 0x5）—— 运行 降级到GEN2.cmd') }
+  if ($st.RmPcie -match '0x5|^5$|0x05') { Item 'NG' 'RMPcieLinkSpeed' ($st.RmPcie + '（Gen2-only 不应保留 0x5）—— 运行 维护工具\切换PCIe模式为GEN2.cmd') }
   elseif ($st.RmPcie -eq 'absent') { Item 'OK' 'RMPcieLinkSpeed' 'absent（Gen2-only 正常）' }
   elseif ($st.RmPcie) { Item 'OK' 'RMPcieLinkSpeed' ($st.RmPcie + '（非 0x5；Gen2-only 不需要该键）') }
   else { Item 'OFF' 'RMPcieLinkSpeed' '读不到' }
@@ -364,7 +364,7 @@ if ($disp.Ok) {
   if (($allOut -band 0x500) -ne 0) {
     Item 'OK' 'NVAPI 输出能力' ('allOut=0x' + $allOut.ToString('x') + ' —— 硬件输出能力已解锁（' + (Get-OutputMaskNames $allOut) + '）；v3.2.1 显示 profile 需另行确认')
   } else {
-    Item 'OFF' 'NVAPI 输出能力' ('allOut=0x' + $allOut.ToString('x') + ' —— 未解锁（锁定时通常为 0x1；v3.2.1 显示输出需 DISPLAY.CFG opt-in：首次部署时选择启用显示，装好驱动后再次运行对应入口自动收尾（生成 V19 并关闭 GSP）；之后完全关机再开机；不接显示器可忽略）')
+    Item 'OFF' 'NVAPI 输出能力' ('allOut=0x' + $allOut.ToString('x') + ' —— 未解锁（锁定时通常为 0x1；v3.2.1 显示输出需 DISPLAY.CFG opt-in：首次部署时选择启用显示，装好驱动后再次运行 一键解锁40HX.bat 自动收尾（生成 V19 并关闭 GSP）；之后完全关机再开机；不接显示器可忽略）')
   }
   $conn = $disp.Conn
   $act = $disp.Active
@@ -373,9 +373,9 @@ if ($disp.Ok) {
   $actTxt = if ($act -ge 0) { 'active=0x' + $act.ToString('x') + '（' + (Get-OutputMaskNames $act) + '）' } else { 'active=读不到（NvAPI 返回 ' + $disp.ActErr + '）' }
   Item 'INFO' '视频输出口连接' ($connTxt + ' / ' + $actTxt + ' / EDID 可读=0x' + $ed.ToString('x') + '（' + (Get-OutputMaskNames $ed) + '）')
   Item 'INFO' 'NvAPI 设备' ($disp.Name + '（' + $disp.DevId + '）')
-  Item 'INFO' 'v3.2.1 显示 profile' '本脚本不读取 DISPLAY.CFG；启用/重做显示运行 显示补丁迁移.cmd，验收用 40HXInstaller.exe -display-status'
+  Item 'INFO' 'v3.2.1 显示 profile' '本脚本不读取 DISPLAY.CFG；启用/重做显示运行 维护工具\重新启用或补做显示输出.cmd，验收用 40HXInstaller.exe -display-status'
 } else {
-  Item 'OFF' 'NVAPI 输出能力' ('读不到（' + $disp.Err + '）；需要显示时先确认 40HX 驱动正常，再运行 显示补丁迁移.cmd（V19 + -display-enable；会关闭 GSP）')
+  Item 'OFF' 'NVAPI 输出能力' ('读不到（' + $disp.Err + '）；需要显示时先确认 40HX 驱动正常，再运行 维护工具\重新启用或补做显示输出.cmd（V19 + -display-enable；会关闭 GSP）')
 }
 
 # ---------------------------------------------------------------- 实测：算力 + PCIe 带宽（CUDA 现场编译）
@@ -486,7 +486,7 @@ if ((-not $hasRed) -and $stateOk -and $measured) {
     if ($disp.Ok) { $head = $head + '；NVAPI 输出能力未解锁（不接显示器可忽略）' } else { $head = $head + '；NVAPI 输出能力未确认' }
   }
   Say ('  ' + $head) 'Green'
-  if ($policyMode -eq 'gen3') { Say '  [注意] 当前是 Gen3 策略：部分卡/平台请求 Gen3 会 0x40 掉驱动或进系统蓝屏。如遇，启动时选原 Windows 启动项（不跑 40HX EFI）正常进系统，再运行 降级到GEN2.cmd。' 'Yellow' }
+  if ($policyMode -eq 'gen3') { Say '  [注意] 当前是 Gen3 策略：部分卡/平台请求 Gen3 会 0x40 掉驱动或进系统蓝屏。如遇，启动时选原 Windows 启动项（不跑 40HX EFI）正常进系统，再运行 维护工具\切换PCIe模式为GEN2.cmd。' 'Yellow' }
 } elseif ($hasRed) {
   if ($driverMissing) {
     Say ('  首要问题：NVIDIA 驱动没起来（' + $driverMissingTxt + '）—— 先修驱动；在此之前 SS0/PCIe 的红色项不能当作 EFI 没跑的证据。') 'Red'

@@ -3,9 +3,9 @@ rem 40HX œ‘ æ VBIOS …˙≥…£®PowerShell “∆÷≤◊‘ cat3399/cmp40hx-display-unlock£¨MIT£
 rem –Ë“™”√ªß◊‘º∫µƒ‘≠∞Ê 40HX VBIOS£ª≤ªÀ¢–¥ SPI£¨÷ª…˙≥…π© Windows œ‘ æ∏≤∏«”√µƒ ROM°£
 chcp 936 >nul 2>&1
 setlocal
-cd /d "%~dp0"
+cd /d "%~dp0.."
 title 40HX …˙≥…œ‘ æVBIOS
-if not exist "%~dp0scripts\…˙≥…œ‘ æVBIOS.ps1" goto nops1
+if not exist "%~dp0..scripts\…˙≥…œ‘ æVBIOS.ps1" goto nops1
 set "STOCK=%~1"
 if "%STOCK%"=="" (
   echo ============================================================
@@ -20,17 +20,17 @@ for %%I in ("%STOCK%") do set "STOCK=%%~fI"
 if not exist "%STOCK%" goto nofile
 set "PROFILE=%~2"
 if "%PROFILE%"=="" set "PROFILE=v19"
-if /I "%PROFILE%"=="v19" set "OUT=%~dp0œ‘ æ∏≤∏«-V19.rom"
-if /I "%PROFILE%"=="v17" set "OUT=%~dp0œ‘ æ∏≤∏«-V17.rom"
-if /I "%PROFILE%"=="v16" set "OUT=%~dp0œ‘ æ∏≤∏«-V16.rom"
+if /I "%PROFILE%"=="v19" set "OUT=%~dp0..œ‘ æ∏≤∏«-V19.rom"
+if /I "%PROFILE%"=="v17" set "OUT=%~dp0..œ‘ æ∏≤∏«-V17.rom"
+if /I "%PROFILE%"=="v16" set "OUT=%~dp0..œ‘ æ∏≤∏«-V16.rom"
 if "%OUT%"=="" goto badprofile
 echo ’˝‘⁄…˙≥… %PROFILE% ...
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\…˙≥…œ‘ æVBIOS.ps1" -InputPath "%STOCK%" -OutputPath "%OUT%" -PatchProfile "%PROFILE%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..scripts\…˙≥…œ‘ æVBIOS.ps1" -InputPath "%STOCK%" -OutputPath "%OUT%" -PatchProfile "%PROFILE%"
 set "RC=%ERRORLEVEL%"
 if %RC% NEQ 0 goto fail
 echo.
 echo [OK] “—…˙≥…£∫%OUT%
-echo œ¬“ª≤Ω£∫‘À–– œ‘ æ≤π∂°«®“∆.cmd£¨—°‘Ò…˙≥…µƒ V19£ª…œ”Œ v3.2.0 œ‘ æ ‰≥ˆ÷ªΩ” ‹ V19£®v17/v16 Ωˆπ©æ…∞Ê/—–æø£©°£
+echo œ¬“ª≤Ω£∫‘À–– Œ¨ª§π§æﬂ\÷ÿ–¬∆Ù”√ªÚ≤π◊ˆœ‘ æ ‰≥ˆ.cmd£¨—°‘Ò…˙≥…µƒ V19£ª…œ”Œ v3.2.0 œ‘ æ ‰≥ˆ÷ªΩ” ‹ V19£®v17/v16 Ωˆπ©æ…∞Ê/—–æø£©°£
 echo …œ”ŒΩ≈±æ”Î“∆÷≤–Ìø…£∫payload\vbios\LICENSE°¢payload\gen3\display\LICENSE£®MIT£©
 if not "%NO_PAUSE%"=="1" pause
 exit /b 0

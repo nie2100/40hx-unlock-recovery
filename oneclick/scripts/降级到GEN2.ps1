@@ -4,11 +4,13 @@
 #
 # 用法（蓝屏/掉卡恢复）：
 #   1. 开机时在启动菜单选原来的 Windows 启动项（不要选 40HX Unlock，即“不跑码”）
-#   2. 进入 Windows 后，右键 降级到GEN2.cmd → 以管理员身份运行（会自动提权）
+#   2. 进入 Windows 后，右键 维护工具\切换PCIe模式为GEN2.cmd → 以管理员身份运行（会自动提权）
+#   3. 确认平台支持 Gen3、要切回 Gen3：改用 维护工具\切换PCIe模式为GEN3.cmd（写 0x5 + 任务 -gen3）
 #
-# 只改 Windows 侧 PCIe 策略：清除 RMPcieLinkSpeed=0x5，把登录任务（历史任务名
-# 40HX PCIe Gen3 Bring-up）的动作改为 -gen2-only。不改 EFI、DEVID、ReBAR、显示输出，
-# 也不改算力/RT/+SM 解锁；不会请求 Gen3。需要管理员权限。
+# 写入 GEN2.CFG 让 EFI 在下次开机按 Gen2 模式预埋，并安装旧版 Windows 侧
+# 重训任务；同时清除 RMPcieLinkSpeed=0x5、把登录任务（历史任务名
+# 40HX PCIe Gen3 Bring-up）的动作改为 -gen2-only。不改 EFI 文件本体、
+# DEVID、ReBAR、显示输出，也不改算力/RT/+SM 解锁；不会请求 Gen3。需要管理员权限。
 # =============================================================================
 $ErrorActionPreference = 'Continue'
 $script:ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
@@ -18,8 +20,8 @@ $script:Efi = Join-Path $script:Here 'payload\gen3\files\40HXUNLK.EFI'
 $script:EfiArg = '"' + $script:Efi + '"'
 $script:StateFile = Join-Path $script:Here 'state\unlock-state.json'
 $script:TaskName = '40HX PCIe Gen3 Bring-up'
-$script:ExpectedInstaller = '5476c1c0043e078be2b5e83655d33aa1281e6dc7b4f69118d6eddc7a7ba4444d'
-$script:ExpectedEfi = '627fa2c011786562064f837a6f47c98db3143bb5ac4ae01295cd14e1f849f648'
+$script:ExpectedInstaller = '36fc840dc195273bac7597632dd7cc5105f378ae859343f36cc41949227fa104'
+$script:ExpectedEfi = 'f3a88fd18346e20875b9109d456da8e202c6c7325b757c9738d2446b5f94e506'
 $script:StableDir = Join-Path $env:ProgramData 'CMP40HXGen3\app'
 $script:StableInstaller = Join-Path $script:StableDir '40HXInstaller.exe'
 $script:StableEfi = Join-Path $script:StableDir '40HXUNLK.EFI'
@@ -74,7 +76,7 @@ function Invoke-Installer {
   try { Remove-Item -LiteralPath $vlog -Force -ErrorAction SilentlyContinue } catch { }
   Say ('[*] ' + $Tag + ' ...') 'Cyan'
   try {
-    $p = Start-Process -FilePath $script:Installer -ArgumentList $ArgList -PassThru -WindowStyle Hidden `
+    $p = Start-Process -FilePath $script:Installer -ArgumentList (@('-elevated') + $ArgList) -PassThru -WindowStyle Hidden `
       -WorkingDirectory (Split-Path -Parent $script:Installer) -ErrorAction Stop
   } catch {
     $res.StartFailed = $true
@@ -102,13 +104,13 @@ function Invoke-Installer {
 
 Say ''
 Say '============================================================' 'Cyan'
-Say '         CMP 40HX 降级到 PCIe Gen2-only' 'Cyan'
+Say '         CMP 40HX 切换到 PCIe Gen2-only' 'Cyan'
 Say '============================================================' 'Cyan'
 Say '  本脚本不需要先跑 40HX 解锁 EFI；在正常 Windows 里运行即可。' 'Gray'
-Say '  只改 Windows 侧 PCIe 策略，不改 EFI/DEVID/ReBAR/显示输出。' 'Gray'
+Say '  写入 GEN2.CFG（不改 EFI 文件本体）并安装旧 Windows 重训任务；不改 DEVID/ReBAR/显示输出。' 'Gray'
 
 if (-not (Test-Admin)) {
-  Fail '需要管理员权限：请右键 降级到GEN2.cmd → 以管理员身份运行（会自动提权）'
+  Fail '需要管理员权限：请右键 维护工具\切换PCIe模式为GEN2.cmd → 以管理员身份运行（会自动提权）'
   exit 2
 }
 if (-not (Test-Path -LiteralPath $script:Installer -PathType Leaf)) {
@@ -140,7 +142,7 @@ $g2 = Invoke-Installer @('-gen2-enable', '-lang', 'zh', '-efi', $script:EfiArg) 
 if ($g2.Code -ne 0) {
   Fail ('写入 Gen2-only 策略失败（exit=' + $g2.Code + '）')
   Say '  请确认 ESP 上是本包 v3.2.1 EFI，并以管理员运行。' 'Yellow'
-  Say '  如反复失败：先运行 解锁状态检查.bat；若当前仍是 Gen3，不要运行 恢复GEN2或GEN3.cmd，先确认 ESP/管理员/包哈希，必要时用上游 40HXInstaller.exe -gen3-disable 重试。' 'Yellow'
+  Say '  如反复失败：先运行 解锁状态检查.bat；若当前仍是 Gen3，不要运行 维护工具\恢复GEN2或GEN3.cmd，先确认 ESP/管理员/包哈希，必要时用上游 40HXInstaller.exe -gen3-disable 重试。' 'Yellow'
   exit 1
 }
 
@@ -200,14 +202,31 @@ try {
   Warn ('状态文件更新失败（不影响已写入的 PCIe 策略）：' + $_.Exception.Message)
 }
 
+# 安装旧的 Windows 侧重训任务。EFI 已经写入 GEN2.CFG；下一次开机由
+# 兼容任务在驱动就绪后恢复策略并触发 root retrain。
+$compatScript = Join-Path $script:ScriptDir 'Gen2兼容任务.ps1'
+if (-not (Test-Path -LiteralPath $compatScript -PathType Leaf)) {
+  Fail ('缺少 Gen2 兼容任务脚本: ' + $compatScript)
+  exit 1
+}
+$compatOut = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $compatScript -Action Install 2>&1
+$compatRc = $LASTEXITCODE
+if ($compatOut) { $compatOut | ForEach-Object { Say ([string]$_) 'Gray' } }
+if ($compatRc -ne 0) {
+  Fail ('Gen2 兼容重训任务安装失败（exit=' + $compatRc + '）')
+  exit 1
+}
+
 Say ''
-Ok '已降级为 PCIe Gen2-only。'
+Ok '已写入 Gen2-only 模式（EFI 预埋 + Windows 旧重训任务）。'
 Say '  - RMPcieLinkSpeed=0x5 已清除' 'Green'
 Say '  - 登录任务动作已改为 -gen2-only（任务名仍为 40HX PCIe Gen3 Bring-up）' 'Green'
+Say '  - 旧 Gen2 重训任务 Gen2Win Rebind 已安装（登录后约 30 秒执行）' 'Green'
 Say ''
 Say '下一步：完全关机，再开机时选 40HX Unlock（恢复算力/DEVID 解锁）；' 'Yellow'
-Say '登录约 15 秒后任务只请求 Gen2，不再请求 Gen3。' 'Yellow'
+Say '开机时 EFI 会按 GEN2.CFG 做 Gen2 预埋；登录后旧重训任务会恢复策略并重训。' 'Yellow'
 Say '如果你刚才是不跑码的正常启动：本次算力/DEVID 未解锁，属于正常现象；' 'Yellow'
 Say '冷启动走 40HX Unlock 后才会恢复算力解锁，但 PCIe 只请求 Gen2。' 'Yellow'
 Say '复查：解锁状态检查.bat。当前已是 Gen2-only，不要再用 -gen3 手动请求 Gen3；恢复GEN2或GEN3 只按当前模式修，不会切回 Gen3。' 'Yellow'
+Say '确认平台支持 Gen3、要切回 Gen3：运行 维护工具\切换PCIe模式为GEN3.cmd（要求输入 GEN3 确认；写入后完全关机）。' 'Yellow'
 exit 0

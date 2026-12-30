@@ -1,6 +1,7 @@
 ﻿#Requires -Version 5.1
 # =============================================================================
 # 显示补丁迁移.ps1 —— 显示输出解锁（上游 v3.2.1 -display-enable/-display-enable-swap + 自动生成 V19）
+#   · -Profile standard（默认）= 标准 V19（原生 DP / 有源转换器 / J5）；-Profile dpplus = J1 被动式 DP→HDMI 转接头（-display-enable-dpplus）
 #   · 用于 1F0B 或 DEVID 换 ID（1F06/1F07）后启用显示输出；上游 v3.2.1 的显示门控是 opt-in，需要 DISPLAY.CFG
 #   · 只接受 ASUS 40HX 设备（SUBSYS_88041043 或 HardwareID 含 CC_0302），不会误改真正的 RTX 2070/2060 SUPER
 #   · 不内置成品 VBIOS：优先通过 NvAPI 读取当前运行 VBIOS，自动生成 V19；也接受原版 40HX VBIOS 或已生成的 V19
@@ -11,6 +12,7 @@
 # =============================================================================
 param(
   [string]$VbiosPath = '',
+  [ValidateSet('standard','dpplus')][string]$Profile = 'standard',
   [switch]$DryRun,
   [switch]$Restore,
   [switch]$NoPrompt
@@ -25,6 +27,7 @@ $script:Log = Join-Path $logDir ('显示补丁迁移-' + (Get-Date -Format 'yyyy
 
 function Say([string]$m, [string]$c = 'Gray') { Write-Host $m -ForegroundColor $c; Add-Content -LiteralPath $script:Log -Value $m -Encoding UTF8 }
 function Fail([string]$m) { Say ('[失败] ' + $m) 'Red'; throw $m }
+function ActionBand([string]$m) { Write-Host $m -ForegroundColor Black -BackgroundColor Yellow }
 
 function Get-Sha256Hex([byte[]]$b) {
   $h = [Security.Cryptography.SHA256]::Create()
@@ -54,7 +57,7 @@ function Get-DisplayClassState {
 function Assert-PackageInstaller {
   if (-not (Test-Path -LiteralPath $script:Installer -PathType Leaf)) { Fail ('找不到 ' + $script:Installer + '；请重新解压完整包') }
   $sha = Get-Sha256Hex ([IO.File]::ReadAllBytes($script:Installer))
-  if ($sha -ne '5476c1c0043e078be2b5e83655d33aa1281e6dc7b4f69118d6eddc7a7ba4444d') { Fail ('包内 40HXInstaller.exe 哈希不符: ' + $sha + '；请重新解压完整包') }
+  if ($sha -ne '36fc840dc195273bac7597632dd7cc5105f378ae859343f36cc41949227fa104') { Fail ('包内 40HXInstaller.exe 哈希不符: ' + $sha + '；请重新解压完整包') }
 }
 
 function Read-CurrentVbiosNvapi {
@@ -135,18 +138,19 @@ try {
   $id = [Security.Principal.WindowsIdentity]::GetCurrent()
   $pr = New-Object Security.Principal.WindowsPrincipal($id)
   if (-not $pr.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    Say '[失败] 需要管理员权限。请双击 显示补丁迁移.cmd（会弹 UAC）。' 'Red'
+    Say '[失败] 需要管理员权限。请双击 维护工具\重新启用或补做显示输出.cmd（会弹 UAC）。' 'Red'
     exit 1
   }
 
   Say '============================================================'
-  Say ' 40HX 显示输出解锁（V19 + 上游 -display-enable）'
+  if ($Restore) { Say ' 40HX 关闭显示输出（恢复之前的显示设置）' }
+  else { Say ' 40HX 重新启用或补做显示输出（V19）' }
   Say '============================================================'
   if ($Restore) {
     if ($DryRun) { Say 'DryRun: 将调用 40HXInstaller.exe -display-disable（未执行）' 'Yellow'; exit 0 }
     Assert-PackageInstaller
     $vlogR = Join-Path $logDir ('Display-restore-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
-    $pR = Start-Process -FilePath $script:Installer -ArgumentList @('-display-disable', '-lang', 'zh', '-silent', '-log', ('"' + $vlogR + '"')) -PassThru -WindowStyle Hidden -WorkingDirectory (Split-Path -Parent $script:Installer) -ErrorAction Stop
+    $pR = Start-Process -FilePath $script:Installer -ArgumentList @('-elevated', '-display-disable', '-lang', 'zh', '-silent', '-log', ('"' + $vlogR + '"')) -PassThru -WindowStyle Hidden -WorkingDirectory (Split-Path -Parent $script:Installer) -ErrorAction Stop
     if (-not $pR.WaitForExit(300000)) { try { $pR.Kill() } catch { }; Fail '安装器显示还原超时' }
     $codeR = [int]$pR.ExitCode
     $logR = ''
@@ -157,7 +161,9 @@ try {
     Say '必须【完全关机】再开机（不是“重启”）才生效。' 'Yellow'
     exit 0
   }
-  if ($DryRun) { Say '模式：DryRun（只检查，不写注册表/不调用安装器）' 'Yellow' }
+  $profileLabel = if ($Profile -eq 'dpplus') { 'J1 DP++（被动式 DP→HDMI 转接头）' } else { '标准 V19（原生 DP / 有源转换器 / J5）' }
+  Say ('目标显示 profile：' + $profileLabel) 'Cyan'
+  if ($DryRun) { Say ('模式：DryRun（只检查，不写注册表/不调用安装器；Profile=' + $Profile + '）') 'Yellow' }
 
   if ([string]::IsNullOrWhiteSpace($VbiosPath) -and -not $DryRun) {
     $nvapiBytes = Read-CurrentVbiosNvapi
@@ -174,13 +180,16 @@ try {
     if (Test-Path -LiteralPath $generated -PathType Leaf) {
       if ($NoPrompt) { $VbiosPath = $generated }
       else {
-        $answer = Read-Host ('检测到 ' + $generated + '；直接回车使用，或输入原版 40HX VBIOS / 已生成的 V19 路径')
+        Say ('检测到已生成的 V19: ' + $generated) 'Gray'
+        ActionBand '>> 直接回车使用检测到的 V19；或输入原版 40HX VBIOS / 已生成 V19 的路径'
+        $answer = Read-Host '  >'
         if ([string]::IsNullOrWhiteSpace($answer)) { $VbiosPath = $generated } else { $VbiosPath = $answer }
       }
     } elseif ($NoPrompt) {
-      Fail ('NvAPI 自动读取当前 VBIOS 失败，且包根目录没有 显示覆盖-V19.rom；非交互模式不询问 VBIOS。请交互运行 显示补丁迁移.cmd，或先把原版 40HX VBIOS / 已生成的 V19 放到包根目录')
+      Fail ('NvAPI 自动读取当前 VBIOS 失败，且包根目录没有 显示覆盖-V19.rom；非交互模式不询问 VBIOS。请交互运行 维护工具\重新启用或补做显示输出.cmd，或先把原版 40HX VBIOS / 已生成的 V19 放到包根目录')
     } else {
-      $VbiosPath = Read-Host 'NvAPI 自动读取未成功；请把原版 40HX VBIOS（1MB 整颗备份或 327KB 镜像）或已有 V19 拖进本窗口后回车'
+      ActionBand '>> NvAPI 自动读取未成功；请把原版 40HX VBIOS（1MB 整颗备份或 327KB 镜像）或已有 V19 拖进本窗口后回车'
+      $VbiosPath = Read-Host '  >'
     }
   }
   $VbiosPath = ([string]$VbiosPath).Trim().Trim('"').Trim("'")
@@ -192,12 +201,35 @@ try {
     'b295b4acd7bfca82d3da5f86e55f896d4733e609009b1d0aa371d856c5355aec',
     'dfe7ed94af32ba160c79ca43cbbfd66d9cb77dbb5741d1772b27299b0f838e84'
   )
+  $knownDpPlus = @(
+    '8664544fdca8c0f7212a1a8a8cbef1bbb3e93b5a46b99ae410ea3ca595e6e4d9',
+    '468425115652b02dbedd3ffeee053b74351da4e2fd4f9ec3e709f058946e2ad7'
+  )
   $tryGenerate = $false
   if ($bytes.Length -eq 1047040) {
     $tryGenerate = $true
   } elseif ($bytes.Length -eq 327168) {
     $inSha = Get-Sha256Hex $bytes
-    if ($knownV19 -notcontains $inSha) { $tryGenerate = $true }
+    if ($knownDpPlus -contains $inSha) {
+      if ($Profile -ne 'dpplus') {
+        # 当前显示在 DP++ 模式时，NvAPI 读到的是 DP++ 镜像；切回标准 V19 需要标准 V19 作输入。
+        $storedV19 = Join-Path $script:Here '显示覆盖-V19.rom'
+        if (Test-Path -LiteralPath $storedV19 -PathType Leaf) {
+          $storedBytes = [IO.File]::ReadAllBytes($storedV19)
+          if ($storedBytes.Length -eq 327168 -and ($knownV19 -contains (Get-Sha256Hex $storedBytes))) {
+            $vbiosFull = (Resolve-Path -LiteralPath $storedV19).Path
+            $bytes = $storedBytes
+            Say ('当前显示在 J1 DP++ 模式；切回标准 V19 使用包内 显示覆盖-V19.rom') 'Gray'
+          } else {
+            Fail '当前显示在 J1 DP++ 模式；包内 显示覆盖-V19.rom 不是已知标准 V19，请提供原版 40HX VBIOS 或标准 V19（-VbiosPath）'
+          }
+        } else {
+          Fail '当前显示在 J1 DP++ 模式；切回标准 V19 需要原版 40HX VBIOS 或标准 V19（包根 显示覆盖-V19.rom 不存在）。请把原版 VBIOS 放进包根目录或用 -VbiosPath 指定'
+        }
+      }
+    } elseif ($knownV19 -notcontains $inSha) {
+      $tryGenerate = $true
+    }
   }
 
   if ($tryGenerate -and -not $DryRun) {
@@ -226,8 +258,16 @@ try {
   $vbiosSha = Get-Sha256Hex $bytes
   Say ('VBIOS: ' + $vbiosFull) 'Gray'
   Say ('大小: ' + $bytes.Length + ' 字节，SHA256: ' + $vbiosSha) 'Gray'
-  if ($knownV19 -notcontains $vbiosSha) {
-    Fail ('这个 327KB ROM 不是上游 v3.2.1 接受的 V19（SHA256=' + $vbiosSha + '）；请用原版 VBIOS 生成 V19')
+  $acceptedSha = ($knownV19 -contains $vbiosSha) -or (($Profile -eq 'dpplus') -and ($knownDpPlus -contains $vbiosSha))
+  if (-not $acceptedSha) {
+    Fail ('这个 327KB ROM 不是上游 v3.2.1 接受的 V19/DP++ 映像（SHA256=' + $vbiosSha + '）；请用原版 VBIOS 生成 V19')
+  }
+  if (($knownV19 -contains $vbiosSha) -and -not $DryRun) {
+    $storedV19 = Join-Path $script:Here '显示覆盖-V19.rom'
+    try {
+      [IO.File]::WriteAllBytes($storedV19, $bytes)
+      Say ('已保存标准 V19 供切换使用: ' + $storedV19) 'Gray'
+    } catch { Say ('[提示] 无法保存标准 V19 备份: ' + $_.Exception.Message) 'Yellow' }
   }
 
   # 只选当前在位的 40HX 显示设备。有原生 1F0B 时只认原生；否则优先 ASUS SUBSYS_88041043，
@@ -257,7 +297,8 @@ try {
   }
   $target = $targets[0]
   if ($target.InstanceId -match 'DEV_([0-9A-Fa-f]{4})') { $devId = $Matches[1].ToUpperInvariant() } else { $devId = '' }
-  if ($devId -eq '1F0B') { $action = '-display-enable' }
+  if ($Profile -eq 'dpplus') { $action = '-display-enable-dpplus' }
+  elseif ($devId -eq '1F0B') { $action = '-display-enable' }
   elseif ($devId -in @('1F06','1F07')) { $action = '-display-enable-swap' }
   else { Fail ('不支持的设备 ID: ' + $devId) }
   Say ('目标设备: ' + $target.InstanceId) 'Cyan'
@@ -266,7 +307,7 @@ try {
   $st0 = Get-DisplayClassState $target.InstanceId
   if ($st0.Error) { Fail ('无法检查当前显示类键，不能安全启用显示：' + $st0.Error) }
   if (-not $st0.Backup -and $st0.Blockers.Count -gt 0) {
-    Fail ('当前显示类键还保留旧版显示配置（' + $st0.ClassKey + '：' + ($st0.Blockers -join ', ') + '）；这通常是旧版 v317 显示补丁。v3.2.1 不能覆盖这些值，请先用 DDU 卸载并重装当前 NVIDIA 驱动（显示器接核显/备用输出），再再次运行对应的一键解锁入口自动收尾。')
+    Fail ('当前显示类键还保留旧版显示配置（' + $st0.ClassKey + '：' + ($st0.Blockers -join ', ') + '）；这通常是旧版 v317 显示补丁。v3.2.1 不能覆盖这些值，请先用 DDU 卸载并重装当前 NVIDIA 驱动（显示器接核显/备用输出），再再次运行一键解锁40HX.bat自动收尾。')
   }
 
   if ($DryRun) { Say 'DryRun: 未调用安装器，未写 DISPLAY.CFG/注册表。' 'Yellow'; exit 0 }
@@ -277,7 +318,7 @@ try {
   $preLog = Join-Path $logDir ('Display-disable-before-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
   Say '先清除旧显示 profile（如已启用；-display-disable）...' 'Gray'
   try {
-    $pd = Start-Process -FilePath $script:Installer -ArgumentList @('-display-disable', '-lang', 'zh', '-silent', '-log', ('"' + $preLog + '"')) -PassThru -WindowStyle Hidden -WorkingDirectory (Split-Path -Parent $script:Installer) -ErrorAction Stop
+    $pd = Start-Process -FilePath $script:Installer -ArgumentList @('-elevated', '-display-disable', '-lang', 'zh', '-silent', '-log', ('"' + $preLog + '"')) -PassThru -WindowStyle Hidden -WorkingDirectory (Split-Path -Parent $script:Installer) -ErrorAction Stop
   } catch { Fail ('启动 40HXInstaller.exe -display-disable 失败: ' + $_.Exception.Message) }
   if (-not $pd.WaitForExit(300000)) { try { $pd.Kill() } catch { }; Fail '安装器显示还原超时（300 秒）' }
   $preCode = [int]$pd.ExitCode
@@ -294,7 +335,7 @@ try {
   $dispLog = Join-Path $logDir ('Display-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
   Say ('调用 40HXInstaller.exe ' + $action + ' ...') 'Cyan'
   try {
-    $p = Start-Process -FilePath $script:Installer -ArgumentList @($action, ('"' + $vbiosFull + '"'), '-lang', 'zh', '-silent', '-log', ('"' + $dispLog + '"')) -PassThru -WindowStyle Hidden -WorkingDirectory (Split-Path -Parent $script:Installer) -ErrorAction Stop
+    $p = Start-Process -FilePath $script:Installer -ArgumentList @('-elevated', $action, ('"' + $vbiosFull + '"'), '-lang', 'zh', '-silent', '-log', ('"' + $dispLog + '"')) -PassThru -WindowStyle Hidden -WorkingDirectory (Split-Path -Parent $script:Installer) -ErrorAction Stop
   } catch { Fail ('启动 40HXInstaller.exe 失败: ' + $_.Exception.Message) }
   if (-not $p.WaitForExit(300000)) { try { $p.Kill() } catch { }; Fail '安装器显示命令超时（300 秒）' }
   $code = [int]$p.ExitCode
@@ -304,15 +345,16 @@ try {
   if ($code -ne 0) {
     $hint = ''
     if ($dispOut -match '(?i)refusing to overwrite existing') { $hint = '旧版显示配置仍在当前类键（vbios/RM 键）；请先用 DDU 卸载并重装当前 NVIDIA 驱动，再运行本工具。' }
-    elseif ($dispOut -match '(?i)Restore the previous profile|display-disable') { $hint = '显示输出已经启用过；先运行 恢复显示设置.cmd（-display-disable）再重试。' }
-    elseif ($dispOut -match '(?i)Update FULL EFI|EFI at .* differs|Fuse') { $hint = 'ESP 上的 EFI 不是当前 v3.2.1：先用对应的一键解锁入口重新部署本包，再启用显示。' }
+    elseif ($dispOut -match '(?i)Restore the previous profile|display-disable') { $hint = '显示输出已经启用过；先运行 维护工具\关闭显示输出.cmd（-display-disable）再重试。' }
+    elseif ($dispOut -match '(?i)Update FULL EFI|EFI at .* differs|Fuse') { $hint = 'ESP 上的 EFI 不是当前 v3.2.1：先用一键解锁40HX.bat重新部署本包，再启用显示。' }
     elseif ($dispOut -match '(?i)does not match this command') { $hint = '当前设备 ID 与命令不匹配；确认 DEVID 状态后重试。' }
     Fail ('安装器显示命令失败（exit=' + $code + '）。' + $hint + ' 日志: ' + $dispLog)
   }
-  Say '[OK] 已启用 40HX 显示输出（DISPLAY.CFG 已写入；V19/16 个 RM 键已写入当前驱动类键；GSP 已关闭）' 'Green'
+  Say ('[OK] 已启用 40HX 显示输出：' + $profileLabel + '（DISPLAY.CFG 已写入；V19/16 个 RM 键已写入当前驱动类键；GSP 已关闭）') 'Green'
   Say '必须【完全关机】再开机（不是“重启”）；登录后等约 15 秒，双击 解锁状态检查.bat 或运行 40HXInstaller.exe -display-status 检查。' 'Yellow'
   Say 'J1 DP 出图/热插拔与 J5 输出已在实测验证正常；J5 物理 DVI 但实际输出 HDMI 2.0b，直插 DVI 显示器无图属预期；DVI 显示器用 J1 DP→DVI 主动式或 DP→VGA，J5 用 DVI→HDMI 无源转接头。' 'Yellow'
-  Say '回滚：运行 恢复显示设置.cmd（等价于 40HXInstaller.exe -display-disable）。' 'Gray'
+  Say '回滚：运行 维护工具\关闭显示输出.cmd（等价于 40HXInstaller.exe -display-disable）。' 'Gray'
+  Say '在标准 V19 与 J1 DP++ 之间切换：运行 维护工具\切换DP接口有源或无源模式.cmd（或本脚本 -Profile dpplus/standard）。' 'Gray'
   Say ('本次日志: ' + $script:Log) 'Gray'
   exit 0
 } catch {

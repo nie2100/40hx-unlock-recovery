@@ -164,7 +164,7 @@ try {
     try { Remove-Item -LiteralPath $stTmp -Force -ErrorAction SilentlyContinue } catch { }
     try {
       # 安装器默认把 stdout 重定向到 %TEMP%\40HX_installer.log，直接捕获会得到空文件；用 -log 指定输出文件再读。
-      $pst = Start-Process -FilePath $inst -ArgumentList @('-status', '-lang', 'en', '-log', ('"' + $stTmp + '"')) -PassThru -WindowStyle Hidden -WorkingDirectory (Split-Path -Parent $inst) -ErrorAction Stop
+      $pst = Start-Process -FilePath $inst -ArgumentList @('-elevated', '-status', '-lang', 'en', '-log', ('"' + $stTmp + '"')) -PassThru -WindowStyle Hidden -WorkingDirectory (Split-Path -Parent $inst) -ErrorAction Stop
       if (-not $pst.WaitForExit(120000)) { try { $pst.Kill() } catch { } }
       if (Test-Path -LiteralPath $stTmp) { $stTxt = [IO.File]::ReadAllText($stTmp, [Text.Encoding]::UTF8) }
     } catch { $stTxt = 'ERROR: ' + $_.Exception.Message }
@@ -187,7 +187,7 @@ try {
     } else {
       $dlog = Join-Path $env:TEMP ('40hx_collect_display_' + $PID + '.txt')
       try { Remove-Item -LiteralPath $dlog -Force -ErrorAction SilentlyContinue } catch { }
-      $dp = Start-Process -FilePath $inst -ArgumentList @('-display-status', '-lang', 'en', '-silent', '-log', ('"' + $dlog + '"')) -PassThru -WindowStyle Hidden -WorkingDirectory (Split-Path -Parent $inst) -ErrorAction Stop
+      $dp = Start-Process -FilePath $inst -ArgumentList @('-elevated', '-display-status', '-lang', 'en', '-silent', '-log', ('"' + $dlog + '"')) -PassThru -WindowStyle Hidden -WorkingDirectory (Split-Path -Parent $inst) -ErrorAction Stop
       $dTimedOut = $false
       if (-not $dp.WaitForExit(120000)) { $dTimedOut = $true; try { $dp.Kill() } catch { } }
       $dCode = if ($dTimedOut) { 'timeout' } else { [string]$dp.ExitCode }

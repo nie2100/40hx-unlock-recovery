@@ -3,7 +3,7 @@ package hxcore
 import (
 	"encoding/binary"
 	"encoding/xml"
-	"fmt"
+	"math"
 	"path/filepath"
 	"strings"
 	"unicode/utf16"
@@ -23,6 +23,11 @@ func ScheduledPCIeTarget(exe string) uint32 {
 }
 
 func PCITaskTarget(text, exe string) uint32 {
+	const cpACP = 0 // Use the system ANSI code page on the machine running schtasks.
+	return pciTaskTarget(text, exe, cpACP)
+}
+
+func pciTaskTarget(text, exe string, codePage uint32) uint32 {
 	// schtasks can emit UTF-16LE or console text with a UTF-16 declaration.
 	if strings.HasPrefix(text, "\xff\xfe") || strings.HasPrefix(text, "<\x00") {
 		if len(text)%2 != 0 {
@@ -34,13 +39,24 @@ func PCITaskTarget(text, exe string) uint32 {
 			words[i] = binary.LittleEndian.Uint16(data[2*i:])
 		}
 		text = string(utf16.Decode(words))
-	}
-	if !utf8.ValidString(text) {
-		decoded, err := decodeSystemANSI(text)
+	} else if !utf8.ValidString(text) {
+		// A non-ASCII Author or Command can be encoded in the system code page.
+		// Decode the complete document before discarding its encoding declaration.
+		const mbErrInvalidChars = 0x08
+		if len(text) > math.MaxInt32 || strings.HasPrefix(text, "\ufeff") {
+			return 0
+		}
+		data := []byte(text)
+		size, err := windows.MultiByteToWideChar(codePage, mbErrInvalidChars, &data[0], int32(len(data)), nil, 0)
 		if err != nil {
 			return 0
 		}
-		text = decoded
+		words := make([]uint16, size)
+		n, err := windows.MultiByteToWideChar(codePage, mbErrInvalidChars, &data[0], int32(len(data)), &words[0], size)
+		if err != nil || n != size {
+			return 0
+		}
+		text = string(utf16.Decode(words))
 	}
 	text = strings.TrimSpace(strings.TrimPrefix(text, "\ufeff"))
 	if strings.HasPrefix(text, "<?xml ") {
@@ -79,32 +95,4 @@ func PCITaskTarget(text, exe string) uint32 {
 		return 3
 	}
 	return 0
-}
-
-// CP_ACP is the system ANSI code page used by console tools such as schtasks.
-const cpACP = 0
-
-// decodeSystemANSI converts legacy console output (for example GBK on a
-// Chinese-locale Windows installation) to UTF-8 before XML parsing.
-func decodeSystemANSI(text string) (string, error) {
-	if text == "" {
-		return text, nil
-	}
-	data := []byte(text)
-	n, err := windows.MultiByteToWideChar(cpACP, 0, &data[0], int32(len(data)), nil, 0)
-	if err != nil {
-		return "", err
-	}
-	if n == 0 {
-		return "", fmt.Errorf("MultiByteToWideChar returned no characters")
-	}
-	buf := make([]uint16, n)
-	n, err = windows.MultiByteToWideChar(cpACP, 0, &data[0], int32(len(data)), &buf[0], n)
-	if err != nil {
-		return "", err
-	}
-	if n == 0 {
-		return "", fmt.Errorf("MultiByteToWideChar conversion failed")
-	}
-	return windows.UTF16ToString(buf[:n]), nil
 }

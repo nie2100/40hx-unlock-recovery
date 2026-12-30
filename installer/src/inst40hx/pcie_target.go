@@ -1,3 +1,5 @@
+//go:build nogui
+
 package main
 
 func pcieTarget(gen2 bool) uint32 {

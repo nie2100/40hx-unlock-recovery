@@ -2,10 +2,10 @@
 # =============================================================================
 # 一键解锁40HX.ps1 —— CMP 40HX 双路线流程引擎
 #
-# 两个入口 .bat 只负责提权/参数透传，共用本脚本：
-#   · 一键解锁40HX（原生DEVID-装魔改驱动）.bat  → -Route native
-#   · 一键解锁40HX（改DEVID-官方驱动）.bat      → -Route official
-#   每个入口 4 个选项：1/2 = Gen3 + ReBAR 开/关；3/4 = Gen2-only + ReBAR 开/关
+# 入口 .bat：一键解锁40HX.bat（只负责提权/参数透传），调用本脚本时带 -PickRoute。
+#   · 首次部署在终端选路线（原生 1F0B 魔改驱动 / 官方驱动 DEVID）；已有部署从状态文件自动沿用路线（换路线先 一键卸载）
+#   · 终端选择：↑↓ 移动、空格 勾选/选择、Enter 下一步、Esc 退出/返回上一步；也可直接传 -Route native|official
+#   · 固定算力+光追+开核；可切换 PCIe Gen3、ReBAR、显示输出、J1 无源转接头；结果页为任务清单（√ / ! / ×）
 #   共同：算力 + RT/光追（DX12 Feature Level 12_2）+ 开核 SM（仅非缺陷）+ 7-Gate 显示探针
 #
 # 流程（首次部署 → 完全关机再开机 → 再次运行同一入口自动收尾）：
@@ -17,12 +17,12 @@
 #     若首次选了显示，再生成 V19 + 写显示类键 + DISPLAY.CFG + 关 GSP
 #     （原生 -display-enable / 官方 -display-enable-swap）。显示输出以首次选择为准，收尾不再询问。
 #   · 原生路线：检测 1F0B 魔改驱动就绪；官方路线：检测 1F06/1F07 官方驱动就绪（状态码 28 只提示装驱动）。
-#   · 已收尾再运行：只读确认，不再改 EFI/驱动/显示；修 PCIe 用 恢复GEN2或GEN3.cmd，
-#     蓝屏/掉卡后要降到 Gen2-only 用 降级到GEN2.cmd（在正常 Windows 里运行，不需要先跑 EFI）。
-#     重做/关闭显示用 显示补丁迁移.cmd / 恢复显示设置.cmd。
-#   · 旧 ReBAR 链支持已移除；老用户先 一键卸载.cmd，完全关机后重装新包。
-#   -Choice 3（无 Route 时）= 只修 PCIe（恢复GEN2或GEN3.cmd 调用）；有 Route 时是公共选项 3（Gen2-only+ReBAR）。undo/uninstall 保留（维护用）。
-#   高级维护（两个入口 .bat 不提供）：-CleanResidue 允许非交互自动禁用残留第三方项；
+#   · 已收尾再运行：只读确认，不再改 EFI/驱动/显示；修 PCIe 用 维护工具\恢复GEN2或GEN3.cmd，
+#     蓝屏/掉卡后要降到 Gen2-only 用 维护工具\切换PCIe模式为GEN2.cmd（在正常 Windows 里运行，不需要先跑 EFI）。
+#     重做/关闭显示用 维护工具\重新启用或补做显示输出.cmd / 维护工具\关闭显示输出.cmd。
+#   · 旧 ReBAR 链支持已移除；老用户先 维护工具\一键卸载.cmd，完全关机后重装新包。
+#   -Choice 3（无 Route 时）= 只修 PCIe（维护工具\恢复GEN2或GEN3.cmd 调用）；有 Route 时是内部 4 选项 3（Gen2-only+ReBAR，高级）。undo/uninstall 保留（维护用）。
+#   高级维护（入口 .bat 不提供）：-CleanResidue 允许非交互自动禁用残留第三方项；
 #   -AllowRouteSwitch 允许 ps1 强制跨路线（每次切换后仍必须完全关机）；
 #   -SkipDriverRemoval 跳过官方路线部署末尾的 NVIDIA 显示驱动自动卸载（测试/手动清理用）。
 # 说明：包内只带 40HXInstaller.exe；上游 40HXCheck/40HXUninstaller 已由本包入口替代。
@@ -39,6 +39,7 @@ param(
   [switch]$CleanResidue,
   [switch]$AllowRouteSwitch,
   [switch]$SkipDriverRemoval,
+  [switch]$PickRoute,
   [int]$MainTimeoutSec = 1800
 )
 
@@ -46,6 +47,8 @@ $ErrorActionPreference = 'Continue'
 
 $script:ScriptDir = if ($PSScriptRoot) { $PSScriptRoot } else { Split-Path -Parent $MyInvocation.MyCommand.Path }
 $script:Here = Split-Path -Parent $script:ScriptDir
+# 清除包内可执行/脚本的下载标记（Zone.Identifier），避免 Windows 在每次启动时反复弹“已保护你的电脑”
+try { Get-ChildItem -LiteralPath $script:Here -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in @('.exe','.ps1','.bat','.cmd','.dll') } | Unblock-File -ErrorAction SilentlyContinue } catch { }
 $script:Gen3Dir = Join-Path $script:Here 'payload\gen3'
 $script:InstallerSrc = Join-Path $script:Gen3Dir '40HXInstaller.exe'
 $script:EfiSrc = Join-Path $script:Gen3Dir 'files\40HXUNLK.EFI'
@@ -71,6 +74,7 @@ $script:UnlockState = $null
 $script:SwitchedAtBootForSave = ''
 $script:PrevRouteForSave = ''
 $script:DisplayWanted = $false
+$script:DisplayProfile = 'standard'
 $script:PcieMode = 'gen3'
 $script:LogPath = ''
 $script:LogReady = $false
@@ -80,12 +84,14 @@ $script:AutoRemoveDriver = $false
 $script:DriverRemovalFailed = $false
 $script:DriverRemovalPending = $false
 $script:DriverRemovalNoop = $false
+$script:ReBarForceUsed = $false
+$script:ReBarForceReason = ''
 $script:FwGuid = '{8be4df61-93ca-11d2-aa0d-00e098032b8c}'
 $script:FwTypeLoaded = $false
 $script:Expected = @{
-  Installer   = '5476c1c0043e078be2b5e83655d33aa1281e6dc7b4f69118d6eddc7a7ba4444d'
-  Efi         = '627fa2c011786562064f837a6f47c98db3143bb5ac4ae01295cd14e1f849f648'
-  CustomEfi   = '627fa2c011786562064f837a6f47c98db3143bb5ac4ae01295cd14e1f849f648'
+  Installer   = '36fc840dc195273bac7597632dd7cc5105f378ae859343f36cc41949227fa104'
+  Efi         = 'f3a88fd18346e20875b9109d456da8e202c6c7325b757c9738d2446b5f94e506'
+  CustomEfi   = 'f3a88fd18346e20875b9109d456da8e202c6c7325b757c9738d2446b5f94e506'
 }
 
 try {
@@ -108,9 +114,9 @@ function Say {
   Append-Log $T
 }
 function Info { param([string]$T) Say ('  - ' + $T) }
-function Ok   { param([string]$T) Say ('[OK] ' + $T) 'Green' }
-function Wr   { param([string]$T) Say ('[注意] ' + $T) 'Yellow' }
-function Bad  { param([string]$T) Say ('[失败] ' + $T) 'Red' }
+function Ok   { param([string]$T) Say ('√ ' + $T) 'Green' }
+function Wr   { param([string]$T) Say ('! ' + $T) 'Yellow' }
+function Bad  { param([string]$T) Say ('× ' + $T) 'Red' }
 function Write-ActionBand {
   param([string]$Text, [switch]$Danger)
   if ($Danger) { Write-Host ('  ' + $Text + '  ') -ForegroundColor White -BackgroundColor DarkRed }
@@ -190,7 +196,7 @@ function Invoke-Vendor {
     return $res
   }
   try {
-    $p = Start-Process -FilePath $Exe -ArgumentList $Arguments -PassThru -WindowStyle Hidden `
+    $p = Start-Process -FilePath $Exe -ArgumentList (@('-elevated') + $Arguments) -PassThru -WindowStyle Hidden `
       -WorkingDirectory (Split-Path -Parent $Exe) -ErrorAction Stop
   } catch {
     $res.StartFailed = $true
@@ -1394,7 +1400,7 @@ function Get-Health {
   $H.Warnings = New-Object System.Collections.ArrayList
   if (-not $H.BootTime) { [void]$H.Warnings.Add('读不到系统启动标识（LastBootUpTime）→ 部署/收尾/卸载后的冷启动门禁无法判断，请按流程完全关机再开机') }
   $H.InstallerOk = (Test-Hash $script:InstallerSrc $script:Expected.Installer)
-  $H.MbrToolOk = (Test-Path -LiteralPath (Join-Path $script:Here 'MBR转GPT.cmd') -PathType Leaf)
+  $H.MbrToolOk = (Test-Path -LiteralPath (Join-Path $script:Here '维护工具\MBR转GPT.cmd') -PathType Leaf)
   $H.Status = Get-VendorStatus
   $H.Smi = Get-SmiState
   $H.Pnp = Get-PnpState
@@ -1446,7 +1452,7 @@ function Get-Health {
   $H.DevId = ''
   if ($H.Pnp.Found -and $H.Pnp.InstanceId -match 'DEV_([0-9A-Fa-f]{4})') { $H.DevId = $Matches[1].ToUpperInvariant() }
   $H.IsSwapped = ($H.DevId -in @('1F06','1F07'))
-  if ($H.Pnp.Ambiguous) { [void]$H.Warnings.Add('检测到 ' + $H.Pnp.Count + ' 个 40HX 候选设备：为避免改错卡，双入口不会自动部署/收尾；请只保留一张 40HX') }
+  if ($H.Pnp.Ambiguous) { [void]$H.Warnings.Add('检测到 ' + $H.Pnp.Count + ' 个 40HX 候选设备：为避免改错卡，本次不会自动部署/收尾；请只保留一张 40HX') }
   $H.CustomEfiOk = (Test-Hash $script:CustomEfi $script:Expected.CustomEfi)
   $H.EspChecked = $false; $H.EspA = ''; $H.EspB = ''; $H.EspM = ''; $H.DisplayCfg = ''; $H.DisplayOn = $false
   $H.DevidCfg = ''; $H.DevidOn = $false; $H.RebarCfg = ''; $H.RebarOn = $false
@@ -1462,10 +1468,10 @@ function Get-Health {
   if (-not $H.Admin) { [void]$H.Warnings.Add('非管理员：读不到固件启动项/BootOrder 与 ESP EFI 校验，也不能执行安装') }
   if ($H.FwType -notmatch '(?i)UEFI') { [void]$H.Blockers.Add('固件不是 UEFI 模式（当前 ' + $H.FwType + '）：解锁 EFI 只能在 UEFI+GPT 下运行') }
   if ($H.DiskStyle -eq 'MBR') {
-    [void]$H.Blockers.Add('系统盘是 MBR' + $H.DiskLabel + '：本方案要求 GPT + UEFI → 先用根目录 MBR转GPT.cmd 转 GPT；先备份/暂停 BitLocker，转换后重启进 BIOS 关闭 CSM/改 UEFI，否则可能无法启动')
-    if (-not $H.MbrToolOk) { [void]$H.Blockers.Add('包内根目录 MBR转GPT.cmd 缺失 → 重新解压完整包；不要直接安装') }
+    [void]$H.Blockers.Add('系统盘是 MBR' + $H.DiskLabel + '：本方案要求 GPT + UEFI → 先用 维护工具\MBR转GPT.cmd 转 GPT；先备份/暂停 BitLocker，转换后重启进 BIOS 关闭 CSM/改 UEFI，否则可能无法启动')
+    if (-not $H.MbrToolOk) { [void]$H.Blockers.Add('维护工具\MBR转GPT.cmd 缺失 → 重新解压完整包；不要直接安装') }
   } elseif ($H.DiskStyle -ne 'GPT') {
-    [void]$H.Warnings.Add('读不到系统盘分区样式（需要管理员 / Storage 接口）；请自行确认是 GPT。若为 MBR，先用 MBR转GPT.cmd 转换（见 README）')
+    [void]$H.Warnings.Add('读不到系统盘分区样式（需要管理员 / Storage 接口）；请自行确认是 GPT。若为 MBR，先用 维护工具\MBR转GPT.cmd 转换（见 README）')
   }
   if ($H.SecureBoot -eq $true) { [void]$H.Blockers.Add('Secure Boot 开着：v3 解锁 EFI 未签名，固件会拒绝执行 → 进 BIOS 关 Secure Boot') }
   if ($H.BitLocker -match '(?i)^(on|1)$') { [void]$H.Blockers.Add('BitLocker 开着：写 ESP/启动项可能触发恢复密钥 → 先暂停或关闭 BitLocker') }
@@ -1547,7 +1553,7 @@ function Get-Health {
     finally { [void](Dismount-HealthEspRead) }
   } else { $H.EspError = '' }
   if ($script:HealthEspLeak) { [void]$H.Warnings.Add('体检临时挂载的 ESP 盘符未能卸载（mountvol）→ 请手动卸载该盘符或重启；体检只读未改 ESP 文件') }
-  if ($H.EspBad.Count -gt 0) { [void]$H.Warnings.Add('ESP 上的解锁 EFI 与包内 v3.2.1 不一致（' + ($H.EspBad -join '，') + '）：可能是旧版/第三方解锁工具占用了引导（也可能是 Windows Boot Manager 组件不一致）→ 用对应的一键解锁入口重新部署本包（原生入口 / 改 DEVID 官方驱动入口）覆盖两条路径；只跑「恢复GEN2或GEN3」会因 EFI 校验不一致而失败') }
+  if ($H.EspBad.Count -gt 0) { [void]$H.Warnings.Add('ESP 上的解锁 EFI 与包内 v3.2.1 不一致（' + ($H.EspBad -join '，') + '）：可能是旧版/第三方解锁工具占用了引导（也可能是 Windows Boot Manager 组件不一致）→ 用 一键解锁40HX.bat 重新部署本包覆盖两条路径；只跑「恢复GEN2或GEN3」会因 EFI 校验不一致而失败') }
   return $H
 }
 
@@ -2008,7 +2014,7 @@ function Resolve-ResidueScan {
     Bad ('残留体检发现 ' + $block.Count + ' 项必须人工处理，本次未继续修改系统。')
     foreach ($it in $block) { Bad ('  [' + $it.Kind + '] ' + $it.Name + '：' + $it.Detail) }
     if (@($block | Where-Object { $_.Kind -eq 'display' }).Count -gt 0) {
-      Ln '  旧显示键：显示器接核显/备用输出 → DDU 卸载并重装当前路线驱动 → 再运行本入口或 显示补丁迁移.cmd。'
+      Ln '  旧显示键：显示器接核显/备用输出 → DDU 卸载并重装当前路线驱动 → 再运行本入口或 维护工具\重新启用或补做显示输出.cmd。'
     }
     if (@($block | Where-Object { $_.Kind -in @('oldchain','bcd') }).Count -gt 0) {
       Ln '  旧 ReBAR 链/自定义引导：新包不自动回滚，请用旧包回滚脚本或手动修复引导；完全关机后再试。'
@@ -2056,7 +2062,7 @@ function Show-Health {
   param($H)
   Ln ''
   Ln '==== 体检（只读）====' 'Cyan'
-  Ln ('  管理员: ' + $(if ($H.Admin) { '[OK] 是' } else { '[注意] 否（只读体检可跑，安装请用两个一键解锁入口 .bat）' }))
+  Ln ('  管理员: ' + $(if ($H.Admin) { '[OK] 是' } else { '[注意] 否（只读体检可跑，安装请用 一键解锁40HX.bat（首次部署在终端里选路线））' }))
   Ln ('  固件: ' + $(if ($H.FwType -match '(?i)UEFI') { '[OK] UEFI' } else { '[注意] ' + $H.FwType + '（本方案要求 UEFI）' }))
   Ln ('  系统盘: ' + $(if ($H.DiskStyle -eq 'GPT') { '[OK] GPT' + $H.DiskLabel } elseif ($H.DiskStyle -eq 'MBR') { '[失败] MBR' + $H.DiskLabel + ' → 必须先转 GPT（见下方指引）' } else { '[注意] 读不到分区样式' }))
   Ln ('  Secure Boot: ' + $(if ($H.SecureBoot -eq $true) { '[失败] 开着（必须先关）' } elseif ($H.SecureBoot -eq $false) { '[OK] 关着' } else { '[注意] 读不到' }))
@@ -2081,7 +2087,7 @@ function Show-Health {
   }
   if (@($H.LegacyDisplay).Count -gt 0) {
     $ldTxt = (@($H.LegacyDisplay) | ForEach-Object { $_.Name + '（' + $_.Blockers + '）' }) -join '; '
-    Ln ('  旧版显示配置: [注意] ' + $ldTxt + ' → v3.2.1 不能覆盖；启用显示前先用 DDU 重装当前 NVIDIA 驱动，再再次运行对应入口自动收尾') 'Yellow'
+    Ln ('  旧版显示配置: [注意] ' + $ldTxt + ' → v3.2.1 不能覆盖；启用显示前先用 DDU 重装当前 NVIDIA 驱动，再次运行 一键解锁40HX.bat 自动收尾') 'Yellow'
   }
   if ($H.IsSwapped) { Ln ('  DEVID: [OK] 已换 ID ' + $H.DevId + '（官方驱动模式）' + $(if ($H.DevCode -eq '0' -or -not $H.DevCode) { '' } else { '，等待安装官方驱动（状态码 ' + $H.DevCode + '）' })) } else { Ln '  DEVID: 原生 1F0B（未换 ID）' }
   if ($H.Smi.Present -and $H.Smi.Name) {
@@ -2099,7 +2105,7 @@ function Show-Health {
   else { $taskTgtTxt = '目标读不到' }
   Ln ('  PCIe 登录任务: ' + $(if ($H.TaskRegistered) { '[OK] 已注册' } else { '[注意] 未注册' }) + '（' + $taskTgtTxt + '）   RMPcieLinkSpeed: ' + $H.RMPcie)
   if ($H.Status.Available) {
-    $uTxt = if ($H.Unlocked -eq $true) { '[OK] unlocked=true' } elseif ($H.Unlocked -eq $false) { if ($H.DriverMissing) { '[注意] unlocked=false（NVIDIA 驱动没起来，SS0 读不到真实值；先修驱动）' } else { '[注意] unlocked=false' } } else { '读不到' }
+    $uTxt = if ($H.Unlocked -eq $true) { '[OK] unlocked=true' } elseif ($H.Unlocked -eq $false) { if ($H.DriverMissing) { '[注意] unlocked=false（NVIDIA 驱动没起来，SS0 读不到真实值；首次部署可继续，驱动就绪后再确认并收尾）' } else { '[注意] unlocked=false' } } else { '读不到' }
     Ln ('  算力解锁: ' + $uTxt + $(if ($H.Dp4a -ge 0) { '   dp4a=' + $H.Dp4a + ' TOPS / WMMA=' + $H.Wmma + ' TFLOPS' } else { '' }))
     Ln ('  BAR1: ' + $(if ($H.Bar1 -gt 0) { $H.Bar1.ToString() + ' MiB' } else { '读不到' }) + $(if ($H.Bar1 -eq 8192) { '  [OK] ReBAR 已开' } elseif ($H.Bar1 -eq 64) { '  （ReBAR 未开）' } else { '' }))
   } else {
@@ -2123,10 +2129,10 @@ function Show-Health {
     Ln ''
     Ln '  ---- MBR 系统盘：先转 GPT（本方案硬门槛）----' 'Yellow'
     Ln '  1) 先备份重要数据；暂停/关闭 BitLocker（记下恢复密钥）——改引导可能索要恢复密钥。' 'Yellow'
-    Ln '  2) 运行本包根目录的 MBR转GPT.cmd（封装微软 mbr2gpt）：先预检 + /validate；校验不过不改盘。不要直接在磁盘管理里强删分区。' 'Yellow'
+    Ln '  2) 运行 维护工具\MBR转GPT.cmd（封装微软 mbr2gpt）：先预检 + /validate；校验不过不改盘。不要直接在磁盘管理里强删分区。' 'Yellow'
     Ln '  3) 若系统盘 >3 个分区、C: 剩余空间不足或 BitLocker 开着，预检会拒绝；先按提示处理，别强行转换。' 'Yellow'
     Ln '  4) 转换完成后重启进 BIOS：关闭 CSM/Legacy，引导模式改 UEFI，Secure Boot 保持关闭；否则可能起不来。' 'Yellow'
-    Ln '  5) 回到 Windows 后重跑对应的一键解锁入口；体检会确认系统盘已 GPT。' 'Yellow'
+    Ln '  5) 回到 Windows 后重跑 一键解锁40HX.bat；体检会确认系统盘已 GPT。' 'Yellow'
   }
 }
 
@@ -2170,30 +2176,30 @@ function Show-SetupHints {
   if ($H.SecureBoot -eq $true) { [void]$must.Add('Secure Boot = 开着 → v3 解锁 EFI 未签名，固件不会执行：BIOS 里 Security → Secure Boot = Disabled') }
   if ($H.BitLocker -match '(?i)^(on|1)$') { [void]$must.Add('BitLocker = 开着 → 先在 Windows 里暂停/关闭 BitLocker，避免改启动项后索要恢复密钥') }
   if ($H.FwType -notmatch '(?i)UEFI') { [void]$must.Add('固件不是 UEFI 模式 → BIOS 里关 CSM，系统盘必须是 GPT') }
-  if ($H.DiskStyle -eq 'MBR') { [void]$must.Add('系统盘是 MBR' + $H.DiskLabel + ' → 先用根目录 MBR转GPT.cmd 转 GPT（先备份/暂停 BitLocker；转换后重启进 BIOS 关闭 CSM/改 UEFI；否则可能无法启动）') }
+  if ($H.DiskStyle -eq 'MBR') { [void]$must.Add('系统盘是 MBR' + $H.DiskLabel + ' → 先用 维护工具\MBR转GPT.cmd 转 GPT（先备份/暂停 BitLocker；转换后重启进 BIOS 关闭 CSM/改 UEFI；否则可能无法启动）') }
   elseif ($H.DiskStyle -ne 'GPT') { [void]$nice.Add('读不到系统盘分区样式 → 请自行确认是 GPT；MBR 必须先转 GPT') }
-  if (-not $H.GpuDetected) { [void]$must.Add('没检测到 CMP 40HX → 插紧/换槽；NVIDIA 驱动没装也要先装') }
+  if (-not $H.GpuDetected) { [void]$must.Add('没检测到 CMP 40HX → 插紧/换槽；无驱动时设备管理器也可能显示状态码 28，先确认设备在位') }
   if ($H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') {
-    if ($H.DevCode -eq '28') { [void]$must.Add('设备状态码 = 28（没有匹配驱动）' + $(if ($H.IsSwapped) { ' → 安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）；已换 ID 后官方入口不会自动卸载现有显示驱动，旧驱动残留请先用 DDU 清理；装好后再次运行 一键解锁40HX（改DEVID-官方驱动）.bat 自动收尾' } else { ' → 装回 1F0B 魔改驱动' })) }
+    if ($H.DevCode -eq '28') { [void]$nice.Add('设备状态码 = 28（还没有匹配驱动）' + $(if ($H.IsSwapped) { ' → 官方模式：装好官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）后再次运行 一键解锁40HX.bat；如果已安装旧驱动，请先用 DDU 清理' } else { ' → 首次部署可以继续；冷启动后安装 1F0B 魔改驱动，再运行 一键解锁40HX.bat，PCIe 策略和显示会在收尾时配置' })) }
     else { [void]$must.Add('设备状态码 = ' + $H.DevCode + '（43 = 驱动没起来）→ 设备管理器里「禁用设备→启用设备」，再【完全关机】再开机') }
   }
-  if ($H.DriverMissing) { [void]$must.Add('nvidia-smi 看不到显卡（NVIDIA 驱动没起来）→ 先修驱动：只装一种与当前设备 ID 匹配的驱动（原生 1F0B 用 1F0B 魔改驱动；官方驱动走 一键解锁40HX（改DEVID-官方驱动）.bat）；旧驱动残留：40HX 仍为 1F0B 时可用官方入口首次部署自动卸载，否则用 DDU 兜底；驱动没起来时 unlocked=false/PCIe 读不到不能当 EFI 没跑的证据') }
-  if ($H.EspBad.Count -gt 0) { [void]$must.Add('ESP 上的解锁 EFI 与包内 v3.2.1 不一致（' + ($H.EspBad -join '，') + '）→ 用对应的一键解锁入口重新部署本包覆盖两条路径；只跑「恢复GEN2或GEN3」会因 EFI 校验不一致而失败；混用过旧包/第三方解锁工具的先停用并清理') }
-  if ($H.IsSwapped) { [void]$nice.Add('当前是官方驱动 + DEVID 模式（' + $H.DevId + '）；需要解锁 DP、DVI 输出口的，再次运行 一键解锁40HX（改DEVID-官方驱动）.bat 自动收尾（会关闭 GSP）') }
-  elseif ($H.GpuDetected) { [void]$nice.Add('想改用官方驱动（不再用魔改驱动）：运行 一键解锁40HX（改DEVID-官方驱动）.bat 重新部署；先把显示器接核显/备用输出，换 ID 后安装官方驱动（40HX 仍为 1F0B 时，官方入口部署末尾会自动卸载旧显示驱动）') }
-  if ($H.GpuDetected) { [void]$nice.Add('需要 DP、DVI 显示输出：首次部署时选择启用显示，装好当前模式对应驱动后再次运行对应入口自动收尾；已收尾后要补开/重做显示，运行 显示补丁迁移.cmd（会关闭 GSP）') }
+  if ($H.DriverMissing -and $H.DevCode -ne '28') { [void]$nice.Add('nvidia-smi 看不到显卡（NVIDIA 驱动没起来）→ 首次部署可以继续；冷启动后安装与当前设备 ID 匹配的驱动（原生 1F0B 用 1F0B 魔改驱动；官方模式装官方驱动），再运行本入口完成 PCIe/显示收尾；驱动没起来时 unlocked=false/PCIe 读不到不能当 EFI 没跑的证据') }
+  if ($H.EspBad.Count -gt 0) { [void]$must.Add('ESP 上的解锁 EFI 与包内 v3.2.1 不一致（' + ($H.EspBad -join '，') + '）→ 用一键解锁40HX.bat重新部署本包覆盖两条路径；只跑「恢复GEN2或GEN3」会因 EFI 校验不一致而失败；混用过旧包/第三方解锁工具的先停用并清理') }
+  if ($H.IsSwapped) { [void]$nice.Add('当前是官方驱动 + DEVID 模式（' + $H.DevId + '）；需要解锁 DP、DVI 输出口的，再次运行 一键解锁40HX.bat 自动收尾（会关闭 GSP）') }
+  elseif ($H.GpuDetected) { [void]$nice.Add('想改用官方驱动（不再用魔改驱动）：先运行 维护工具\一键卸载.cmd → 完全关机 → 再双击 一键解锁40HX.bat 并选官方驱动路线；先把显示器接核显/备用输出，换 ID 后安装官方驱动（40HX 仍为 1F0B 时，官方路线部署末尾会自动卸载旧显示驱动）') }
+  if ($H.GpuDetected) { [void]$nice.Add('需要 DP、DVI 显示输出：首次部署时选择启用显示，装好当前模式对应驱动后再次运行 一键解锁40HX.bat 自动收尾；已收尾后要补开/重做显示，运行 维护工具\重新启用或补做显示输出.cmd（会关闭 GSP）') }
   if ($H.Above4G.State -eq 'no') { [void]$nice.Add('Above 4G Decoding 无证据 → 想开 ReBAR 就先在 BIOS 打开 Above 4G memory/Crypto Currency mining（必要时关 CSM）') }
-  if ($H.Above4G.State -eq 'unknown') { [void]$nice.Add('Above 4G Decoding 读不到 → 不确定时选不带 ReBAR 的选项 2 更稳，想试 ReBAR 选 1') }
+  if ($H.Above4G.State -eq 'unknown') { [void]$nice.Add('Above 4G Decoding 读不到 → 首次部署默认不勾选 ReBAR（更稳）；想强制开启可在勾选菜单里勾上 ReBAR（体检不满足会要求输入 FORCE），或先确认 BIOS 已开 Above 4G') }
   if ($H.Above4G.State -eq 'yes' -and $H.Bar1 -ne 8192) { [void]$nice.Add('（只在想开 ReBAR 8 GiB 时需要）BIOS 里除了 Above 4G Decoding，还要打开 Re-Size BAR Support（微星 Z370-A PRO 实测：只开 Above 4G 时 64 位 MMIO 窗口只有约 2 GiB，放不下 8 GiB BAR1，EFI 会回滚）；只想用算力+PCIe 可以忽略这条') }
   if ($H.Fw.MainViaBootmgrPath) { [void]$nice.Add('当前 BootOrder 第一项（Windows Boot Manager）的固件启动项路径指向 40HX EFI（BIOS 不认自定义启动项的 workaround）；Windows 更新/BCD 重置后需重新设置该路径') }
   else { [void]$nice.Add('装完第一次开机必须看到 40HX 跑码界面；没看到就检查：启动顺序里 40HX Unlock 第一、CSM 关、Fast Boot 关') }
-  [void]$nice.Add('登录 Windows 后等待约 15 秒，计划任务 40HX PCIe Gen3 Bring-up（历史任务名）会按所选模式请求 Gen3，或 Gen2-only 只请求 Gen2')
+  [void]$nice.Add('PCIe 策略与登录任务在驱动就绪后的收尾阶段创建；收尾成功后，登录任务 40HX PCIe Gen3 Bring-up（历史任务名）才会按所选模式请求 Gen3，或 Gen2-only 只请求 Gen2')
   if ($must.Count -eq 0 -and $nice.Count -eq 0) { return }
   Ln ''
-  Ln '---- 设置项体检（这些不改，装了也看不到效果）----' 'Cyan'
+  Ln '---- 设置项体检（[必改] 先处理；[建议] 可按提示处理）----' 'Cyan'
   foreach ($m in $must) { Ln ('  [必改] ' + $m) 'Red' }
   foreach ($n in $nice) { Ln ('  [建议] ' + $n) 'Yellow' }
-  Ln '  → 改完回来重跑本入口即可'
+  Ln '  → [必改] 处理后重跑本入口；[建议] 可按提示继续'
 }
 
 function Test-InstallOption {
@@ -2215,41 +2221,44 @@ function Test-NativeOption {
 
 function Get-Advice {
   param($H)
-  if (-not $H.Admin) { return @{ Recommended = 'r'; Why = '当前不是管理员：先体检可以，安装请双击对应的一键解锁入口 .bat 自动提权。' } }
-  if ($H.DiskStyle -eq 'MBR') { return @{ Recommended = 'r'; Why = '系统盘是 MBR' + $H.DiskLabel + ' → 先用根目录 MBR转GPT.cmd 转 GPT（先备份/暂停 BitLocker；转换后重启进 BIOS 关闭 CSM/改 UEFI），再回来重跑本入口。' } }
-  if ($H.DiskStyle -ne 'GPT') { return @{ Recommended = 'r'; Why = '读不到系统盘分区样式 → 请先确认是 GPT；如果是 MBR，先跑 MBR转GPT.cmd（见 README/排查指引）。' } }
+  if (-not $H.Admin) { return @{ Recommended = 'r'; Why = '当前不是管理员：先体检可以，安装请双击 一键解锁40HX.bat 自动提权。' } }
+  if ($H.DiskStyle -eq 'MBR') { return @{ Recommended = 'r'; Why = '系统盘是 MBR' + $H.DiskLabel + ' → 先用 维护工具\MBR转GPT.cmd 转 GPT（先备份/暂停 BitLocker；转换后重启进 BIOS 关闭 CSM/改 UEFI），再回来重跑本入口。' } }
+  if ($H.DiskStyle -ne 'GPT') { return @{ Recommended = 'r'; Why = '读不到系统盘分区样式 → 请先确认是 GPT；如果是 MBR，先跑 维护工具\MBR转GPT.cmd（见 README/排查指引）。' } }
   if ($H.IsSwapped -and $H.DevOk -and $H.DevCode -eq '28') {
-    return @{ Recommended = 'r'; Why = 'DEVID 已换 ID（' + $H.DevId + '）但还没有匹配驱动 → 安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）；已换 ID 后官方入口不会自动卸载现有显示驱动，旧驱动残留请先用 DDU 清理；装好后再次运行 一键解锁40HX（改DEVID-官方驱动）.bat 自动收尾。' }
+    return @{ Recommended = 'r'; Why = 'DEVID 已换 ID（' + $H.DevId + '）但还没有匹配驱动 → 安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）；已换 ID 后官方路线不会自动卸载现有显示驱动，旧驱动残留请先用 DDU 清理；装好后再次运行 一键解锁40HX.bat 自动收尾。' }
   }
   if ($H.IsSwapped -and $H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') {
-    return @{ Recommended = 'r'; Why = '设备状态码 = ' + $H.DevCode + ' → 先修设备/驱动；装好官方驱动后再次运行 一键解锁40HX（改DEVID-官方驱动）.bat 自动收尾。' }
+    return @{ Recommended = 'r'; Why = '设备状态码 = ' + $H.DevCode + ' → 先修设备/驱动；装好官方驱动后再次运行 一键解锁40HX.bat 自动收尾。' }
   }
   if ($H.IsSwapped -and -not $H.DriverMissing -and $H.EspBad.Count -eq 0) {
-    return @{ Recommended = '3'; Why = 'DEVID 已换 ID（' + $H.DevId + '，官方驱动）：运行 恢复GEN2或GEN3.cmd 只修复 Windows 侧 PCIe（按当前模式：Gen3 或 Gen2-only），不重装 EFI/驱动；若当前是 Gen3 且遇到 0x40/蓝屏，启动时选原 Windows Boot Manager（不跑码；不要选 UEFI 设备项或 40HX Unlock）、进系统后运行 降级到GEN2.cmd。' }
+    return @{ Recommended = '3'; Why = 'DEVID 已换 ID（' + $H.DevId + '，官方驱动）：运行 维护工具\恢复GEN2或GEN3.cmd 只修复 Windows 侧 PCIe（按当前模式：Gen3 或 Gen2-only），不重装 EFI/驱动；若当前是 Gen3 且遇到 0x40/蓝屏，启动时选原 Windows Boot Manager（不跑码；不要选 UEFI 设备项或 40HX Unlock）、进系统后运行 维护工具\切换PCIe模式为GEN2.cmd。' }
+  }
+  if ($H.DevOk -and $H.DevCode -eq '28' -and -not $H.IsSwapped) {
+    return @{ Recommended = 'r'; Why = '设备状态码 = 28（还没有匹配驱动）：首次部署可以继续；冷启动后安装 1F0B 魔改驱动，再次运行 一键解锁40HX.bat 完成 PCIe/显示收尾。' }
   }
   if ($H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') {
     return @{ Recommended = 'r'; Why = '设备管理器状态码 = ' + $H.DevCode + '（43 = 驱动没起来）→ 先按上面提示修好（设备管理器禁用→启用设备 / 完全关机再开机）再装。' }
   }
   if ($H.DriverMissing) {
-    return @{ Recommended = 'r'; Why = 'nvidia-smi 看不到显卡（NVIDIA 驱动没起来）→ 先修驱动（只装一种与当前设备 ID 匹配的驱动；旧驱动残留：40HX 仍为 1F0B 时可用官方入口首次部署自动卸载，否则用 DDU 兜底）；驱动没起来时 unlocked=false/PCIe 读不到不能当 EFI 没跑的证据。' }
+    return @{ Recommended = 'r'; Why = 'nvidia-smi 看不到显卡（NVIDIA 驱动没起来）→ 首次部署可以先进行；冷启动后安装与当前设备 ID 匹配的驱动（原生 1F0B 用 1F0B 魔改驱动，官方模式装官方驱动），再运行 一键解锁40HX.bat 完成 PCIe/显示收尾；驱动没起来时 unlocked=false/PCIe 读不到不能当 EFI 没跑的证据。' }
   }
   if ($H.Blockers.Count -gt 0) {
     return @{ Recommended = 'r'; Why = '体检有阻塞项（见上面红字）→ 先处理干净再装；最常见是 Secure Boot 没关。' }
   }
   if ($H.EspBad.Count -gt 0) {
     $m = if ($H.IsSwapped) { if ($H.Bar1 -eq 8192) { '2' } else { '5' } } else { if ($H.Bar1 -eq 8192) { '1' } else { '4' } }
-    return @{ Recommended = $m; Why = 'ESP 上的解锁 EFI 与包内 v3.2.1 不一致（' + ($H.EspBad -join '，') + '）→ 用对应的一键解锁入口重新部署覆盖两条 EFI 路径；只跑 恢复GEN2或GEN3 会因 EFI 校验不一致而失败。' }
+    return @{ Recommended = $m; Why = 'ESP 上的解锁 EFI 与包内 v3.2.1 不一致（' + ($H.EspBad -join '，') + '）→ 用一键解锁40HX.bat重新部署覆盖两条 EFI 路径；只跑 恢复GEN2或GEN3 会因 EFI 校验不一致而失败。' }
   }
   if ($H.Bar1 -eq 8192) {
-    return @{ Recommended = '1'; Why = '本机 ReBAR 现在就开着（BAR1=8192 MiB）→ 选带 ReBAR 的选项 1（Gen3）或 3（Gen2-only）；不带 ReBAR 的 2/4 会关掉 ReBAR。' }
+    return @{ Recommended = '1'; Why = '本机 ReBAR 现在就开着（BAR1=8192 MiB）→ 首次部署会默认勾上 ReBAR；不需要可取消勾选。' }
   }
   if ($H.Above4G.State -eq 'yes') {
-    return @{ Recommended = '1'; Why = '有 Above 4G 证据（4G 以上有 MMIO 窗口）→ 推荐带 ReBAR 的选项 1（Gen3）或 3（Gen2-only）；Gen3 若遇 0x40/蓝屏请选 3/4。' }
+    return @{ Recommended = '1'; Why = '有 Above 4G 证据（4G 以上有 MMIO 窗口）→ 首次部署会默认勾上 ReBAR；Gen3 若遇蓝屏/掉卡请取消勾选 Gen3（改用 Gen2）。' }
   }
   if ($H.Above4G.State -eq 'no') {
-    return @{ Recommended = '4'; Why = '没看到 4G 以上窗口（Above 4G Decoding 很可能没开）→ 先选不带 ReBAR 的选项 2（Gen3）或 4（Gen2-only）；要 ReBAR 先去 BIOS 打开 4G 以上解码再选 1/3。' }
+    return @{ Recommended = '4'; Why = '没看到 4G 以上窗口（Above 4G Decoding 很可能没开）→ 首次部署默认不勾选 ReBAR；要用 ReBAR 先到 BIOS 打开 Above 4G Decoding，再在勾选菜单里勾上（会要求输入 FORCE）。' }
   }
-  return @{ Recommended = '4'; Why = 'Above 4G 读不到（未知）+ 没发现阻塞项 → 保守推荐不带 ReBAR 的选项 2（Gen3）或 4（Gen2-only）；想试 ReBAR 选 1/3。' }
+  return @{ Recommended = '4'; Why = 'Above 4G 读不到（未知）+ 没发现阻塞项 → 首次部署默认不勾选 ReBAR（更稳）；想强制开启可先确认 BIOS 已开 Above 4G，再在勾选菜单里勾上。' }
 }
 # ---------------------------------------------------------------------------
 # 安装 / 修复 / 撤销 / 卸载
@@ -2259,13 +2268,13 @@ function Undo-Gen3PolicyForGen2 {
   if ($Mode -ne 'gen2') { return }
   $off = Invoke-Vendor -Exe $Exe -Arguments @('-gen3-disable', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 300 -Tag '撤销Gen3策略'
   if ($off.Code -eq 0) { Wr ('已移除 Gen3 任务和 RMPcieLinkSpeed=0x5（' + $Reason + '）') }
-  else { Bad ('撤销 Gen3 策略也失败（exit=' + $off.Code + '）；请运行 降级到GEN2.cmd 或上游 -gen3-disable') }
+  else { Bad ('撤销 Gen3 策略也失败（exit=' + $off.Code + '）；请运行 维护工具\切换PCIe模式为GEN2.cmd 或上游 -gen3-disable') }
 }
 
 function Invoke-Install {
   param($H, [string]$Pick)
   if ($H.DiskStyle -eq 'MBR') {
-    Bad ('系统盘是 MBR' + $H.DiskLabel + '：本方案要求 GPT + UEFI，不能直接安装（-Force 也不会绕过）→ 先用根目录 MBR转GPT.cmd 转 GPT')
+    Bad ('系统盘是 MBR' + $H.DiskLabel + '：本方案要求 GPT + UEFI，不能直接安装（-Force 也不会绕过）→ 先用 维护工具\MBR转GPT.cmd 转 GPT')
     return $false
   }
   if (-not (Test-Hash $script:CustomEfi $script:Expected.CustomEfi)) {
@@ -2278,7 +2287,8 @@ function Invoke-Install {
     return $false
   }
   if ($DryRun) {
-    Info ('[DryRun] 将执行 40HXInstaller.exe -y -lang zh -efi '+ $script:EfiArg + '，然后 ' + $(if ($script:PcieMode -eq 'gen2') { '-gen2-enable（清除 RMPcieLinkSpeed=0x5）' } else { '-gen3-enable（写入 RMPcieLinkSpeed=0x5）' }) + $(if (Test-RebarOption $Pick) { '，然后 -rebar -lang zh -efi ' + $script:EfiArg } else { '，然后 -norebar -lang zh -efi ' + $script:EfiArg }) + $(if (Test-DevidOption $Pick) { '，然后 -devid-swap -lang zh -efi ' + $script:EfiArg } else { '，然后 -nodevid-swap -lang zh -efi ' + $script:EfiArg }))
+    $pcieDeferText = if ($script:PcieMode -eq 'gen2') { 'Gen2-only' } else { 'Gen3' }
+    Info ('[DryRun] 将执行 40HXInstaller.exe -y -defer-pcie -lang zh -efi '+ $script:EfiArg + '（首次部署不写 PCIe 策略/登录任务；装好驱动后的收尾阶段再配置 ' + $pcieDeferText + '）' + $(if (Test-RebarOption $Pick) { '，然后 -rebar -lang zh -efi ' + $script:EfiArg } else { '，然后 -norebar -lang zh -efi ' + $script:EfiArg }) + $(if (Test-DevidOption $Pick) { '，然后 -devid-swap -lang zh -efi ' + $script:EfiArg } else { '，然后 -nodevid-swap -lang zh -efi ' + $script:EfiArg }))
     if ($H.DisplayOn -or $H.DisplayManaged) { Info '[DryRun] 显示输出已启用或检测到上游显示备份：实际执行时会先调用 -display-disable，再写入 DEVID 策略' }
     Info ('[DryRun] 将把工具复制到 ' + $script:StableDir + '，并清理旧 Gen2 ReBAR 启动项/任务')
     return $true
@@ -2288,45 +2298,29 @@ function Invoke-Install {
   if (-not $legacyClean) { Bad '旧 Gen2 ReBAR 启动项清理/备份失败 → 未开始安装（未改 EFI/DEVID）'; return $false }
   $taskClean = Remove-LegacyTasks
   if (-not $taskClean) { Bad '旧 Gen2 任务清理/备份失败 → 未开始安装（未改 EFI/DEVID）'; return $false }
+  if (-not (Invoke-Gen2CompatScript 'Remove')) { Bad '旧 Gen2 兼容重训任务/组件清理失败 → 未开始安装（未改 EFI/DEVID）'; return $false }
   if (-not (Install-StableTools)) { return $false }
   Info '安装不检查/不改 GSP；首次部署会询问是否启用显示输出，收尾按该选择启用（启用时会按上游要求关 GSP）'
   [void](Ensure-FastStartupOff)
 
   $inst = $script:StableInstaller
-  $r = Invoke-Vendor -Exe $inst -Arguments @('-y', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec $MainTimeoutSec -Tag '安装'
+  $r = Invoke-Vendor -Exe $inst -Arguments @('-y', '-defer-pcie', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec $MainTimeoutSec -Tag '安装'
   if ($r.StartFailed -and (Test-Path -LiteralPath $script:InstallerSrc)) {
     Wr '稳定副本无法启动（Access is denied？）→ 改用包内 payload\gen3\40HXInstaller.exe 重试'
     $inst = $script:InstallerSrc
-    $r = Invoke-Vendor -Exe $inst -Arguments @('-y', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec $MainTimeoutSec -Tag '安装(源包)'
+    $r = Invoke-Vendor -Exe $inst -Arguments @('-y', '-defer-pcie', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec $MainTimeoutSec -Tag '安装(源包)'
   }
   $pcieLabel = if ($script:PcieMode -eq 'gen2') { 'Gen2-only' } else { 'Gen3' }
-  $enableFlag = if ($script:PcieMode -eq 'gen2') { '-gen2-enable' } else { '-gen3-enable' }
   if ($r.Code -ne 0) {
     Bad ('v3 安装器失败（exit=' + $r.Code + '）')
     if ($script:PcieMode -eq 'gen2') {
       $off = Invoke-Vendor -Exe $inst -Arguments @('-gen3-disable', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 300 -Tag '撤销Gen3策略'
       if ($off.Code -eq 0) { Wr '安装失败后已移除 Gen3 任务和 RMPcieLinkSpeed=0x5，避免下次登录强上 Gen3' }
-      else { Wr ('安装失败后撤销 Gen3 策略也失败（exit=' + $off.Code + '）→ 请立即运行 降级到GEN2.cmd 或上游 -gen3-disable') }
+      else { Wr ('安装失败后撤销 Gen3 策略也失败（exit=' + $off.Code + '）→ 请立即运行 维护工具\切换PCIe模式为GEN2.cmd 或上游 -gen3-disable') }
     }
     return $false
   }
-  Ok 'v3.2.1 安装器已完成 EFI 与默认(Gen3)登录任务'
-  $g = Invoke-Vendor -Exe $inst -Arguments @($enableFlag, '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 600 -Tag ($pcieLabel + '策略')
-  if ($g.StartFailed -and (Test-Path -LiteralPath $script:InstallerSrc)) {
-    Wr ('稳定副本无法启动 → 改用包内 40HXInstaller.exe 重试 ' + $pcieLabel + ' 策略')
-    $inst = $script:InstallerSrc
-    $g = Invoke-Vendor -Exe $inst -Arguments @($enableFlag, '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 600 -Tag ($pcieLabel + '策略(源包)')
-  }
-  if ($g.Code -ne 0) {
-    Bad ('切换 PCIe 到 ' + $pcieLabel + ' 失败（exit=' + $g.Code + '）')
-    if ($script:PcieMode -eq 'gen2') {
-      $off = Invoke-Vendor -Exe $inst -Arguments @('-gen3-disable', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 300 -Tag '撤销Gen3策略'
-      if ($off.Code -eq 0) { Wr '已移除 Gen3 任务和 RMPcieLinkSpeed=0x5；本次仍按失败退出，请重跑本入口' }
-      else { Bad ('撤销 Gen3 策略也失败（exit=' + $off.Code + '）→ 立即运行 降级到GEN2.cmd（或上游 40HXInstaller.exe -gen3-disable）') }
-    }
-    return $false
-  }
-  Ok ('已切换为 PCIe ' + $pcieLabel + ' 登录任务')
+  Ok 'v3.2.1 安装器已完成 EFI 基础部署（PCIe 策略/登录任务延后到收尾）'
   if (Test-RebarOption $Pick) {
     $rr = Invoke-Vendor -Exe $inst -Arguments @('-rebar', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 600 -Tag 'ReBAR'
     if ($rr.Code -ne 0) { Bad ('启用 ReBAR 失败（exit=' + $rr.Code + '）'); return $false }
@@ -2335,55 +2329,6 @@ function Invoke-Install {
     $rr = Invoke-Vendor -Exe $inst -Arguments @('-norebar', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 600 -Tag '关闭ReBAR'
     if ($rr.Code -ne 0) { Bad ('关闭 ReBAR 失败（exit=' + $rr.Code + '）；无法确认 ReBAR 已关，未完成'); return $false }
     Ok '已关闭 ReBAR（BAR1 保持原生 64 MiB）'
-  }
-
-  $st = Get-VendorStatus
-  $taskNow = $st.TaskRegistered
-  if ($null -eq $taskNow) { try { $taskNow = [bool](Get-ScheduledTask -TaskName $script:TaskName -ErrorAction SilentlyContinue) } catch { } }
-  $regNow = $st.Reg
-  if (-not $regNow) { $regNow = (Get-RegState).RMPcie }
-  $taskActNow = ''
-  $taskObj = $null
-  try {
-    $taskObj = Get-ScheduledTask -TaskName $script:TaskName -ErrorAction SilentlyContinue
-    if ($taskObj) { $taskActNow = ((@($taskObj.Actions) | ForEach-Object { [string]$_.Execute + ' ' + [string]$_.Arguments }) -join ' ') }
-  } catch { }
-  $wantAction = if ($script:PcieMode -eq 'gen2') { '(?i)-gen2-only' } else { '(?i)-gen3(\s|$)' }
-  if ((-not $taskNow) -or ($taskActNow -notmatch $wantAction)) {
-    Wr ('PCIe 登录任务不是 ' + $pcieLabel + ' → 再调用 ' + $enableFlag + ' 修补')
-    $re = Invoke-Vendor -Exe $inst -Arguments @($enableFlag, '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 600 -Tag ('补' + $pcieLabel + '策略')
-    if ($re.Code -ne 0) { Bad ($enableFlag + ' 修补失败（exit=' + $re.Code + '）'); Undo-Gen3PolicyForGen2 $inst $script:PcieMode '修补策略失败'; return $false }
-    $st = Get-VendorStatus
-    $taskNow = $st.TaskRegistered
-    if ($null -eq $taskNow) { try { $taskNow = [bool](Get-ScheduledTask -TaskName $script:TaskName -ErrorAction SilentlyContinue) } catch { } }
-    $regNow = $st.Reg
-    if (-not $regNow) { $regNow = (Get-RegState).RMPcie }
-    try {
-      $taskObj = Get-ScheduledTask -TaskName $script:TaskName -ErrorAction SilentlyContinue
-      if ($taskObj) { $taskActNow = ((@($taskObj.Actions) | ForEach-Object { [string]$_.Execute + ' ' + [string]$_.Arguments }) -join ' ') }
-    } catch { }
-  }
-  if (-not $taskNow) { Bad ('PCIe ' + $pcieLabel + ' 登录任务仍未注册'); Undo-Gen3PolicyForGen2 $inst $script:PcieMode '任务未注册'; return $false }
-  if ($taskActNow -notmatch $wantAction) { Bad ('PCIe 登录任务动作不是 ' + $pcieLabel + ': ' + $taskActNow); Undo-Gen3PolicyForGen2 $inst $script:PcieMode '任务动作不一致'; return $false }
-  Ok ('PCIe ' + $pcieLabel + ' 登录任务已注册: ' + $script:TaskName)
-  try {
-    if ([string]$taskObj.State -eq 'Disabled') {
-      try { Enable-ScheduledTask -TaskName $script:TaskName -ErrorAction Stop | Out-Null; Ok 'PCIe 登录任务原本是 Disabled，已启用' }
-      catch { Bad ('PCIe 登录任务当前是 Disabled，且启用失败: ' + $_.Exception.Message); return $false }
-    }
-    Info ('PCIe 登录任务动作: ' + $taskActNow)
-    $taskPathOk = ($taskActNow -match [regex]::Escape($script:StableInstaller)) -or
-                  ($taskActNow -match [regex]::Escape($script:InstallerSrc))
-    if (-not $taskPathOk) {
-      Wr ('PCIe 登录任务动作既没有指向稳定副本 ' + $script:StableInstaller + '，也没有指向包内安装器 ' + $script:InstallerSrc + '（包目录移动后任务可能失效）')
-    }
-  } catch { }
-  if ($script:PcieMode -eq 'gen2') {
-    if ($regNow -match '(?i)0x5') { Bad ('RMPcieLinkSpeed 仍为 0x5（Gen2-only 未完成；旧驱动可能保留 Gen3 能力）'); Undo-Gen3PolicyForGen2 $inst $script:PcieMode '0x5 仍存在'; return $false }
-    Ok ('RMPcieLinkSpeed 已清除/非 0x5（当前 ' + $regNow + '）')
-  } else {
-    if ($regNow -notmatch '(?i)0x5') { Bad ('RMPcieLinkSpeed 当前为 ' + $regNow + '（Gen3 期望 0x5）'); return $false }
-    Ok 'RMPcieLinkSpeed=0x5 已写入'
   }
 
   $entryOk = Repair-BootChain -Tag 'deploy'
@@ -2407,7 +2352,7 @@ function Invoke-Install {
   if ($H.DisplayOn -or $H.DisplayManaged) {
     Info '检测到显示输出已启用或上游显示备份；v3.2.1 写入 DEVID 策略前必须先还原显示设置（-display-disable）'
     $dd = Invoke-Vendor -Exe $inst -Arguments @('-display-disable', '-lang', 'zh', '-silent') -TimeoutSec 300 -Tag '还原显示设置'
-    if ($dd.Code -ne 0) { Bad ('还原显示设置失败（exit=' + $dd.Code + '）；请先用 恢复显示设置.cmd（-display-disable）处理显示设置，再切换 ID'); return $false }
+    if ($dd.Code -ne 0) { Bad ('还原显示设置失败（exit=' + $dd.Code + '）；请先用 维护工具\关闭显示输出.cmd（-display-disable）处理显示设置，再切换 ID'); return $false }
     Ok '显示设置已还原（-display-disable 已完成）；装好驱动后再次运行本入口，收尾会按首次选择重新启用显示'
   }
   if (Test-DevidOption $Pick) {
@@ -2423,7 +2368,18 @@ function Invoke-Install {
   if (-not $finalChainOk) { Bad '部署末尾启动链回读/修复失败（见上面）'; return $false }
   if (-not (Ensure-MainEntryFirst)) { Bad '部署末尾启动链核对失败'; return $false }
   $modeLabel = if (Test-DevidOption $Pick) { '官方驱动 DEVID 换 ID' } else { '原生 1F0B' }
-  Add-Ran ('算力 + PCIe ' + $pcieLabel + $(if (Test-RebarOption $Pick) { ' + ReBAR 8 GiB' } else { '（不启用 ReBAR）' }) + ' + ' + $modeLabel)
+  Add-Ran ('算力 + ' + $(if (Test-RebarOption $Pick) { 'ReBAR 8 GiB' } else { '不启用 ReBAR' }) + ' + ' + $modeLabel + '（PCIe ' + $pcieLabel + ' 策略待收尾）')
+  return $true
+}
+
+function Invoke-Gen2CompatScript {
+  param([ValidateSet('Install','Remove')][string]$Action)
+  $compat = Join-Path $script:ScriptDir 'Gen2兼容任务.ps1'
+  if (-not (Test-Path -LiteralPath $compat -PathType Leaf)) { Wr ('缺少 Gen2 兼容任务脚本: ' + $compat); return $false }
+  $out = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $compat -Action $Action 2>&1
+  $rc = $LASTEXITCODE
+  if ($out) { $out | ForEach-Object { Ln ([string]$_) 'Gray' } }
+  if ($rc -ne 0) { Wr ('Gen2 兼容任务 ' + $Action + ' 失败（exit=' + $rc + '）'); return $false }
   return $true
 }
 
@@ -2435,7 +2391,7 @@ function Invoke-RepairPcie {
   $reqFlag = if ($Mode -eq 'gen2') { '-gen2-only' } else { '-gen3' }
   $wantAction = if ($Mode -eq 'gen2') { '(?i)-gen2-only' } else { '(?i)-gen3(\s|$)' }
   if ($H.DiskStyle -eq 'MBR') {
-    Bad ('系统盘是 MBR' + $H.DiskLabel + '：本方案要求 GPT + UEFI，不能只修 Windows 侧 PCIe（-Force 也不会绕过）→ 先用根目录 MBR转GPT.cmd 转 GPT')
+    Bad ('系统盘是 MBR' + $H.DiskLabel + '：本方案要求 GPT + UEFI，不能只修 Windows 侧 PCIe（-Force 也不会绕过）→ 先用 维护工具\MBR转GPT.cmd 转 GPT')
     return $false
   }
   if (-not (Test-Hash $script:CustomEfi $script:Expected.CustomEfi)) {
@@ -2449,7 +2405,7 @@ function Invoke-RepairPcie {
   }
   if (-not $H.Fw.Available) { Bad ('无法读取固件启动项，不能只修 PCIe: ' + $H.Fw.Error); return $false }
   if (-not $H.Fw.Main) {
-    Bad '没有 40HX Unlock 启动项：PCIe 策略必须先由 v3 EFI 解锁，请先运行对应的一键解锁入口重新部署 v3.2.1'
+    Bad '没有 40HX Unlock 启动项：PCIe 策略必须先由 v3 EFI 解锁，请先运行 一键解锁40HX.bat 重新部署 v3.2.1'
     return $false
   }
   if ($DryRun) {
@@ -2469,7 +2425,7 @@ function Invoke-RepairPcie {
     if ($Mode -eq 'gen2') {
       $off = Invoke-Vendor -Exe $inst -Arguments @('-gen3-disable', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 300 -Tag '撤销Gen3策略'
       if ($off.Code -eq 0) { Wr '已移除 Gen3 任务和 RMPcieLinkSpeed=0x5，避免下次登录强上 Gen3' }
-      else { Wr ('撤销 Gen3 策略也失败（exit=' + $off.Code + '）；请运行 降级到GEN2.cmd 重试') }
+      else { Wr ('撤销 Gen3 策略也失败（exit=' + $off.Code + '）；请运行 维护工具\切换PCIe模式为GEN2.cmd 重试') }
     }
     return $false
   }
@@ -2491,6 +2447,13 @@ function Invoke-RepairPcie {
   } else {
     if ($regNow -notmatch '(?i)0x5') { Bad ('RMPcieLinkSpeed 当前为 ' + $regNow + '（Gen3 期望 0x5）'); return $false }
     Ok 'RMPcieLinkSpeed=0x5 + PCIe Gen3 登录任务已就绪'
+  }
+  if ($Mode -eq 'gen2') {
+    if (-not (Invoke-Gen2CompatScript 'Install')) { Bad 'Gen2 兼容重训任务安装失败'; return $false }
+    Ok 'Gen2 兼容重训任务已安装（登录后约 30 秒运行）'
+  } else {
+    if (-not (Invoke-Gen2CompatScript 'Remove')) { Bad '移除旧 Gen2 兼容重训任务失败'; return $false }
+    Ok '旧 Gen2 兼容重训任务已移除'
   }
   $r2 = Invoke-Vendor -Exe $inst -Arguments @($reqFlag, '-silent', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 300 -Tag ('立即' + $label)
   if ($r2.Code -eq 0) {
@@ -2525,7 +2488,16 @@ function Invoke-Uninstall {
   param($H)
   if (-not $H.Admin) { Bad '卸载需要管理员权限'; return $false }
   if (-not $Yes -and -not $DryRun) {
-    $ans = Read-Host '这会移除解锁 EFI、算力/PCIe 设置、ReBAR、旧 Gen2 任务和驱动。输入 YES 继续'
+    Ln ''
+    Ln '卸载会移除：' 'White'
+    Ln '  · 解锁 EFI、固件启动项' 'Gray'
+    Ln '  · 算力 / PCIe 设置、ReBAR 策略、旧 Gen2 任务和驱动' 'Gray'
+    Ln '  · 旧 Gen2 ReBAR 启动项（备份后清理）' 'Gray'
+    Ln '  · 官方驱动 + DEVID 模式的 DEVID.CFG（下次开机回到 1F0B，需重装 1F0B 驱动）' 'Gray'
+    Ln '  · 已启用的显示输出（安装器会尝试恢复）' 'Gray'
+    Ln '卸载后必须完全关机再开机（不是重启）。' 'Yellow'
+    Write-ActionBand '>> 确认卸载：输入 YES 后回车        其它任意键 = 取消'
+    $ans = Read-Host '  >'
     if ($ans -ne 'YES') { Ln '已取消，什么都没改。' 'Yellow'; $script:UninstallAborted = $true; return $false }
   }
   if ($DryRun) { Info '[DryRun] 将调用 40HXInstaller.exe -uninstall -y -lang zh 并清理旧 Gen2 任务'; return $true }
@@ -2536,6 +2508,7 @@ function Invoke-Uninstall {
   if (-not (Remove-LegacyReBarEntries)) { Bad '旧 Gen2 ReBAR 启动项清理/备份失败 → 未执行卸载'; return $false }
   if (-not (Remove-LegacyTasks)) { Bad '旧 Gen2 任务清理/备份失败 → 未执行卸载'; return $false }
   $unOk = $true
+  if (-not (Invoke-Gen2CompatScript 'Remove')) { Wr '旧 Gen2 兼容重训任务/组件清理失败'; $unOk = $false }
   $u = Get-BestInstaller
   if ($u) {
     $r = Invoke-Vendor -Exe $u -Arguments @('-uninstall', '-y', '-lang', 'zh') -TimeoutSec 1200 -Tag '卸载'
@@ -2605,8 +2578,7 @@ function Get-RouteLabel {
 
 function Get-RouteEntryFile {
   param([string]$R)
-  if ($R -eq 'native') { return '一键解锁40HX（原生DEVID-装魔改驱动）.bat' }
-  if ($R -eq 'official') { return '一键解锁40HX（改DEVID-官方驱动）.bat' }
+  if ($R -in @('native', 'official')) { return '一键解锁40HX.bat' }
   return ''
 }
 
@@ -2639,13 +2611,14 @@ function Save-UnlockState {
 }
 
 function Save-DeployState {
-  param([string]$R, [bool]$Rebar, [bool]$Want, [string]$Phase, $H, [string]$SwitchedAtBoot = '', [string]$PrevRoute = '')
+  param([string]$R, [bool]$Rebar, [bool]$Want, [string]$Phase, $H, [string]$SwitchedAtBoot = '', [string]$PrevRoute = '', [string]$Profile = 'standard')
   return (Save-UnlockState @{
     version = 1
     route = $R
     rebar = $Rebar
     pcieMode = $script:PcieMode
     displayWanted = $Want
+    displayProfile = $Profile
     phase = $Phase
     devId = [string]$H.DevId
     bootTime = [string]$H.BootTime
@@ -2735,7 +2708,7 @@ function Test-RouteSwitchGuard {
       } else {
         $res.Block = $true
         $res.Code = 'switch-blocked'
-        $res.Msg = 'ESP 上已有本包 EFI（按 DEVID.CFG 判断是「' + (Get-RouteLabel $espRoute) + '」），但状态记录缺失且没有卸载完成标记；为避免直接重写另一条路线，已阻止。请先运行 一键卸载.cmd，再【完全关机】后开机，然后重新双击当前入口。'
+        $res.Msg = 'ESP 上已有本包 EFI（按 DEVID.CFG 判断是「' + (Get-RouteLabel $espRoute) + '」），但状态记录缺失且没有卸载完成标记；为避免直接重写另一条路线，已阻止。请先运行 维护工具\一键卸载.cmd，再【完全关机】后开机，然后重新双击当前入口。'
       }
     }
     return $res
@@ -2749,7 +2722,7 @@ function Test-RouteSwitchGuard {
     if ($espRoute -and $espRoute -ne $R -and -not $Allow) {
       $res.Block = $true
       $res.Code = 'switch-blocked'
-      $res.Msg = '状态记录缺少路线，且 ESP 上是「' + (Get-RouteLabel $espRoute) + '」；为避免误切换，已阻止。请先运行 一键卸载.cmd，再【完全关机】后开机，然后重新双击当前入口。'
+      $res.Msg = '状态记录缺少路线，且 ESP 上是「' + (Get-RouteLabel $espRoute) + '」；为避免误切换，已阻止。请先运行 维护工具\一键卸载.cmd，再【完全关机】后开机，然后重新双击当前入口。'
     } else {
       $res.Msg = '状态记录缺少路线；本次会按当前入口重新部署。'
     }
@@ -2773,7 +2746,7 @@ function Test-RouteSwitchGuard {
   if (-not $Allow) {
     $res.Block = $true
     $res.Code = 'switch-blocked'
-    $res.Msg = '检测到本机当前按「' + (Get-RouteLabel $prevRoute) + '」部署（' + $phaseTxt + '），要切到「' + (Get-RouteLabel $R) + '」，已阻止自动切换。请先运行 一键卸载.cmd，再【完全关机】后开机，然后重新双击当前入口。'
+    $res.Msg = '检测到本机当前按「' + (Get-RouteLabel $prevRoute) + '」部署（' + $phaseTxt + '），要切到「' + (Get-RouteLabel $R) + '」，已阻止自动切换。请先运行 维护工具\一键卸载.cmd，再【完全关机】后开机，然后重新双击当前入口。'
     return $res
   }
   $res.Msg = '高级维护 -AllowRouteSwitch：将把「' + (Get-RouteLabel $prevRoute) + '」（' + $phaseTxt + '）重写为「' + (Get-RouteLabel $R) + '」；旧路线未完成步骤不会保留。'
@@ -2781,7 +2754,7 @@ function Test-RouteSwitchGuard {
 }
 
 function Test-DeployPostCheck {
-  param([string]$R, [bool]$RebarWant, [string]$Mode)
+  param([string]$R, [bool]$RebarWant)
   $ok = $true
   $h2 = Get-Health
   if (-not $h2.EspChecked -or $h2.EspError) { Bad ('安装后验证失败：读不到 ESP（' + $h2.EspError + '）'); return $false }
@@ -2790,8 +2763,6 @@ function Test-DeployPostCheck {
   if ($R -eq 'native' -and $h2.DevidOn) { Bad '安装后验证失败：DEVID.CFG 仍启用（应为原生）'; $ok = $false }
   if ($RebarWant -and -not $h2.RebarOn) { Bad '安装后验证失败：REBAR.CFG 未启用'; $ok = $false }
   if (-not $RebarWant -and $h2.RebarOn) { Bad '安装后验证失败：REBAR.CFG 仍启用（应关闭）'; $ok = $false }
-  if (-not $h2.TaskRegistered) { Bad '安装后验证失败：PCIe 登录任务不存在'; $ok = $false }
-  if (-not (Test-PciePolicy $h2 $Mode)) { Bad ('安装后验证失败：PCIe ' + $(if ($Mode -eq 'gen2') { 'Gen2-only' } else { 'Gen3' }) + ' 策略不完整（任务状态=' + $h2.TaskState + '，动作=' + $h2.TaskAction + '，RMPcieLinkSpeed=' + $h2.RMPcie + '）'); $ok = $false }
   if (-not $h2.Fw.Available) {
     Bad ('安装后验证失败：读不到固件启动项（' + $h2.Fw.Error + '）')
     $ok = $false
@@ -2818,7 +2789,7 @@ function Test-DeployPostCheck {
     $ok = $false
   }
   if ($leftAuto.Count -gt 0) { Bad ('安装后验证失败：旧自研任务/启动项仍未清干净（' + $leftAuto.Count + ' 项）'); $ok = $false }
-  if ($ok) { Ok ('安装后验证通过：ESP EFI、DEVID/ReBAR、PCIe ' + $(if ($Mode -eq 'gen2') { 'Gen2-only' } else { 'Gen3' }) + ' 任务与启动顺序均符合预期') }
+  if ($ok) { Ok '安装后验证通过：ESP EFI、DEVID/ReBAR 与启动顺序均符合预期；PCIe 策略/登录任务留到驱动就绪后的收尾阶段' }
   return $ok
 }
 
@@ -2831,6 +2802,486 @@ function Convert-RouteChoiceToPick {
     if ($rebar) { return '2' } else { return '5' }
   }
   return ''
+}
+
+function Get-MonitorAdapterPnpId {
+  # 从 WMI 显示器实例名向上找父设备，返回其显示卡 PCI PnP ID。
+  # WMI 实例名通常比 PnP 实例名多一个 _0 后缀。
+  param([string]$MonitorInstance)
+  $tries = @(($MonitorInstance -replace '_\d+$', ''), $MonitorInstance)
+  foreach ($start in $tries) {
+    $cur = [string]$start
+    for ($i = 0; $i -lt 6; $i++) {
+      if ($cur -match '^PCI\\VEN_') { return $cur }
+      try {
+        $p = Get-PnpDeviceProperty -InstanceId $cur -KeyName 'DEVPKEY_Device_Parent' -ErrorAction Stop
+      } catch { break }
+      if (-not $p -or -not $p.Data) { break }
+      $cur = [string]$p.Data
+    }
+  }
+  return ''
+}
+
+function Get-HostDisplayLink {
+  # 只读当前活动显示器经什么接口连接（WMI 的 VideoOutputTechnology）。
+  # 只统计“非 40HX 自身”的显示器（主板核显或亮机卡上的显示器）；40HX 上已点亮的显示器不计入，
+  # 因为首次部署前显示器应在核显/亮机卡上，而 40HX 的 HDMI/DP 链路会混入判断。
+  # DP(10) 是外部 DP；eDP(11) 视为内屏/嵌入式，不当作 DP 输出。
+  $link = @{ Detected = $false; Types = @(); Label = '未检测到'; IsDpOnly = $false; Error = ''; Source = 'none'; Note = '' }
+  try {
+    $conns = @(Get-CimInstance -Namespace 'root\wmi' -ClassName 'WmiMonitorConnectionParams' -ErrorAction Stop)
+  } catch { $link.Error = $_.Exception.Message; return $link }
+  if ($conns.Count -eq 0) { return $link }
+  $active = @{}
+  try {
+    foreach ($m in @(Get-CimInstance -Namespace 'root\wmi' -ClassName 'WmiMonitorID' -ErrorAction Stop)) {
+      $active[[string]$m.InstanceName] = [bool]$m.Active
+    }
+  } catch { $link.Note = '活动状态读取失败（WmiMonitorID），按全部连接统计' }
+  $hxIds = @()
+  try {
+    foreach ($d in @(Get-40HXDevices)) {
+      if ($d -and $d.InstanceId) { $hxIds += ([string]$d.InstanceId).ToUpperInvariant() }
+    }
+  } catch { }
+  $entries = @()
+  foreach ($c in $conns) {
+    $id = [string]$c.InstanceName
+    if ($active.Count -gt 0 -and $active.ContainsKey($id) -and -not $active[$id]) { continue }
+    if ($null -eq $c.VideoOutputTechnology) { continue }
+    $v = [int64]$c.VideoOutputTechnology
+    $name = switch ($v) {
+      0 { 'VGA' }
+      1 { 'S-Video' }
+      2 { 'Composite' }
+      3 { 'Component' }
+      4 { 'DVI' }
+      5 { 'HDMI' }
+      6 { 'LVDS/eDP' }
+      8 { 'D-Jpn' }
+      9 { 'SDI' }
+      10 { 'DP' }
+      11 { 'eDP(embedded)' }
+      12 { 'UDI' }
+      13 { 'UDI(embedded)' }
+      14 { 'SDTV dongle' }
+      15 { 'Miracast' }
+      16 { 'Indirect' }
+      2147483648 { 'Internal' }
+      -2147483648 { 'Internal' }
+      default { '未知(' + $v + ')' }
+    }
+    $adapter = ''
+    try { $adapter = [string](Get-MonitorAdapterPnpId $id) } catch { }
+    $entries += @{ Name = $name; Adapter = $adapter }
+  }
+  if ($entries.Count -eq 0) { return $link }
+  $selected = $entries
+  $filtered = 0
+  if ($hxIds.Count -gt 0) {
+    $nonHx = @($entries | Where-Object { -not $_.Adapter -or (([string]$_.Adapter).ToUpperInvariant() -notin $hxIds) })
+    if ($nonHx.Count -gt 0) {
+      $selected = $nonHx
+      $filtered = $entries.Count - $nonHx.Count
+    }
+  }
+  $types = @()
+  foreach ($e in $selected) {
+    if ($types -notcontains $e.Name) { $types += $e.Name }
+  }
+  if ($types.Count -eq 0) { return $link }
+  $link.Detected = $true
+  $link.Types = $types
+  $link.Label = ($types -join ' + ')
+  $link.IsDpOnly = (@($types | Where-Object { $_ -ne 'DP' }).Count -eq 0)
+  $unmapped = @($selected | Where-Object { -not $_.Adapter }).Count
+  if ($filtered -gt 0 -and $unmapped -eq 0) { $link.Source = 'non-40hx' }
+  elseif ($filtered -gt 0) { $link.Source = 'partial' }
+  else { $link.Source = 'all' }
+  return $link
+}
+
+function Get-J1DisplayProfile {
+  # 返回 'standard' 或 'dpplus'。只有当前主板链路不是 DP 时才问用户一次。
+  # 原理：DP++ 被动转接头让 DP 口以 HDMI 信号工作，Windows 通常把它报告为 HDMI/DVI，
+  # 因此“报告 DP”可按标准 V19 处理；但驱动也可能误报，保留切换脚本纠正。
+  param($Link)
+  $scopeText = if ($Link -and [string]$Link.Source -eq 'non-40hx') { '（仅统计非 40HX 显示器）' }
+    elseif ($Link -and [string]$Link.Source -eq 'partial') { '（有显示器无法识别所属显示卡，按全部活动链路初判）' }
+    else { '' }
+  if ($Link -and $Link.Note) { Say ('  ' + $Link.Note) 'Gray' }
+  if ($Link -and $Link.IsDpOnly) {
+    Say ('  检测到当前显示链路为 ' + $Link.Label + $scopeText + '：按标准 V19 处理（DP 直连 / 有源转换器）') 'Gray'
+    Say '  如果之后 40HX 接显示器无画面，运行 维护工具\切换DP接口有源或无源模式.cmd 切到 J1 DP++。' 'Gray'
+    return 'standard'
+  }
+  $why = if ($Link -and $Link.Detected) {
+    $hasDp = (@($Link.Types | Where-Object { $_ -eq 'DP' }).Count -gt 0)
+    'Windows 报告当前显示链路为 ' + $Link.Label + $(if ($hasDp) { '（不是全部为 DP）' } else { '（不是 DP）' })
+  } else { '没检测到当前活动显示器接口（可能未接显示器）' + $(if ($Link -and $Link.Error) { '：' + [string]$Link.Error } else { '' }) }
+  Ln ''
+  Say ($why + '。物理上可能是显示卡/主板的 HDMI 直连，也可能是 DP 口经无源 DP→HDMI 转接头；Windows 分不清，需确认一次：') 'White'
+  if ($scopeText) { Ln ('  ' + $scopeText) 'Gray' }
+  Ln '  之后把显示器接到 40HX 的 J1 时，用哪种接法？' 'White'
+  Ln '    1 = 无源/被动式 DP→HDMI 转接头或线（无芯片；通常无 USB 供电）→ J1 DP++' 'Gray'
+  Ln '    2 = DP 直连 / 有源（带芯片）转换器 / J5 / 不确定 → 标准 V19（默认）' 'Gray'
+  for ($try = 1; $try -le 3; $try++) {
+    $ans = Read-Host '  输入 1 或 2（直接回车 = 2 标准 V19）'
+    if ([string]::IsNullOrWhiteSpace($ans)) { return 'standard' }
+    $a = $ans.Trim()
+    if ($a -eq '1') { return 'dpplus' }
+    if ($a -eq '2') { return 'standard' }
+    Wr ('只认 1 或 2（收到: ' + $ans + '）')
+  }
+  Info '连续 3 次未选择：按标准 V19 处理；如之后无画面可用 维护工具\切换DP接口有源或无源模式.cmd 切换'
+  return 'standard'
+}
+
+function Test-UnlockTuiAvailable {
+  try {
+    if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { return $false }
+    return $true
+  } catch { return $false }
+}
+
+function Read-UnlockKey {
+  try {
+    $keyInfo = [Console]::ReadKey($true)
+    if ($null -eq $keyInfo) { return $null }
+    return [string]$keyInfo.Key
+  } catch { return $null }
+}
+
+$script:TuiFrameScreen = ''
+$script:TuiFrameRows = 0
+$script:TuiFrameWidth = 0
+$script:TuiFrameHeight = 0
+
+function Get-UnlockTuiConsoleSize {
+  try {
+    if ([Console]::IsOutputRedirected) { return $null }
+    $w = [int][Console]::WindowWidth
+    $h = [int][Console]::WindowHeight
+    if ($w -lt 1 -or $h -lt 1) { return $null }
+    return @{ Width = $w; Height = $h }
+  } catch { return $null }
+}
+
+function Set-UnlockTuiCursorHome {
+  try { [Console]::SetCursorPosition(0, 0); return $true } catch { return $false }
+}
+
+function Get-UnlockTuiCursorLeft {
+  try { return [int][Console]::CursorLeft } catch { return -1 }
+}
+
+function Write-UnlockTuiLine {
+  param([string]$Text, [string]$Color, [int]$FillWidth)
+  Write-Host $Text -NoNewline -ForegroundColor $Color
+  $left = Get-UnlockTuiCursorLeft
+  $pad = if ($left -ge 0) { $FillWidth - $left } else { $FillWidth - $Text.Length }
+  if ($pad -gt 0) { Write-Host (' ' * $pad) -NoNewline -ForegroundColor $Color }
+  Write-Host ''
+}
+
+function Show-UnlockTuiFrame {
+  param([string]$ScreenKey, [object[]]$Lines = @())
+  $size = Get-UnlockTuiConsoleSize
+  if (-not $size) {
+    foreach ($line in @($Lines)) {
+      $text = if ($null -ne $line.Text) { [string]$line.Text } else { '' }
+      $color = if ($line.Color) { [string]$line.Color } else { 'Gray' }
+      Write-Host $text -ForegroundColor $color
+    }
+    return
+  }
+
+  $width = [int]$size.Width
+  $height = [int]$size.Height
+  $maxWidth = [Math]::Max(1, $width - 1)
+  $visibleRows = [Math]::Max(1, $height - 1)
+  $needClear = ($script:TuiFrameScreen -ne $ScreenKey) -or ($script:TuiFrameWidth -ne $width) -or ($script:TuiFrameHeight -ne $height)
+  if ($needClear) {
+    # 仅在进入界面或窗口尺寸变化时清屏；按键重绘在位覆盖，避免闪烁
+    try { Clear-Host } catch { }
+    [void](Set-UnlockTuiCursorHome)
+    $script:TuiFrameScreen = $ScreenKey
+    $script:TuiFrameWidth = $width
+    $script:TuiFrameHeight = $height
+    $script:TuiFrameRows = 0
+  } elseif (-not (Set-UnlockTuiCursorHome)) {
+    try { Clear-Host } catch { }
+    [void](Set-UnlockTuiCursorHome)
+    $script:TuiFrameRows = 0
+  }
+
+  $frameLines = @($Lines)
+  if ($frameLines.Count -gt $visibleRows) {
+    $frameLines = @($frameLines[0..($visibleRows - 1)])
+  }
+  foreach ($line in $frameLines) {
+    $text = if ($null -ne $line.Text) { [string]$line.Text } else { '' }
+    $color = if ($line.Color) { [string]$line.Color } else { 'Gray' }
+    Write-UnlockTuiLine -Text $text -Color $color -FillWidth $maxWidth
+  }
+  for ($row = $frameLines.Count; $row -lt $script:TuiFrameRows; $row++) {
+    Write-UnlockTuiLine -Text '' -Color 'Gray' -FillWidth $maxWidth
+  }
+  $script:TuiFrameRows = $frameLines.Count
+}
+
+function Get-UnlockRouteChoices {
+  return @(
+    @{
+      Key = 'native'
+      Title = '1F0B 魔改驱动（原生）'
+      Desc = @(
+        '保持 1F0B，不换显卡型号。',
+        '需要本机已装或准备好 1F0B 魔改驱动。'
+      )
+    },
+    @{
+      Key = 'official'
+      Title = '官方驱动（DEVID 换 ID）'
+      Desc = @(
+        '改为 1F07/1F06；冷启动后装官方 NVIDIA 驱动。',
+        '首次部署若是 1F0B：自动卸载本机 NVIDIA 显示驱动（不重启）。'
+      )
+    }
+  )
+}
+
+function Show-RouteChoiceTuiScreen {
+  param($Routes, [int]$Focus, [int]$Selected, [string]$Notice = '')
+  $lines = @(
+    @{ Text = ''; Color = 'Gray' },
+    @{ Text = '40HX 一键解锁 · 首次部署'; Color = 'Cyan' },
+    @{ Text = ''; Color = 'Gray' },
+    @{ Text = '选择解锁路线（先用空格选中，再按 Enter）'; Color = 'White' },
+    @{ Text = ''; Color = 'Gray' }
+  )
+  for ($i = 0; $i -lt $Routes.Count; $i++) {
+    $route = $Routes[$i]
+    $mark = if ($Selected -eq $i) { '(x)' } else { '( )' }
+    $prefix = if ($Focus -eq $i) { '>' } else { ' ' }
+    $titleColor = if ($Focus -eq $i) { 'Cyan' } elseif ($Selected -eq $i) { 'Green' } else { 'White' }
+    $lines += @{ Text = ('  ' + $prefix + ' ' + $mark + ' ' + [string]($route.Title)); Color = $titleColor }
+    foreach ($line in @($route.Desc)) {
+      $lines += @{ Text = ('        ' + [string]$line); Color = 'DarkGray' }
+    }
+    $lines += @{ Text = ''; Color = 'Gray' }
+  }
+  $lines += @{ Text = '↑↓ 移动   空格 选择路线   Enter 下一步   Esc 退出'; Color = 'Yellow' }
+  if ($Notice) { $lines += @{ Text = ('  ' + $Notice); Color = 'Yellow' } }
+  Show-UnlockTuiFrame -ScreenKey 'route' -Lines $lines
+}
+
+function Read-RouteChoiceTui {
+  $routes = @(Get-UnlockRouteChoices)
+  $script:TuiFrameScreen = ''
+  $focus = 0
+  $selected = -1
+  $notice = ''
+  while ($true) {
+    Show-RouteChoiceTuiScreen -Routes $routes -Focus $focus -Selected $selected -Notice $notice
+    $key = Read-UnlockKey
+    if ($null -eq $key) { return $null }
+    $notice = ''
+    switch ($key) {
+      'UpArrow' { $focus = ($focus - 1 + $routes.Count) % $routes.Count }
+      'DownArrow' { $focus = ($focus + 1) % $routes.Count }
+      'Spacebar' { $selected = $focus }
+      'Enter' {
+        if ($selected -ge 0) { return [string]($routes[$selected].Key) }
+        $notice = '请先按空格选择一条路线'
+      }
+      'Escape' { return $null }
+      default { }
+    }
+  }
+}
+
+function Get-UnlockTuiDetectionLines {
+  param($Link, [bool]$DisplaySelected)
+  $scope = ''
+  if ($Link -and [string]$Link.Source -eq 'non-40hx') { $scope = '（仅统计非 40HX 显示器）' }
+  elseif ($Link -and [string]$Link.Source -eq 'partial') { $scope = '（部分显示器无法识别显示卡）' }
+  $lines = @()
+  if ($Link -and $Link.IsDpOnly) {
+    $lines += ('检测：当前显示链路为 DP' + $scope)
+    $lines += '自动按标准 V19；J1 无源转接头项无需勾选。'
+    return $lines
+  }
+  if ($Link -and $Link.Detected) {
+    $hasDp = @($Link.Types | Where-Object { $_ -eq 'DP' }).Count -gt 0
+    $notText = if ($hasDp) { '（非全部 DP）' } else { '（不是 DP）' }
+    $lines += ('检测：Windows 报告 ' + [string]$Link.Label + $scope + $notText)
+  } elseif ($Link -and $Link.Error) {
+    $lines += '检测：显示接口读取失败，无法判断当前链路。'
+  } else {
+    $lines += '检测：没读到当前活动显示器接口。'
+  }
+  if ($DisplaySelected) {
+    $lines += '如 J1 用无源 DP→HDMI 转接头，请勾选下一项；否则保持标准 V19。'
+  } else {
+    $lines += '勾选“显示输出”后可选择 J1 接法。'
+  }
+  return $lines
+}
+
+function Get-UnlockTuiSummary {
+  param($State, $Link)
+  $isDp = [bool]($Link -and $Link.IsDpOnly)
+  $pcie = if ($State.Gen3) { 'Gen3（快）' } else { 'Gen2（更稳）' }
+  $rebar = if ($State.Rebar) { '开启' } else { '关闭' }
+  $display = '关闭'
+  if ($State.Display) {
+    if ($isDp -or -not $State.DpPlus) { $display = '开启（标准 V19）' } else { $display = '开启（J1 DP++/被动转接头）' }
+  }
+  return ('已选：' + $pcie + ' · 显存窗口（ReBAR）' + $rebar + ' · 显示输出' + $display)
+}
+
+function Show-UnlockOptionsTuiScreen {
+  param([string]$RouteTitle, [bool]$RecommendRebar, [string]$AutoRebarWhy, $State, $Link, [int]$Focus)
+  $isDp = [bool]($Link -and $Link.IsDpOnly)
+  $canDp = [bool]$State.Display -and -not $isDp
+  $lines = @(
+    @{ Text = ''; Color = 'Gray' },
+    @{ Text = ('40HX 一键解锁 · 首次部署（' + $RouteTitle + '）'); Color = 'Cyan' },
+    @{ Text = '第 1/2 步 · 勾选要解锁的项目'; Color = 'White' },
+    @{ Text = ''; Color = 'Gray' },
+    @{ Text = '  [x] 算力 + 光追 + 开核 SM（固定；EFI 一体解锁，不能取消）'; Color = 'Green' },
+    @{ Text = ('  体检建议：ReBAR ' + $(if ($RecommendRebar) { '开启' } else { '关闭' }) + ' — ' + $AutoRebarWhy); Color = 'DarkGray' },
+    @{ Text = ''; Color = 'Gray' }
+  )
+  $marks = @(' ', ' ', ' ', ' ')
+  $colors = @('White', 'White', 'White', 'White')
+  if ($Focus -ge 0 -and $Focus -lt 4) {
+    $marks[$Focus] = '>'
+    $colors[$Focus] = 'Cyan'
+  }
+  if (-not $canDp) { $colors[3] = 'DarkGray' }
+  $lines += @{ Text = ('  ' + $marks[0] + ' [' + $(if ($State.Gen3) { 'x' } else { ' ' }) + '] PCIe 高速 Gen3（不勾 = Gen2-only，更稳）'); Color = $colors[0] }
+  $lines += @{ Text = ('  ' + $marks[1] + ' [' + $(if ($State.Rebar) { 'x' } else { ' ' }) + '] 显存窗口 ReBAR 8 GiB'); Color = $colors[1] }
+  $lines += @{ Text = ('  ' + $marks[2] + ' [' + $(if ($State.Display) { 'x' } else { ' ' }) + '] 显示输出 DP / DVI（收尾时启用；会关闭 GSP）'); Color = $colors[2] }
+  foreach ($line in @(Get-UnlockTuiDetectionLines -Link $Link -DisplaySelected ([bool]$State.Display))) {
+    $lines += @{ Text = ('    ' + [string]$line); Color = 'DarkGray' }
+  }
+  $dpMark = if ($canDp -and $Focus -eq 3) { '>' } else { ' ' }
+  $lines += @{ Text = ('  ' + $dpMark + ' [' + $(if ($canDp -and $State.DpPlus) { 'x' } else { ' ' }) + '] J1 用无源 DP→HDMI 转接头（J1 DP++；不勾 = 标准 V19）'); Color = $colors[3] }
+  $lines += @{ Text = ''; Color = 'Gray' }
+  $lines += @{ Text = ('  ' + (Get-UnlockTuiSummary -State $State -Link $Link)); Color = 'White' }
+  $lines += @{ Text = ''; Color = 'Gray' }
+  $lines += @{ Text = '↑↓ 移动   空格 勾选   Enter 下一步   Esc 退出'; Color = 'Yellow' }
+  Show-UnlockTuiFrame -ScreenKey 'menu' -Lines $lines
+}
+
+function Show-UnlockConfirmTuiScreen {
+  param([string]$RouteTitle, [string]$Summary, [int]$Focus)
+  $lines = @(
+    @{ Text = ''; Color = 'Gray' },
+    @{ Text = ('40HX 一键解锁 · 首次部署（' + $RouteTitle + '）'); Color = 'Cyan' },
+    @{ Text = '第 2/2 步 · 确认开始'; Color = 'White' },
+    @{ Text = ''; Color = 'Gray' },
+    @{ Text = ('  ' + $Summary); Color = 'White' },
+    @{ Text = '  确认后将写入 EFI/DEVID/ReBAR 基础配置；随后按提示冷启动、装驱动，再次运行入口完成收尾（PCIe 策略/显示）。'; Color = 'DarkGray' },
+    @{ Text = ''; Color = 'Gray' },
+    @{ Text = ('  ' + $(if ($Focus -eq 0) { '>' } else { ' ' }) + ' 开始解锁'); Color = $(if ($Focus -eq 0) { 'Cyan' } else { 'White' }) },
+    @{ Text = ('  ' + $(if ($Focus -eq 1) { '>' } else { ' ' }) + ' 返回上一步'); Color = $(if ($Focus -eq 1) { 'Cyan' } else { 'White' }) },
+    @{ Text = ''; Color = 'Gray' },
+    @{ Text = '↑↓ 选择   Enter/空格 确认   Esc 返回上一步'; Color = 'Yellow' }
+  )
+  Show-UnlockTuiFrame -ScreenKey 'menu' -Lines $lines
+}
+
+function Read-UnlockChoiceTui {
+  param([string]$RouteTitle, [bool]$InitialGen3, [bool]$InitialRebar, [string]$AutoRebarWhy, $Link)
+  $state = @{ Gen3 = [bool]$InitialGen3; Rebar = [bool]$InitialRebar; Display = $false; DpPlus = $false }
+  $focus = 0
+  $script:TuiFrameScreen = ''
+  while ($true) {
+    $isDp = [bool]($Link -and $Link.IsDpOnly)
+    $canDp = [bool]$state.Display -and -not $isDp
+    if ($focus -eq 3 -and -not $canDp) { $focus = 2 }
+    Show-UnlockOptionsTuiScreen -RouteTitle $RouteTitle -RecommendRebar $InitialRebar -AutoRebarWhy $AutoRebarWhy -State $state -Link $Link -Focus $focus
+    $key = Read-UnlockKey
+    if ($null -eq $key) { return $null }
+    $enabled = @($true, $true, $true, $canDp)
+    switch ($key) {
+      'UpArrow' {
+        for ($n = 1; $n -le 4; $n++) {
+          $i = ($focus - $n + 8) % 4
+          if ($enabled[$i]) { $focus = $i; break }
+        }
+      }
+      'DownArrow' {
+        for ($n = 1; $n -le 4; $n++) {
+          $i = ($focus + $n) % 4
+          if ($enabled[$i]) { $focus = $i; break }
+        }
+      }
+      'Spacebar' {
+        switch ($focus) {
+          0 { $state.Gen3 = -not $state.Gen3 }
+          1 { $state.Rebar = -not $state.Rebar }
+          2 {
+            $state.Display = -not $state.Display
+            if (-not $state.Display) { $state.DpPlus = $false }
+          }
+          3 { if ($canDp) { $state.DpPlus = -not $state.DpPlus } }
+        }
+      }
+      'Enter' {
+        $confirmFocus = 0
+        :confirmLoop while ($true) {
+          $summary = Get-UnlockTuiSummary -State $state -Link $Link
+          Show-UnlockConfirmTuiScreen -RouteTitle $RouteTitle -Summary $summary -Focus $confirmFocus
+          $key2 = Read-UnlockKey
+          if ($null -eq $key2) { return $null }
+          switch ($key2) {
+            'UpArrow' { $confirmFocus = ($confirmFocus - 1 + 2) % 2 }
+            'DownArrow' { $confirmFocus = ($confirmFocus + 1) % 2 }
+            'LeftArrow' { $confirmFocus = 1 }
+            'RightArrow' { $confirmFocus = 0 }
+            'Escape' { break confirmLoop }
+            'Enter' {
+              if ($confirmFocus -eq 0) {
+                $displayProfile = 'standard'
+                if ($state.Display -and -not $isDp -and $state.DpPlus) { $displayProfile = 'dpplus' }
+                return @{ Gen3 = [bool]$state.Gen3; Rebar = [bool]$state.Rebar; Display = [bool]$state.Display; Profile = $displayProfile }
+              }
+              break confirmLoop
+            }
+            'Spacebar' {
+              if ($confirmFocus -eq 0) {
+                $displayProfile = 'standard'
+                if ($state.Display -and -not $isDp -and $state.DpPlus) { $displayProfile = 'dpplus' }
+                return @{ Gen3 = [bool]$state.Gen3; Rebar = [bool]$state.Rebar; Display = [bool]$state.Display; Profile = $displayProfile }
+              }
+              break confirmLoop
+            }
+            default { }
+          }
+        }
+      }
+      'Escape' { return $null }
+      default { }
+    }
+  }
+}
+
+function Resolve-UnlockRouteSelection {
+  $state = Read-UnlockState
+  if ($state -and ([string]$state.route -in @('native', 'official'))) {
+    return @{ Route = [string]$state.route; FromState = $true; Canceled = $false; Error = '' }
+  }
+  if (-not (Test-UnlockTuiAvailable)) {
+    return @{ Route = ''; FromState = $false; Canceled = $false; Error = '当前不是交互式控制台，无法选择解锁路线；请直接运行 ps1 并显式传 -Route native 或 official' }
+  }
+  $picked = Read-RouteChoiceTui
+  if (-not $picked) { return @{ Route = ''; FromState = $false; Canceled = $true; Error = '' } }
+  return @{ Route = $picked; FromState = $false; Canceled = $false; Error = '' }
 }
 
 function Invoke-DisplayEnable {
@@ -2846,6 +3297,7 @@ function Invoke-DisplayEnable {
     if (Test-Path -LiteralPath $rom -PathType Leaf) { $a += @('-VbiosPath', $rom) }
     $a += '-NoPrompt'
   }
+  if ($script:DisplayProfile -eq 'dpplus') { $a += @('-Profile', 'dpplus') }
   Info ('调用显示输出收尾: ' + $ds)
   & $psExe @a
   $code = [int]$LASTEXITCODE
@@ -2871,7 +3323,7 @@ function Invoke-RouteFinish {
   }
   $script:DisplayWanted = $false
   Info '首次部署时选择了不启用显示输出：本次只修 PCIe，不写 DISPLAY.CFG、不关 GSP'
-  Info '以后需要 DP/DVI 输出，运行 显示补丁迁移.cmd（会关闭 GSP）并完全关机再开机'
+  Info '以后需要 DP/DVI 输出，运行 维护工具\重新启用或补做显示输出.cmd（会关闭 GSP）并完全关机再开机'
   return $true
 }
 
@@ -2879,6 +3331,9 @@ function Show-RouteStatus {
   param([string]$R, [string]$Phase, $H, $State)
   Ln ''
   Ln ('当前路线：' + (Get-RouteLabel $R)) 'Cyan'
+  if ($Phase -ne 'done' -and $State -and $State.displayWanted -eq $true) {
+    Ln ('显示输出：启用' + $(if ([string]$State.displayProfile -eq 'dpplus') { '（J1 DP++/被动转接头）' } else { '（标准 V19）' })) 'Gray'
+  }
   if ($Phase -eq 'wait-coldboot') {
     if ($State -and [string]$State.phase -eq 'finish-done') {
       Ln '收尾已完成，但还没冷启动生效：请【完全关机】再开机（不是重启），然后再次运行本入口。'
@@ -2886,7 +3341,7 @@ function Show-RouteStatus {
     } else {
       Ln '部署已完成，但还没冷启动生效：请【完全关机】再开机（不是重启），然后再次运行本入口。'
       if ($R -eq 'official') { Ln '冷启动后 40HX 会变成 1F06/1F07；安装官方 NVIDIA 驱动后再次运行本入口。' }
-      else { Ln '冷启动后确认 1F0B 魔改驱动已安装。' }
+      else { Ln '冷启动后安装/确认 1F0B 魔改驱动。' }
     }
   } elseif ($Phase -eq 'wait-driver') {
     if ($R -eq 'official') {
@@ -2899,11 +3354,121 @@ function Show-RouteStatus {
     }
   } elseif ($Phase -eq 'done') {
     Ln '本入口已完成过收尾（状态文件记录）；本次只读确认，不再改 EFI/驱动/显示。'
-    Ln ('显示选择: ' + $(if ($State -and $State.displayWanted -eq $true) { '启用' } else { '未启用' }) + '；DISPLAY.CFG: ' + $(if ($H.DisplayOn) { '已启用' } else { '未启用' }))
-    Ln '需要重做显示：运行 显示补丁迁移.cmd（会关闭 GSP）；关闭显示：恢复显示设置.cmd；只修 PCIe：恢复GEN2或GEN3.cmd。'
-    Ln '要改变 ReBAR 设置或重新部署：先运行 一键卸载.cmd，完全关机后再运行对应入口。'
+    $stateProfile = if ($State -and [string]$State.displayProfile -eq 'dpplus') { '（J1 DP++）' } else { '' }
+    Ln ('显示选择: ' + $(if ($State -and $State.displayWanted -eq $true) { '启用' + $stateProfile } else { '未启用' }) + '；DISPLAY.CFG: ' + $(if ($H.DisplayOn) { '已启用' } else { '未启用' }))
+    Ln '需要重做显示：运行 维护工具\重新启用或补做显示输出.cmd（会关闭 GSP）；关闭显示：维护工具\关闭显示输出.cmd；只修 PCIe：维护工具\恢复GEN2或GEN3.cmd。'
+    Ln '要改变 ReBAR 设置或重新部署：先运行 维护工具\一键卸载.cmd，完全关机后再运行 一键解锁40HX.bat。'
   }
   Ln ''
+}
+
+function Show-UnlockResultPanel {
+  param(
+    [string]$Headline,
+    [string]$Outcome = 'ok',
+    [object[]]$Tasks = @(),
+    [string[]]$UserActions = @(),
+    [switch]$ClearScreen,
+    [string]$LogPath = ''
+  )
+  if ($ClearScreen) {
+    try { if (-not [Console]::IsOutputRedirected) { Clear-Host } } catch { }
+  }
+  $icon = switch ($Outcome) { 'ok' { '√' } 'warn' { '!' } 'fail' { '×' } default { '√' } }
+  $color = switch ($Outcome) { 'ok' { 'Green' } 'warn' { 'Yellow' } 'fail' { 'Red' } default { 'Green' } }
+  Say ''
+  Say ('=' * 66) 'DarkGray'
+  Say ('  ' + $icon + ' ' + $Headline) $color
+  if (@($Tasks).Count -gt 0) {
+    Say ('-' * 66) 'DarkGray'
+    foreach ($task in @($Tasks)) {
+      $status = [string]$task.Status
+      $tIcon = switch ($status) { 'ok' { '√' } 'warn' { '!' } 'fail' { '×' } 'info' { '·' } default { '√' } }
+      $tColor = switch ($status) { 'ok' { 'Green' } 'warn' { 'Yellow' } 'fail' { 'Red' } 'info' { 'Gray' } default { 'White' } }
+      Say ('  ' + $tIcon + ' ' + [string]$task.Text) $tColor
+      if ($task.Detail) { Say ('      ' + [string]$task.Detail) 'DarkGray' }
+    }
+  }
+  if (@($UserActions).Count -gt 0) {
+    Say ('-' * 66) 'DarkGray'
+    Write-Host '  ★ 接下来你需要做' -ForegroundColor Black -BackgroundColor Yellow
+    Append-Log '  ★ 接下来你需要做'
+    for ($n = 0; $n -lt @($UserActions).Count; $n++) {
+      Say ('    ' + ($n + 1) + '. ' + [string]$UserActions[$n]) 'White'
+    }
+  }
+  if ($LogPath) { Say ('  日志：' + $LogPath) 'DarkGray' }
+  Say ('=' * 66) 'DarkGray'
+  Say ''
+}
+
+function Show-UnlockDeployResult {
+  param([string]$Route, $H, [bool]$RebarSelected)
+  $tasks = @()
+  $warn = $false
+  $tasks += @{ Status = 'ok'; Text = '写引导 + 算力 + 光追 + 开核' }
+  $pcie = if ($script:PcieMode -eq 'gen2') { 'Gen2-only（更稳）' } else { 'Gen3（快）' }
+  $tasks += @{ Status = 'info'; Text = ('PCIe 策略：' + $pcie + '（装好驱动后收尾时配置）') }
+  if ($RebarSelected) { $tasks += @{ Status = 'ok'; Text = '显存窗口 ReBAR 8 GiB' } }
+  if ($Route -eq 'official') {
+    $tasks += @{ Status = 'ok'; Text = '官方驱动 DEVID 换 ID' }
+  } elseif ($H -and $H.IsSwapped) {
+    $tasks += @{ Status = 'ok'; Text = '关闭 DEVID，回到原生 1F0B' }
+  } else {
+    $tasks += @{ Status = 'ok'; Text = '原生 1F0B 保持' }
+  }
+  if ($script:AutoRemoveDriver) {
+    if ($script:DriverRemovalFailed) {
+      $warn = $true
+      $tasks += @{ Status = 'warn'; Text = '旧 NVIDIA 显示驱动未完全卸载'; Detail = '可继续流程；开机后若仍显示旧驱动，先用 DDU 清理再装官方驱动。' }
+    } elseif ($script:DriverRemovalPending) {
+      $warn = $true
+      $tasks += @{ Status = 'warn'; Text = '旧 NVIDIA 显示驱动卸载已提交'; Detail = '可能需下次开机完成；开机后仍能看到 40HX 驱动时用 DDU 兜底。' }
+    } elseif (-not $script:DriverRemovalNoop) {
+      $tasks += @{ Status = 'ok'; Text = '已自动卸载本机 NVIDIA 显示驱动（不需要 DDU）' }
+    }
+  }
+  if ($script:ReBarForceUsed) {
+    $warn = $true
+    $tasks += @{ Status = 'warn'; Text = 'ReBAR 已按 FORCE 继续'; Detail = ('前提未完全确认：' + [string]$script:ReBarForceReason) }
+  }
+  $displayLabel = if ($script:DisplayProfile -eq 'dpplus') { 'J1 DP++/被动转接头' } else { '标准 V19' }
+  $finishNote = '（收尾时配置 PCIe 策略' + $(if ($script:DisplayWanted) { ' + 启用显示：' + $displayLabel } else { '' }) + '）'
+  $actions = @()
+  $actions += '完全关机再开机（不是重启；最好断电 10 秒）'
+  if ($Route -eq 'official') {
+    if ($script:DriverRemovalFailed -or $script:DriverRemovalPending) {
+      $actions += '冷启动后先用 DDU 清理旧 NVIDIA 驱动，再装官方 NVIDIA 驱动'
+    } else {
+      $actions += '冷启动后安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）'
+    }
+  } elseif ($H -and $H.IsSwapped) {
+    $actions += '冷启动后确认设备回到 1F0B，并装好 1F0B 魔改驱动'
+  } else {
+    $actions += '冷启动后安装/确认 1F0B 魔改驱动'
+  }
+  $actions += ('再次双击 一键解锁40HX.bat → 自动收尾' + $finishNote)
+  $outcome = if ($warn) { 'warn' } else { 'ok' }
+  $headline = if ($warn) { '首次部署完成（有注意项）' } else { '首次部署完成' }
+  Show-UnlockResultPanel -Headline $headline -Outcome $outcome -Tasks $tasks -UserActions $actions -ClearScreen -LogPath $script:LogPath
+}
+
+function Show-UnlockFinishResult {
+  param([string]$Route)
+  $tasks = @()
+  $pcie = if ($script:PcieMode -eq 'gen2') { 'Gen2-only（更稳）' } else { 'Gen3（快）' }
+  $tasks += @{ Status = 'ok'; Text = ('PCIe 修复：' + $pcie) }
+  if ($script:DisplayWanted) {
+    $displayLabel = if ($script:DisplayProfile -eq 'dpplus') { 'J1 DP++/被动转接头' } else { '标准 V19' }
+    $tasks += @{ Status = 'ok'; Text = ('显示输出启用：' + $displayLabel + '（GSP 已关闭）') }
+  }
+  $tasks += @{ Status = 'ok'; Text = '收尾状态已保存' }
+  $actions = @(
+    '完全关机再开机（不是重启）',
+    '登录后等待约 15 秒',
+    '双击 解锁状态检查.bat 确认结果'
+  )
+  Show-UnlockResultPanel -Headline '自动收尾完成' -Outcome 'ok' -Tasks $tasks -UserActions $actions -ClearScreen -LogPath $script:LogPath
 }
 
 function Show-RouteNextSteps {
@@ -2913,7 +3478,7 @@ function Show-RouteNextSteps {
   if ($Stage -eq 'deploy') {
     Ln '  1. 必须【完全关机】再开机（不是重启）；最好拔电 10 秒。'
     if ($R -eq 'native') {
-      Ln '  2. 确认 1F0B 魔改驱动已安装；进入 Windows 等待约 15 秒后，再次双击本入口。'
+      Ln '  2. 安装/确认 1F0B 魔改驱动；进入 Windows 等待约 15 秒后，再次双击本入口。'
     } else {
       Ln '  2. 冷启动后 40HX 变 1F06/1F07、状态码 28 属正常；直接安装官方 NVIDIA 驱动（RTX 2070 / RTX 2060 SUPER）。'
       if ($script:DriverRemovalFailed) {
@@ -2928,13 +3493,14 @@ function Show-RouteNextSteps {
       Ln '  3. 官方驱动装好（状态码 0、设备名正常）后，再次双击本入口。'
     }
     Ln '  再次运行本入口会自动收尾（PCIe 策略 + 按首次选择启用显示）；不需要另外找收尾脚本。'
-    Ln ('  首次显示输出选择：' + $(if ($script:DisplayWanted) { '启用（收尾时生效；启用时会关闭 GSP）' } else { '不启用' }))
-    Ln '  回滚/卸载：一键卸载.cmd；只修 PCIe：恢复GEN2或GEN3.cmd'
+    $dpNote = if ($script:DisplayProfile -eq 'dpplus') { '；J1 DP++/被动转接头' } else { '' }
+    Ln ('  首次显示输出选择：' + $(if ($script:DisplayWanted) { '启用（收尾时生效；启用时会关闭 GSP）' + $dpNote } else { '不启用' }))
+    Ln '  回滚/卸载：维护工具\一键卸载.cmd；只修 PCIe：维护工具\恢复GEN2或GEN3.cmd'
   } elseif ($Stage -eq 'finish') {
     Ln '  1. 必须【完全关机】再开机（不是重启）；登录后等待约 15 秒。'
     Ln '  2. 双击 解锁状态检查.bat 确认结果。'
-    if ($script:DisplayWanted) { Ln '  3. 显示输出已启用（会关闭 GSP）；需要关闭运行 恢复显示设置.cmd。' }
-    else { Ln '  3. 显示输出未启用；以后需要 DP/DVI 输出时运行 显示补丁迁移.cmd。' }
+    if ($script:DisplayWanted) { Ln ('  3. 显示输出已启用' + $(if ($script:DisplayProfile -eq 'dpplus') { '（J1 DP++/被动转接头）' } else { '（标准 V19）' }) + '（会关闭 GSP）；需要关闭运行 维护工具\关闭显示输出.cmd。') }
+    else { Ln '  3. 显示输出未启用；以后需要 DP/DVI 输出时运行 维护工具\重新启用或补做显示输出.cmd。' }
     Ln '  ReBAR 只在首次部署时写入，本次收尾不改 ReBAR。'
   }
   Ln ('  本次日志: ' + $script:LogPath)
@@ -2960,17 +3526,19 @@ function Write-RouteNextFile {
         }
         $lines += '2. 官方驱动装好（状态码 0、设备名正常）后，再次双击本入口：会自动收尾（PCIe 策略 + 按首次选择启用显示）。'
       } else {
-        $lines += '1. 冷启动后确认 1F0B 魔改驱动已安装。'
+        $lines += '1. 冷启动后安装/确认 1F0B 魔改驱动。'
         $lines += '2. 进入 Windows 等待约 15 秒后，再次双击本入口：会自动收尾（PCIe 策略 + 按首次选择启用显示）。'
       }
-      $lines += ('3. 首次显示输出选择：' + $(if ($script:DisplayWanted) { '启用（收尾时写入，启用时会关闭 GSP）' } else { '不启用' }))
-      $lines += '4. 回滚/卸载：一键卸载.cmd；只修 PCIe：恢复GEN2或GEN3.cmd'
+      $dpNoteFile = if ($script:DisplayProfile -eq 'dpplus') { '；J1 DP++/被动转接头' } else { '' }
+      $lines += ('3. 首次显示输出选择：' + $(if ($script:DisplayWanted) { '启用（收尾时写入，启用时会关闭 GSP）' + $dpNoteFile } else { '不启用' }))
+      $lines += '4. 回滚/卸载：维护工具\一键卸载.cmd；只修 PCIe：维护工具\恢复GEN2或GEN3.cmd'
     } else {
       $lines += ('CMP 40HX 自动收尾完成 —— ' + (Get-RouteLabel $R) + '（' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '）')
       $lines += ''
       $lines += '★ 必须【完全关机】再开机（不是重启）；登录后等待约 15 秒。'
       $lines += '然后双击 解锁状态检查.bat 确认结果。'
-      $lines += ('显示输出：' + $(if ($script:DisplayWanted) { '已启用（会关闭 GSP）；关闭显示用 恢复显示设置.cmd' } else { '未启用；需要时运行 显示补丁迁移.cmd' }))
+      $finishProfile = if ($script:DisplayProfile -eq 'dpplus') { '；J1 DP++/被动转接头' } else { '；标准 V19' }
+      $lines += ('显示输出：' + $(if ($script:DisplayWanted) { '已启用（会关闭 GSP）' + $finishProfile + '；关闭显示用 维护工具\关闭显示输出.cmd' } else { '未启用；需要时运行 维护工具\重新启用或补做显示输出.cmd' }))
       $lines += 'ReBAR 只在首次部署时写入，本次收尾未改 ReBAR。'
     }
     $lines += ('本次日志：' + $script:LogPath)
@@ -3033,7 +3601,7 @@ if ($Choice -eq 'check') {
     $adv = Get-Advice $H
     Ln ('★ 建议: ' + $adv.Why) 'Cyan'
   } else {
-    Ln '★ 下一步: 双击对应的一键解锁入口 .bat（会自动提权）进行安装/修复。' 'Cyan'
+    Ln '★ 下一步: 双击 一键解锁40HX.bat（会自动提权）进行安装/修复。' 'Cyan'
   }
   Ln '  （体检只读，不碰硬件；本入口只做状态检查）'
   Set-Rc 0 'check-only'
@@ -3041,7 +3609,7 @@ if ($Choice -eq 'check') {
 }
 
 if (-not (Test-Admin)) {
-  Bad '必须管理员运行（双击对应的一键解锁入口 .bat 会自动提权）'
+  Bad '必须管理员运行（双击 一键解锁40HX.bat 会自动提权）'
   Set-Rc 2 'not-admin'
   exit 2
 }
@@ -3052,9 +3620,29 @@ Show-SetupHints $H
 Show-Verdict $H
 $residueScan = Get-ResidueScan $H
 Show-ResidueScan $residueScan
+if ($PickRoute -and $Route -eq 'auto' -and $Choice -in @('1','2','3','4','5','menu')) {
+  $routePick = Resolve-UnlockRouteSelection
+  if ($routePick.Error) {
+    Bad $routePick.Error
+    Set-Rc 2 'need-route'
+    exit 2
+  }
+  if ($routePick.Canceled) {
+    Ln ''
+    Ln '已停下，什么都没改。' 'Yellow'
+    Set-Rc 0 'user-abort'
+    exit 0
+  }
+  $Route = [string]$routePick.Route
+  if ($routePick.FromState) {
+    Info ('检测到已部署路线：' + (Get-RouteLabel $Route) + '；本次自动沿用（要换路线请先运行 一键卸载）')
+  } else {
+    Info ('解锁路线：' + (Get-RouteLabel $Route))
+  }
+}
 if ($Route -eq 'auto') {
   if ($Choice -in @('1','2','4','5','menu')) {
-    Bad '请使用两个一键解锁入口之一：一键解锁40HX（原生DEVID-装魔改驱动）.bat / 一键解锁40HX（改DEVID-官方驱动）.bat'
+    Bad '请使用 一键解锁40HX.bat（会自动选择或沿用路线），或直接传 -Route native / official'
     Set-Rc 2 'need-route'
     exit 2
   }
@@ -3089,7 +3677,7 @@ if ($Route -ne 'auto') {
   }
   if ($switchGuard.Block) {
     Bad $switchGuard.Msg
-    Ln '  跨路线不会自动重写：一次开机只走一条路线。请先运行 一键卸载.cmd，再【完全关机】后开机，然后重新双击当前入口。' 'Yellow'
+    Ln '  跨路线不会自动重写：一次开机只走一条路线。请先运行 维护工具\一键卸载.cmd，再【完全关机】后开机，然后重新双击当前入口。' 'Yellow'
     Ln '  （高级维护才可使用 ps1 的 -AllowRouteSwitch；入口 .bat 不提供这个开关。）' 'Gray'
     Set-Rc 1 $switchGuard.Code
     exit 1
@@ -3106,14 +3694,18 @@ if ($Route -ne 'auto') {
       $autoOk = Remove-LegacyReBarEntries
       if ($autoOk) { $autoOk = Remove-LegacyTasks }
       if (-not $autoOk) {
-        Bad '收尾前清理旧自研任务/启动项失败；本次未继续收尾。请先查看上面的失败行，必要时运行 一键卸载.cmd 后完全关机重装。'
+        Bad '收尾前清理旧自研任务/启动项失败；本次未继续收尾。请先查看上面的失败行，必要时运行 维护工具\一键卸载.cmd 后完全关机重装。'
         Set-Rc 1 'residue-clean-failed'
         exit 1
       }
       if (-not $DryRun) { Info '收尾前已清理旧自研任务/启动项' }
     }
     $script:DisplayWanted = $false
-    if ($script:UnlockState -and [string]$script:UnlockState.route -eq $Route -and $script:UnlockState.displayWanted -eq $true) { $script:DisplayWanted = $true }
+    $script:DisplayProfile = 'standard'
+    if ($script:UnlockState -and [string]$script:UnlockState.route -eq $Route -and $script:UnlockState.displayWanted -eq $true) {
+      $script:DisplayWanted = $true
+      if ([string]$script:UnlockState.displayProfile -eq 'dpplus') { $script:DisplayProfile = 'dpplus' }
+    }
     if (-not (Invoke-RouteFinish $H $Route)) {
       Set-Rc 1 'finish-failed'
       exit 1
@@ -3126,6 +3718,7 @@ if ($Route -ne 'auto') {
         pcieMode = $script:PcieMode
         displayWanted = [bool]$script:DisplayWanted
         displayEnabled = [bool]$script:DisplayWanted
+        displayProfile = [string]$script:DisplayProfile
         phase = 'finish-done'
         devId = $H.DevId
         bootTime = [string]$H.BootTime
@@ -3143,9 +3736,13 @@ if ($Route -ne 'auto') {
       }
       Write-RouteNextFile $Route 'finish' $H
     }
-    Show-RouteNextSteps $Route 'finish' $H
-    Ln ''
-    Ln ('日志: ' + $script:LogPath) 'Cyan'
+    if ($DryRun) {
+      Show-RouteNextSteps $Route 'finish' $H
+      Ln ''
+      Ln ('日志: ' + $script:LogPath) 'Cyan'
+    } else {
+      Show-UnlockFinishResult -Route $Route
+    }
     Set-Rc 0 'finish-done'
     exit 0
   }
@@ -3156,7 +3753,7 @@ if ($Route -ne 'auto') {
   }
 
   if ($Choice -notin @('1','2','3','4','menu')) {
-    Bad ('本入口只接受选项 1-4（1 = Gen3+ReBAR，2 = Gen3，3 = Gen2-only+ReBAR，4 = Gen2-only），收到: ' + $Choice)
+    Bad ('本入口的高级参数只接受 -Choice 1-4（1 = Gen3+ReBAR，2 = Gen3，3 = Gen2-only+ReBAR，4 = Gen2-only），收到: ' + $Choice)
     Set-Rc 2 'bad-choice'
     exit 2
   }
@@ -3174,40 +3771,86 @@ if ($Route -ne 'auto') {
   $script:AutoRemoveDriver = [bool](Test-AutoDriverRemoval $H $Route -Skip:$SkipDriverRemoval)
   $rebarRecommend = if ($H.Bar1 -eq 8192 -or $H.Above4G.State -eq 'yes') { '1' } else { '2' }
   $routeChoiceNo = ''
+  $autoRebar = ($rebarRecommend -eq '1')
+  $autoRebarWhy = if ($autoRebar) {
+    if ($H.Above4G.State -eq 'yes') { '系统已开启 Above 4G' }
+    elseif ($H.Bar1 -eq 8192) { '当前已启用 8 GB 显存窗口' }
+    else { '按推荐开启' }
+  } else { '未检测到 Above 4G 窗口' }
+  $displayPreset = $false
+  $tuiConfirmed = $false
   if ($Choice -eq 'menu') {
     if ($Yes) { $routeChoiceNo = $rebarRecommend }
     else {
+      $selGen3 = $true
+      $selRebar = $autoRebar
+      $selDisplay = $false
+      $useTui = ($Display -eq 'ask') -and (Test-UnlockTuiAvailable)
+      if ($useTui) {
+        $tuiLink = Get-HostDisplayLink
+        $tuiResult = Read-UnlockChoiceTui -RouteTitle $routeTitle -InitialGen3 $true -InitialRebar $autoRebar -AutoRebarWhy $autoRebarWhy -Link $tuiLink
+        if (-not $tuiResult) {
+          Ln ''
+          Ln '已停下，什么都没改。' 'Yellow'
+          Set-Rc 0 'user-abort'
+          exit 0
+        }
+        $selGen3 = [bool]$tuiResult.Gen3
+        $selRebar = [bool]$tuiResult.Rebar
+        $selDisplay = [bool]$tuiResult.Display
+        if ($selGen3) { if ($selRebar) { $routeChoiceNo = '1' } else { $routeChoiceNo = '2' } }
+        else { if ($selRebar) { $routeChoiceNo = '3' } else { $routeChoiceNo = '4' } }
+        $script:DisplayWanted = $selDisplay
+        $displayPreset = $true
+        if ($selDisplay) {
+          $script:DisplayProfile = if ([string]$tuiResult.Profile -eq 'dpplus') { 'dpplus' } else { 'standard' }
+          $tuiScope = if ($tuiLink -and [string]$tuiLink.Source -eq 'non-40hx') { '（仅统计非 40HX 显示器）' }
+            elseif ($tuiLink -and [string]$tuiLink.Source -eq 'partial') { '（部分显示器无法识别所属显示卡）' }
+            else { '' }
+          if ($tuiLink -and $tuiLink.Note) { Info $tuiLink.Note }
+          if ($tuiLink -and -not $tuiLink.Detected -and $tuiLink.Error) { Info ('显示接口检测失败：' + [string]$tuiLink.Error) }
+          Info ('显示链路初判：' + $(if ($tuiLink -and $tuiLink.Detected) { [string]$tuiLink.Label } else { '未检测到' }) + $tuiScope + ' → J1 显示 profile：' + $(if ($script:DisplayProfile -eq 'dpplus') { 'J1 DP++（被动式 DP→HDMI 转接头）' } else { '标准 V19（DP 直连 / 有源转换器 / J5）' }))
+        } else {
+          $script:DisplayProfile = 'standard'
+        }
+        $tuiConfirmed = $true
+      } else {
       Ln ('40HX 一键解锁 · 首次部署（' + $routeTitle + '）') 'Cyan'
       Ln ''
-      Ln '第 1/3 步 · 选解锁方式' 'White'
+      Ln '第 1/2 步 · 勾选要解锁的项目' 'White'
       Ln ''
-      Ln '  [+] 所有方案都解锁：算力 + 光追 + 开核 + 显示检测' 'Green'
-      Ln '  “开核”由显卡自动判断；缺陷芯片会自动跳过' 'DarkGray'
+      Ln '  [x] 算力 + 光追 + 开核 SM（固定；EFI 一体解锁，不能取消）' 'Green'
+      Ln ('  显存窗口（ReBAR）建议：' + $(if ($autoRebar) { '开启' } else { '关闭' }) + ' — ' + $autoRebarWhy) 'Gray'
       Ln ''
-      Ln '        传输模式          ReBAR（显存窗口）'
-      $optionLines = @(
-        @{ No = '1'; Text = '  Gen3（快）        开启' },
-        @{ No = '2'; Text = '  Gen3（快）        关闭' },
-        @{ No = '3'; Text = '  Gen2（更稳）      开启' },
-        @{ No = '4'; Text = '  Gen2（更稳）      关闭' }
-      )
-      foreach ($ol in $optionLines) {
-        Write-Host ('  [' + $ol.No + ']') -ForegroundColor Cyan -NoNewline
-        Write-Host $ol.Text -ForegroundColor White -NoNewline
-        if ($ol.No -eq $rebarRecommend) { Write-Host '  ★ 推荐' -ForegroundColor Green } else { Write-Host '' }
+      Ln '  输入编号切换勾选（可一次输入多个，用空格隔开）；直接回车 = 按当前勾选开始'
+      $menuOk = $false
+      for ($tryR = 1; $tryR -le 20; $tryR++) {
+        Write-Host ('  [1] PCIe 高速 Gen3 ' + $(if ($selGen3) { '[x]' } else { '[ ]' })) -ForegroundColor White
+        Write-Host ('      [2] 显存窗口 ReBAR 8 GiB ' + $(if ($selRebar) { '[x]' } else { '[ ]' })) -ForegroundColor White
+        Write-Host ('      [3] 显示输出 DP / DVI ' + $(if ($selDisplay) { '[x]' } else { '[ ]' })) -ForegroundColor White
+        $ansR = Read-Host '  切换编号 / 直接回车开始'
+        $aR = if ($null -eq $ansR) { '' } else { $ansR.Trim() }
+        if ([string]::IsNullOrWhiteSpace($aR)) { $menuOk = $true; break }
+        $toks = @($aR -split '[\s,，、]+' | Where-Object { $_ })
+        $bad = @($toks | Where-Object { $_ -notin @('1','2','3') }).Count -gt 0
+        if ($bad) { Wr ('只认 1（PCIe Gen3）/ 2（ReBAR）/ 3（显示输出），整行未生效，收到: ' + $ansR); continue }
+        foreach ($tk in $toks) {
+          if ($tk -eq '1') { $selGen3 = -not $selGen3 }
+          elseif ($tk -eq '2') { $selRebar = -not $selRebar }
+          else { $selDisplay = -not $selDisplay }
+        }
       }
-      Ln ''
-      Ln '  遇到蓝屏 / 黑屏 → 下次改选 3 或 4' 'Yellow'
-      Ln ''
-      Write-ActionBand ('>> 输入 1 / 2 / 3 / 4 后回车        （直接回车 = ' + $rebarRecommend + '）')
-      for ($tryR = 1; $tryR -le 3; $tryR++) {
-        $ansR = Read-Host '  >'
-        if ([string]::IsNullOrWhiteSpace($ansR)) { $routeChoiceNo = $rebarRecommend; break }
-        $aR = $ansR.Trim()
-        if ($aR -in @('1','2','3','4')) { $routeChoiceNo = $aR; break }
-        Wr ('只认 1-4（收到: ' + $ansR + '）')
+      if (-not $menuOk) { Bad '连续 20 次输入不认识 → 什么都没改'; Set-Rc 2 'bad-menu-choice'; exit 2 }
+      if ($selGen3) { if ($selRebar) { $routeChoiceNo = '1' } else { $routeChoiceNo = '2' } }
+      else { if ($selRebar) { $routeChoiceNo = '3' } else { $routeChoiceNo = '4' } }
+      $script:DisplayWanted = $selDisplay
+      $displayPreset = $true
+      if ($selDisplay -and $Display -ne 'no') {
+        $hostLink = Get-HostDisplayLink
+        $script:DisplayProfile = Get-J1DisplayProfile $hostLink
+        Info ('J1 显示 profile：' + $(if ($script:DisplayProfile -eq 'dpplus') { 'J1 DP++（被动式 DP→HDMI 转接头）' } else { '标准 V19（DP 直连 / 有源转换器 / J5）' }))
       }
-      if (-not $routeChoiceNo) { Bad '连续 3 次输入都不认识 → 什么都没改'; Set-Rc 2 'bad-menu-choice'; exit 2 }
+      }
     }
   } else {
     $routeChoiceNo = $Choice
@@ -3216,9 +3859,19 @@ if ($Route -ne 'auto') {
   $pick = Convert-RouteChoiceToPick $Route $routeChoiceNo
   if (-not $pick) { Bad ('无法识别选项: ' + $routeChoiceNo); Set-Rc 2 'bad-choice'; exit 2 }
   $Choice = $pick
-  Ln ''
-  Ln ('第 2/3 步 · 确认开始（' + $routeTitle + '）') 'White'
-  Ln ('已选：' + $routeChoiceNo + ' · ' + $(if ($script:PcieMode -eq 'gen2') { 'Gen2' } else { 'Gen3' }) + ' · ReBAR ' + $(if (Test-RebarOption $Choice) { '开启' } else { '关闭' })) 'Gray'
+  if (-not $tuiConfirmed) {
+    Ln ''
+    Ln ('第 2/2 步 · 确认开始（' + $routeTitle + '）') 'White'
+    $selSummary = '已选：' + $(if ($script:PcieMode -eq 'gen2') { 'Gen2（更稳）' } else { 'Gen3（快）' }) + ' · 显存窗口（ReBAR）' + $(if (Test-RebarOption $Choice) { '开启' } else { '关闭' })
+    if ($displayPreset) {
+      $shownDisplay = $script:DisplayWanted
+      if ($Display -eq 'yes') { $shownDisplay = $true }
+      elseif ($Display -eq 'no') { $shownDisplay = $false }
+      $profileNote = if ($script:DisplayProfile -eq 'dpplus') { '（J1 DP++/被动转接头）' } else { '（标准 V19）' }
+      $selSummary += ' · 显示输出' + $(if ($shownDisplay) { '开启' + $profileNote } else { '关闭' })
+    }
+    Ln $selSummary 'Gray'
+  }
 }
 
 if ($Choice -eq 'undo') {
@@ -3231,7 +3884,7 @@ if ($Choice -eq 'undo') {
     exit 0
   }
   Ln ''
-  Ln '撤销未能全部完成（上面有 [失败]/[注意] 行）' 'Red'
+  Ln '撤销未能全部完成（见上方红色 × / 黄色 ! 项）' 'Red'
   Set-Rc 1 'undo-partial'
   exit 1
 }
@@ -3256,23 +3909,23 @@ if ($Choice -eq 'uninstall') {
   Ln '接下来会自动做' 'Cyan'
   if (Test-DevidOption $Choice) {
     if ($H.IsSwapped) {
-      Write-StepLines -Auto @('重写开机引导和显卡传输设置（不换显卡型号）', '本次不卸载现有 NVIDIA 显卡驱动') -You @('确认官方 NVIDIA 驱动正常（有问题先装好）', '再运行一次本入口 → 完成收尾')
+      Write-StepLines -Auto @('重写开机引导（EFI/DEVID/ReBAR；不换显卡型号）', '本次不卸载现有 NVIDIA 显卡驱动') -You @('确认官方 NVIDIA 驱动正常（有问题先装好）', '再运行一次本入口 → 完成收尾')
     } elseif ($script:AutoRemoveDriver) {
-      Write-StepLines -Auto @('写好开机引导和显卡传输设置', '卸载本机全部 NVIDIA 显卡驱动（不用重启）') -You @('完全关机再开机 → 显卡显示为 RTX 2070 / 2060 SUPER', '安装官方 NVIDIA 驱动（621.01 或更新）', '再运行一次本入口 → 完成收尾')
+      Write-StepLines -Auto @('写好开机引导（EFI/DEVID/ReBAR）', '卸载本机全部 NVIDIA 显卡驱动（不用重启）') -You @('完全关机再开机 → 显卡显示为 RTX 2070 / 2060 SUPER', '安装官方 NVIDIA 驱动（621.01 或更新）', '再运行一次本入口 → 完成收尾')
     } else {
-      Write-StepLines -Auto @('写好开机引导和显卡传输设置', '本次不卸载现有 NVIDIA 显卡驱动') -You @('完全关机再开机 → 显卡显示为 RTX 2070 / 2060 SUPER', '安装/确认官方 NVIDIA 驱动（621.01 或更新）', '再运行一次本入口 → 完成收尾')
+      Write-StepLines -Auto @('写好开机引导（EFI/DEVID/ReBAR）', '本次不卸载现有 NVIDIA 显卡驱动') -You @('完全关机再开机 → 显卡显示为 RTX 2070 / 2060 SUPER', '安装/确认官方 NVIDIA 驱动（621.01 或更新）', '再运行一次本入口 → 完成收尾')
     }
   } elseif ((Test-NativeOption $Choice) -and $H.IsSwapped) {
-    Write-StepLines -Auto @('写好开机引导和显卡传输设置，关闭官方驱动型号切换') -You @('完全关机再开机 → 显卡回到 1F0B', '安装 1F0B 魔改驱动', '再运行一次本入口 → 完成收尾')
+    Write-StepLines -Auto @('写好开机引导（EFI/DEVID/ReBAR），关闭官方驱动型号切换') -You @('完全关机再开机 → 显卡回到 1F0B', '安装 1F0B 魔改驱动', '再运行一次本入口 → 完成收尾')
   } else {
-    Write-StepLines -Auto @('写好开机引导和显卡传输设置') -You @('完全关机再开机', '确认 1F0B 魔改驱动正常（如未装先装好）', '再运行一次本入口 → 完成收尾')
+    Write-StepLines -Auto @('写好开机引导（EFI/DEVID/ReBAR）') -You @('完全关机再开机', '安装/确认 1F0B 魔改驱动正常', '再运行一次本入口 → 完成收尾')
   }
   Ln ''
   Ln '[注意] 开始前请确认' 'Yellow'
   if (Test-DevidOption $Choice) {
     Ln '  · 显示器接核显或备用接口（不要接 40HX）' 'White'
     if ($H.IsSwapped) {
-      Ln '  · 官方驱动正常、只想修传输速度 → 可改用 恢复GEN2或GEN3.cmd' 'White'
+      Ln '  · 官方驱动正常、只想修传输速度 → 可改用 维护工具\恢复GEN2或GEN3.cmd' 'White'
       Ln '  · 显卡显示异常或未识别 → 先装好官方驱动（旧驱动残留用 DDU）' 'White'
     } else {
       Ln '  · 官方 NVIDIA 驱动已下载好' 'White'
@@ -3281,7 +3934,7 @@ if ($Choice -eq 'uninstall') {
     }
   } else {
     Ln '  · 显示器接核显或备用接口（不要接 40HX）' 'White'
-    Ln '  · 1F0B 魔改驱动已准备好' 'White'
+    Ln '  · 1F0B 魔改驱动已准备好，或冷启动后再装' 'White'
     if ($H.IsSwapped) { Ln '  · 有明确理由要切回 1F0B（切回通常没有收益）' 'White' }
   }
 
@@ -3292,10 +3945,10 @@ if ($Choice -eq 'uninstall') {
       Ln '  [OK] 系统检测：Above 4G 已开启' 'Green'
     } elseif ($H.Above4G.State -eq 'no') {
       Ln '  [注意] 系统检测：未检测到 4G 以上窗口' 'Yellow'
-      Ln '         要用 ReBAR 请进 BIOS 打开 Above 4G Decoding；没把握就选不带 ReBAR 的方案' 'Yellow'
+      Ln '         要用 ReBAR 请进 BIOS 打开 Above 4G Decoding；没把握可退出，在勾选菜单里取消 ReBAR 后重装' 'Yellow'
     } else {
       Ln '  [注意] 系统检测：读不到 4G 以上窗口' 'Yellow'
-      Ln '         没把握就选不带 ReBAR 的方案；有把握可在 BIOS 确认 Above 4G Decoding' 'Yellow'
+      Ln '         没把握可退出，在勾选菜单里取消 ReBAR 后重装；有把握可在 BIOS 确认 Above 4G Decoding 后继续（会要求输入 FORCE）' 'Yellow'
     }
     Ln '  · 要用 ReBAR，BIOS 里还需要打开 Re-Size BAR Support；不满足会自动恢复，系统照常启动'
     Ln '  · 首次冷启动后，看显存窗口是否从 64 MB 变成 8 GB'
@@ -3307,13 +3960,18 @@ if ($Choice -eq 'uninstall') {
       if ($H.Above4G.State -ne 'yes') { $riskWhy += '未确认 Above 4G' }
       if ($H.DevOk -and $H.DevCode -and $H.DevCode -notin @('0','28')) { $riskWhy += ('显卡驱动异常（状态码 ' + $H.DevCode + '）') }
       $riskWhyTxt = ($riskWhy -join '；')
-      if ($Force) { Wr ('按 -Force 继续（ReBAR 前提没完全满足：' + $riskWhyTxt + '）') }
-      else {
+      if ($Force) {
+        $script:ReBarForceUsed = $true
+        $script:ReBarForceReason = $riskWhyTxt
+        Wr ('按 -Force 继续（ReBAR 前提没完全满足：' + $riskWhyTxt + '）')
+      } else {
         Wr ('ReBAR 前提没完全满足（' + $riskWhyTxt + '）——现在装带 ReBAR 的方案有风险')
         if ($Yes) { Bad '非交互模式且没给 -Force → 不自动放行，退出（要强行装请加 -Force）'; Set-Rc 2 'need-force'; exit 2 }
         Write-ActionBand '>> 仍要强制安装？输入 FORCE 后回车        其它键 = 退出' -Danger
         $ans = Read-Host '  >'
         if ($ans -ne 'FORCE') { Ln ''; Ln '已停下，什么也没改。' 'Yellow'; Set-Rc 0 'user-abort'; exit 0 }
+        $script:ReBarForceUsed = $true
+        $script:ReBarForceReason = $riskWhyTxt
         Wr '用户执意继续（FORCE）'
       }
     }
@@ -3321,14 +3979,19 @@ if ($Choice -eq 'uninstall') {
 
   if (Test-DevidOption $Choice) {
     $devAutoNote = if ($script:AutoRemoveDriver) { '并接受自动卸载本机 NVIDIA 显示驱动' } else { '本次不自动卸载现有显示驱动' }
+    $devRisk = (-not $H.IsSwapped) -or $script:AutoRemoveDriver
     if (-not $DryRun) {
       if ($Yes) {
         if (-not $Force) { Bad ('非交互模式部署官方路线必须显式 -Force（先确认显示器/备用输出、官方驱动已准备好，' + $devAutoNote + '）'); Set-Rc 2 'need-force'; exit 2 }
         Wr '按 -Force 继续（非交互）'
-      } else {
+      } elseif ($devRisk) {
         Write-ActionBand '>> 确认无误：输入 DEVID 后回车        其它键 = 退出，不改任何东西'
         $ansDev = Read-Host '  >'
         if ($ansDev -ne 'DEVID') { Ln ''; Ln '已停下，什么都没改。' 'Yellow'; Set-Rc 0 'user-abort'; exit 0 }
+      } else {
+        Write-ActionBand '>> 确认无误：回车继续        输入 n = 取消，不改任何东西'
+        $ansDev = Read-Host '  >'
+        if ($ansDev -and $ansDev.Trim().ToLowerInvariant() -eq 'n') { Ln ''; Ln '已停下，什么都没改。' 'Yellow'; Set-Rc 0 'user-abort'; exit 0 }
       }
     }
   }
@@ -3347,13 +4010,16 @@ if ($Choice -eq 'uninstall') {
   }
 
 if ($script:ActiveRoute -ne 'auto') {
-  if ($Display -eq 'yes') { $script:DisplayWanted = $true }
+  if ($Display -eq 'ask' -and $displayPreset) {
+    # 显示输出已在第 1 步勾选里决定，不再重复询问
+  }
+  elseif ($Display -eq 'yes') { $script:DisplayWanted = $true }
   elseif ($Display -eq 'no') { $script:DisplayWanted = $false }
   elseif ($DryRun) { $script:DisplayWanted = $false; Info '[DryRun] 跳过显示输出询问（实际首次部署会问一次）' }
   elseif ($Yes) { $script:DisplayWanted = $false; Info '非交互模式：显示输出按不启用记录（要启用请加 -Display yes）' }
   else {
     Ln ''
-    Ln '第 3/3 步 · 要不要用 40HX 接显示器（只问一次）' 'White'
+    Ln '显示输出 · 要不要用 40HX 接显示器（只问一次）' 'White'
     Ln '  启用 40HX 的显示器接口（DP / DVI）？' 'White'
     Ln '  启用后，收尾时会自动设好显示输出（下次开机生效）' 'Gray'
     Ln '  部署阶段先不改显示设置，只记住这次选择' 'Gray'
@@ -3406,12 +4072,12 @@ if ($Force) {
   Ln '==== 强制模式 ====' 'Yellow'
   Ln '  · 本脚本会跳过体检劝退；实际安装由 v3 安装器执行。'
   Ln '  · 前提硬门槛（Secure Boot / UEFI）仍可能让安装器失败。'
-  Ln '  · 系统盘 MBR 不因 -Force 放行；请先用根目录 MBR转GPT.cmd 转 GPT。'
+  Ln '  · 系统盘 MBR 不因 -Force 放行；请先用 维护工具\MBR转GPT.cmd 转 GPT。'
 }
 
 # 先落盘 phase=deploying 再调用安装器：安装中途失败时，下次运行会重新部署而不是被当成已部署直接收尾。
 if ($script:ActiveRoute -ne 'auto' -and -not $DryRun -and (Test-InstallOption $Choice)) {
-  $preSaved = Save-DeployState $script:ActiveRoute (Test-RebarOption $Choice) ([bool]$script:DisplayWanted) 'deploying' $H ([string]$script:SwitchedAtBootForSave) ([string]$script:PrevRouteForSave)
+  $preSaved = Save-DeployState $script:ActiveRoute (Test-RebarOption $Choice) ([bool]$script:DisplayWanted) 'deploying' $H ([string]$script:SwitchedAtBootForSave) ([string]$script:PrevRouteForSave) ([string]$script:DisplayProfile)
   if (-not $preSaved) {
     Bad '无法写入部署状态（state\unlock-state.json）；为避免下次误判已部署，本次不执行安装。请确认包目录可写后重试。'
     Set-Rc 1 'state-write-failed'
@@ -3427,7 +4093,7 @@ Ln ''
 if ($script:ActiveRoute -ne 'auto') {
   Ln ('== 开始执行：' + (Get-RouteLabel $script:ActiveRoute) + '，ReBAR ' + $(if (Test-RebarOption $Choice) { '开启' } else { '关闭' }) + ' ==') 'Cyan'
 } else {
-  Ln ('== 开始执行：选项 ' + $Choice + ' ==') 'Cyan'
+  Ln ('== 开始执行：' + $(if ($script:PcieMode -eq 'gen2') { 'Gen2（更稳）' } else { 'Gen3（快）' }) + '，显存窗口（ReBAR）' + $(if (Test-RebarOption $Choice) { '开启' } else { '关闭' }) + ' ==') 'Cyan'
 }
 $fail = $false
 if (Test-InstallOption $Choice) {
@@ -3435,12 +4101,12 @@ if (Test-InstallOption $Choice) {
   elseif ($script:ActiveRoute -ne 'auto') {
     $removeOk = $true
     if (-not $DryRun) {
-      if (-not (Test-DeployPostCheck $script:ActiveRoute (Test-RebarOption $Choice) $script:PcieMode)) {
+      if (-not (Test-DeployPostCheck $script:ActiveRoute (Test-RebarOption $Choice))) {
         Bad '安装后验证未通过；本次按失败退出。状态保持在 deploying，下一次运行会重新部署（不会跳过验证直接收尾）。'
         Set-Rc 1 'verify-failed'
         exit 1
       }
-      $saved = Save-DeployState $script:ActiveRoute (Test-RebarOption $Choice) ([bool]$script:DisplayWanted) 'deployed' $H ([string]$script:SwitchedAtBootForSave) ([string]$script:PrevRouteForSave)
+      $saved = Save-DeployState $script:ActiveRoute (Test-RebarOption $Choice) ([bool]$script:DisplayWanted) 'deployed' $H ([string]$script:SwitchedAtBootForSave) ([string]$script:PrevRouteForSave) ([string]$script:DisplayProfile)
       if (-not $saved) {
         Bad '安装已完成，但部署状态写入失败；本次按失败退出，下一次运行会重新部署（不会跳过检查直接收尾）。请确认包目录可写后重试。'
         Set-Rc 1 'state-write-failed'
@@ -3451,16 +4117,20 @@ if (Test-InstallOption $Choice) {
         $removeOk = [bool](Invoke-NvidiaDriverRemoval)
         if (-not $removeOk) {
           $script:DriverRemovalFailed = $true
-          Bad '部署已完成，但 NVIDIA 显示驱动自动卸载未全部成功；可继续完全关机走流程（换 ID 后旧 1F0B 驱动不会再绑定），或先用 DDU 兜底清理。'
+          Wr '部署已完成，但 NVIDIA 显示驱动自动卸载未全部成功；可继续完全关机走流程（换 ID 后旧 1F0B 驱动不会再绑定），或先用 DDU 兜底清理。'
         }
       }
       Write-RouteNextFile $script:ActiveRoute 'deploy' $H
     } else {
       if ($script:AutoRemoveDriver) { [void](Invoke-NvidiaDriverRemoval -WhatIfOnly) }
     }
-    Show-RouteNextSteps $script:ActiveRoute 'deploy' $H
-    Ln ''
-    Ln ('日志: ' + $script:LogPath) 'Cyan'
+    if ($DryRun) {
+      Show-RouteNextSteps $script:ActiveRoute 'deploy' $H
+      Ln ''
+      Ln ('日志: ' + $script:LogPath) 'Cyan'
+    } else {
+      Show-UnlockDeployResult -Route $script:ActiveRoute -H $H -RebarSelected (Test-RebarOption $Choice)
+    }
     if (-not $removeOk) { Set-Rc 1 'driver-remove-failed'; exit 1 }
     Set-Rc 0 'deploy-done'
     exit 0
@@ -3472,7 +4142,7 @@ if (Test-InstallOption $Choice) {
 } elseif ($Choice -eq '3') {
   $repairMode = Get-PcieTargetMode $H
   if ($repairMode -ne 'unknown') { $script:PcieMode = $repairMode }
-  if ($repairMode -eq 'unknown') { Bad '读不到当前 PCIe 模式：请先重新部署或运行 降级到GEN2.cmd'; $fail = $true }
+  if ($repairMode -eq 'unknown') { Bad '读不到当前 PCIe 模式：请先重新部署或运行 维护工具\切换PCIe模式为GEN2.cmd'; $fail = $true }
   elseif (-not (Invoke-RepairPcie $H $repairMode)) { $fail = $true }
   elseif (-not $DryRun) {
     Write-NextStepsFile '3' ('只修复 PCIe（' + $(if ($repairMode -eq 'gen2') { 'Gen2-only' } else { 'Gen3' }) + '）Windows 设置（算力/ReBAR 未改）') $H
@@ -3481,7 +4151,7 @@ if (Test-InstallOption $Choice) {
 
 if ($fail) {
   Ln ''
-  Ln '完成但有失败项：请查看上方 [失败] 行和本次日志。' 'Red'
+  Bad ('本次未完成；请先处理上方红色 × 项。日志：' + $script:LogPath)
   Set-Rc 1 ('choice=' + $Choice)
   exit 1
 }
