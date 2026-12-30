@@ -14,6 +14,19 @@ Windows · UEFI · 约 2.6 MB
 
 > 下载后解压，先看 [使用说明.txt](oneclick/使用说明.txt)，再运行 `一键解锁40HX.bat`。
 
+## 先设置 BIOS
+
+| 设置 | 要求 |
+|---|---|
+| **Secure Boot** | **关闭** |
+| **Above 4G Decoding**（个别主板显示为 `Above 4G memory/Crypto Currency mining`） | **开启** |
+| **Re-Size BAR Support / Resize BAR** | 要用 ReBAR 时**开启** |
+| **CSM** | **关闭** |
+| **Fast Boot** | 建议**关闭** |
+| **PCIe x16 速率** | **Auto** |
+
+系统盘需 UEFI + GPT；BitLocker 关闭或暂停；入口会自动请求管理员权限。MBR 系统盘先用 `维护工具\MBR转GPT.cmd`。
+
 ## 4 步开始
 
 1. 解压后双击 `一键解锁40HX.bat`。首次部署先选路线，再按终端提示勾选项目。
@@ -43,18 +56,17 @@ Windows · UEFI · 约 2.6 MB
 | 显示输出 | 可选，默认关闭；支持 J1 DP、J5 DVI |
 | 官方驱动 / DEVID | 可选把设备 ID 改为 1F07 / 1F06，使用官方 NVIDIA 驱动 |
 
-## 开始前确认
+## 注意
 
-- Windows，UEFI + GPT；Secure Boot **必须关闭**。
-- BIOS 开启 **Above 4G Decoding**；要用 ReBAR 还要开 **Resize BAR**。
-- 关闭或暂停 BitLocker；运行时需要管理员权限。
-- **Gen3 有风险**：部分平台会 `0x40` 掉卡/蓝屏。遇到时开机选标准 `Windows Boot Manager` 进入系统，再运行 `维护工具\切换PCIe模式为GEN2.cmd`。
+- **Gen3 有风险**：部分平台会 `0x40` 掉卡/蓝屏；遇到时改用 Gen2-only，别反复尝试 Gen3。
 - Gen2 兼容模式会加载旧 WinRing0/inpout，可能被杀软/ACE 拦截；Gen3 模式不加载。
+- 安全软件拦截时，把包目录、`payload\gen3`、`C:\ProgramData\CMP40HXGen3` 加进信任区。
 
 ## 遇到问题
 
 - 先双击 `解锁状态检查.bat`。
 - 收集日志：运行 `维护工具\收集EFI日志.cmd`。
+- **Gen3 蓝屏/掉卡**：开机选标准 `Windows Boot Manager` 进入系统，运行 `维护工具\切换PCIe模式为GEN2.cmd`，然后完全关机再开机。
 - 常见问题、退出码和完整排查：[排查指引.md](oneclick/排查指引.md)
 - 详细设置和旧版迁移：[详细说明.md](oneclick/详细说明.md)
 - 维护工具清单：[维护工具/使用说明.txt](oneclick/维护工具/使用说明.txt)
