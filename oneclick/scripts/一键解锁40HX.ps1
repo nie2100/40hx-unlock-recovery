@@ -89,9 +89,9 @@ $script:ReBarForceReason = ''
 $script:FwGuid = '{8be4df61-93ca-11d2-aa0d-00e098032b8c}'
 $script:FwTypeLoaded = $false
 $script:Expected = @{
-  Installer   = '36fc840dc195273bac7597632dd7cc5105f378ae859343f36cc41949227fa104'
-  Efi         = 'f3a88fd18346e20875b9109d456da8e202c6c7325b757c9738d2446b5f94e506'
-  CustomEfi   = 'f3a88fd18346e20875b9109d456da8e202c6c7325b757c9738d2446b5f94e506'
+  Installer   = '3355df099154ed33f2ba0a684b09c0edeca1b4bc20cff13b14503e7e4339cfbb'
+  Efi         = 'f770a9653c3b45bc15f0283724badb27177b2ba75682167c81bb8feb19732b35'
+  CustomEfi   = 'f770a9653c3b45bc15f0283724badb27177b2ba75682167c81bb8feb19732b35'
 }
 
 try {

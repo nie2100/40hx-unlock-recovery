@@ -2,7 +2,7 @@
 
 基线：`Cyridd/cmpunlocker`，tag `v3.2.1`，commit
 `7fbf61127fc109cae57a8a4301a9d9c1a782abe6`。
-补丁：`gen2-compat.patch`（相对上游仓库根目录，5 个文件，185 insertions / 28 deletions）。
+补丁：`gen2-compat.patch`（相对上游仓库根目录，6 个文件，400 insertions / 48 deletions）。
 
 ## 改动内容
 
@@ -13,14 +13,24 @@
     `XVE_OVR=6`、`LINK_CONFIG_0=0x80085800`、`PRIV_MISC_1=0x20342d00`、
     `CYA_0=0x068731B3`，并给 GPU/上游根口设 `LNKCTL2 TLS=2`；不重训。
   - Gen2 的最终能力检查按 Gen2 接受；Gen3 路径与校验保持不变。
+  - 上游端口播种失败时不再静默：`Report` 记录 `pcie::discover` 的严格/回退错误、
+    桥 BDF、PCIe 能力偏移、`LnkCap`/`LnkCap2`/`LnkCtl2` 与 `PortSeed` 结果，
+    由 FULL EFI 在 `port_tls=false` 或发现异常时输出
+    `CMPUNLOCKER-FUSE: PORT_DIAG ...` 行。
+- `core/src/pcie.rs`
+  - 严格发现的桥总线号校验由 `subordinate == GPU bus` 放宽为
+    `subordinate >= GPU bus`（固件可为同一端口预留额外 bus 号）。
+  - 严格发现失败时回退到「唯一父桥」发现（仍校验 GPU 叶总线 ID 与 endpoint 能力类型）；
+    桥的 class/primary/subordinate 异常不再阻止上游端口播种。
 - `app/src/policy.rs`、`app/src/unlock.rs`、`app/src/fuse.rs`
   - FULL EFI 读取 `GEN2.CFG`，仅在 `full && GEN2.CFG=1` 时调用 `fuse::run_gen2`。
 - `core/tests/fuse.rs`
-  - 新解析测试与 Gen2 模式测试（旧策略寄存器、双端 TLS、Gen3 fuse 原值保留）。
+  - 新解析测试与 Gen2 模式测试（旧策略寄存器、双端 TLS、Gen3 fuse 原值保留）；
+    新增超范围 subordinate、class 异常回退、端口能力/Compliance 失败上报测试。
 
 ## 构建
 
-在 `windows/efi-rust` 下使用上游脚本：
+在上游仓库根目录使用脚本：
 
 ```bash
 PATH="$HOME/.cargo/bin:$PATH" bash windows/efi-rust/build_installer_efi.sh
@@ -28,15 +38,15 @@ PATH="$HOME/.cargo/bin:$PATH" bash windows/efi-rust/build_installer_efi.sh
 
 本机产物（Rust 工具链版本可能带来 PE 头与体积差异）：
 
-- 大小：541,696 字节
-- SHA-256：`f3a88fd18346e20875b9109d456da8e202c6c7325b757c9738d2446b5f94e506`
+- 大小：543,232 字节
+- SHA-256：`f770a9653c3b45bc15f0283724badb27177b2ba75682167c81bb8feb19732b35`
 - 该二进制同时嵌入 `installer/src/inst40hx/embed/40HXUNLK.EFI` 与
   `oneclick/payload/gen3/files/40HXUNLK.EFI`。
 
 ## 验证
 
 - `cargo test --locked -p cmp40-efi-core --target x86_64-unknown-linux-gnu`：通过
-  （含新增 Gen2 解析/策略/TLS 测试）。
+  （含新增 Gen2 解析/策略/TLS 测试与端口诊断测试）。
 - Hermes QEMU/OVMF 无显卡冒烟，EFI 分别在无 `GEN2.CFG` 和
   `CMP40HX_GEN2_V1=1` 下启动：
   - `Exception count = 0`

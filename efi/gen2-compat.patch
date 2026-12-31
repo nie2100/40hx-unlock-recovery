@@ -1,5 +1,5 @@
 diff --git a/windows/efi-rust/app/src/fuse.rs b/windows/efi-rust/app/src/fuse.rs
-index 6338d26..ca508d9 100644
+index 6338d26..fc82f17 100644
 --- a/windows/efi-rust/app/src/fuse.rs
 +++ b/windows/efi-rust/app/src/fuse.rs
 @@ -124,6 +124,7 @@ pub fn execute(
@@ -23,6 +23,27 @@ index 6338d26..ca508d9 100644
      if report.result.is_err() {
          output.diagnostic();
      }
+@@ -220,6 +225,20 @@ pub fn execute(
+         report.gpu_tls_set,
+         report.port_tls_set,
+     ))?;
++    if !report.port_tls_set || report.port_discover_error.is_some() {
++        output.write(format_args!(
++            "CMPUNLOCKER-FUSE: PORT_DIAG strict_error={:?} relaxed_error={:?} relaxed={} bridge={:08x} cap={:02x} lcap={:08x} lcap2={:08x} ctl2={:08x} seed={:?}\n",
++            report.port_discover_error,
++            report.port_relaxed_error,
++            report.port_relaxed,
++            report.port_bridge,
++            report.port_cap,
++            report.port_lcap,
++            report.port_lcap2,
++            report.port_ctl2,
++            report.port_seed,
++        ))?;
++    }
+     report.result.map_err(|_| Status::DEVICE_ERROR)
+ }
+ 
 diff --git a/windows/efi-rust/app/src/policy.rs b/windows/efi-rust/app/src/policy.rs
 index 66504b5..cc1aa32 100644
 --- a/windows/efi-rust/app/src/policy.rs
@@ -98,7 +119,7 @@ index f99d824..7d829a5 100644
              output.write(format_args!("CMPUNLOCKER-FUSE: SKIPPED ZERO control\n"))
          }
 diff --git a/windows/efi-rust/core/src/fuse.rs b/windows/efi-rust/core/src/fuse.rs
-index 331cb40..9fa3491 100644
+index 331cb40..08c75e7 100644
 --- a/windows/efi-rust/core/src/fuse.rs
 +++ b/windows/efi-rust/core/src/fuse.rs
 @@ -78,6 +78,7 @@ pub const SCP_CTL_STAT_DEBUG_MODE: u32 = 1 << 20;
@@ -124,10 +145,90 @@ index 331cb40..9fa3491 100644
  #[derive(Clone, Copy, Debug, Eq, PartialEq)]
  pub enum PayloadError {
      HandshakeMismatch,
-@@ -613,6 +622,22 @@ fn seed_tls_gen3(io: &mut impl Io, device: Device, cap: u8, require_port_gen3: b
-     io.config_write16(device, cap + 0x30, wanted)
+@@ -502,6 +511,23 @@ pub enum Error {
+     NativeState,
  }
  
++/// Outcome of one Link Control 2 target-speed seed attempt.
++#[derive(Clone, Copy, Debug, Eq, PartialEq)]
++pub enum PortSeed {
++    /// No upstream port or no PCIe capability was found.
++    NotAttempted,
++    /// The port does not advertise Gen3 link capability.
++    NotGen3Capable,
++    /// Capability or Link Control 2 registers were unreadable.
++    Unreadable,
++    /// Link Control 2 has a compliance bit set.
++    Compliance,
++    /// The upstream bridge rejected the Link Control 2 write.
++    WriteRejected,
++    /// Target Link Speed is Gen3.
++    Ok,
++}
++
+ #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+ pub struct Report {
+     pub result: Result<(), Error>,
+@@ -527,6 +553,15 @@ pub struct Report {
+     pub xp0: u32,
+     pub gpu_tls_set: bool,
+     pub port_tls_set: bool,
++    pub port_discover_error: Option<pcie::Error>,
++    pub port_relaxed_error: Option<pcie::Error>,
++    pub port_relaxed: bool,
++    pub port_bridge: u32,
++    pub port_cap: u8,
++    pub port_lcap: u32,
++    pub port_lcap2: u32,
++    pub port_ctl2: u32,
++    pub port_seed: PortSeed,
+     pub gates: [GateReport; GATE_COUNT],
+     pub display: DisplayProbeReport,
+ }
+@@ -590,24 +625,52 @@ fn pcie_cap_offset(io: &mut impl ReadIo, device: Device) -> Option<u8> {
+     None
+ }
+ 
+-fn seed_tls_gen3(io: &mut impl Io, device: Device, cap: u8, require_port_gen3: bool) -> bool {
++fn seed_tls_gen3(
++    io: &mut impl Io,
++    device: Device,
++    cap: u8,
++    require_port_gen3: bool,
++) -> (bool, PortSeed) {
+     if require_port_gen3 {
+         let lcap = io.config_read(device, cap + 0x0c);
+         let lcap2 = io.config_read(device, cap + 0x2c);
+-        if lcap == u32::MAX || lcap2 == u32::MAX || (lcap & 0xf) < 3 || (lcap2 & 0x8) == 0 {
+-            return false;
++        if lcap == u32::MAX || lcap2 == u32::MAX {
++            return (false, PortSeed::Unreadable);
++        }
++        if (lcap & 0xf) < 3 || (lcap2 & 0x8) == 0 {
++            return (false, PortSeed::NotGen3Capable);
+         }
+     }
+     let ctl2_dw = io.config_read(device, cap + 0x30);
+     if ctl2_dw == u32::MAX {
+-        return false;
++        return (false, PortSeed::Unreadable);
+     }
+     let old = ctl2_dw as u16;
+     if old & 0x410 != 0 {
+-        return false;
++        return (false, PortSeed::Compliance);
+     }
+     let wanted = (old & !0xf) | 3;
+     if (old & 0xf) == 3 {
++        return (true, PortSeed::Ok);
++    }
++    if io.config_write16(device, cap + 0x30, wanted) {
++        (true, PortSeed::Ok)
++    } else {
++        (false, PortSeed::WriteRejected)
++    }
++}
++
 +fn seed_tls_gen2(io: &mut impl Io, device: Device, cap: u8) -> bool {
 +    let ctl2_dw = io.config_read(device, cap + 0x30);
 +    if ctl2_dw == u32::MAX {
@@ -139,15 +240,10 @@ index 331cb40..9fa3491 100644
 +    }
 +    let wanted = (old & !0xf) | 2;
 +    if (old & 0xf) == 2 {
-+        return true;
-+    }
-+    io.config_write16(device, cap + 0x30, wanted)
-+}
-+
- fn check_native_full(io: &mut impl ReadIo) -> Result<(), Error> {
-     if !bar_ready(io.mmio_read(0)) {
-         return Err(Error::NativeState);
-@@ -636,7 +661,7 @@ fn check_native_full(io: &mut impl ReadIo) -> Result<(), Error> {
+         return true;
+     }
+     io.config_write16(device, cap + 0x30, wanted)
+@@ -636,7 +699,7 @@ fn check_native_full(io: &mut impl ReadIo) -> Result<(), Error> {
      Ok(())
  }
  
@@ -156,7 +252,7 @@ index 331cb40..9fa3491 100644
  /// non-defective TPC (+2 SM), optional PCI Device ID swap, and experimental
  /// display-output probe after native Booter completion. Always closes
  /// gates in the captured profile.
-@@ -645,6 +670,28 @@ pub fn run(
+@@ -645,6 +708,28 @@ pub fn run(
      snapshot: &GateSnapshot,
      shadows: &mut [u32; FUSE_SHADOW_COUNT],
      devid_swap: bool,
@@ -185,7 +281,23 @@ index 331cb40..9fa3491 100644
  ) -> Report {
      let mut report = Report {
          result: Ok(()),
-@@ -680,7 +727,7 @@ pub fn run(
+@@ -670,6 +755,15 @@ pub fn run(
+         xp0: 0,
+         gpu_tls_set: false,
+         port_tls_set: false,
++        port_discover_error: None,
++        port_relaxed_error: None,
++        port_relaxed: false,
++        port_bridge: 0,
++        port_cap: 0,
++        port_lcap: 0,
++        port_lcap2: 0,
++        port_ctl2: 0,
++        port_seed: PortSeed::NotAttempted,
+         gates: [GateReport {
+             before: 0,
+             post: 0,
+@@ -680,7 +774,7 @@ pub fn run(
          display: DisplayProbeReport::default(),
      };
  
@@ -194,7 +306,7 @@ index 331cb40..9fa3491 100644
  
      let (gates, gates_ok) = restore_gates(&mut PcieMmio(io), snapshot);
      report.gates = gates;
-@@ -713,8 +760,12 @@ pub fn run(
+@@ -713,8 +807,12 @@ pub fn run(
      report.lcap2 = io.mmio_read(XVE_LINK_CAP2);
      report.vsec = io.mmio_read(XVE_VSEC_DEVICE);
      report.xp0 = io.mmio_read(XP3G_STATUS0);
@@ -209,7 +321,7 @@ index 331cb40..9fa3491 100644
          report.result = Err(Error::CapabilityNotPersistent);
          return report;
      }
-@@ -734,6 +785,7 @@ fn execute_body(
+@@ -734,6 +832,7 @@ fn execute_body(
      shadows: &mut [u32; FUSE_SHADOW_COUNT],
      devid_swap: bool,
      profile: Profile,
@@ -217,7 +329,7 @@ index 331cb40..9fa3491 100644
      report: &mut Report,
  ) -> Result<(), Error> {
      const TPC_REGS: [(u32, u32, u32, u32, u32); TU106_GPC_COUNT] = [
-@@ -823,9 +875,11 @@ fn execute_body(
+@@ -823,9 +922,11 @@ fn execute_body(
              }
          }
      }
@@ -232,7 +344,7 @@ index 331cb40..9fa3491 100644
      io.mmio_write(FUSE_OPT_SM_TTU_EN, 1);
      for index in 0..FUSE_OPT_SM_SPEED_SELECT_COUNT as u32 {
          io.mmio_write(FUSE_OPT_SM_SPEED_SELECT_START + index * 4, 0);
-@@ -900,10 +954,10 @@ fn execute_body(
+@@ -900,10 +1001,10 @@ fn execute_body(
      if report.wdata != 0 {
          return Err(Error::WdataNonZero);
      }
@@ -246,7 +358,7 @@ index 331cb40..9fa3491 100644
          || report.sm_ttu_en != 1
          || report.sm_speed_select_or != 0
          || report.priv_sec_en != 1
-@@ -937,24 +991,39 @@ fn execute_body(
+@@ -937,24 +1038,39 @@ fn execute_body(
          display::run(io, &mut report.display)?;
      }
  
@@ -296,26 +408,132 @@ index 331cb40..9fa3491 100644
 +        report.gpu_tls_set = if gen2 {
 +            seed_tls_gen2(io, Device::Gpu, gpu_cap)
 +        } else {
-+            seed_tls_gen3(io, Device::Gpu, gpu_cap, false)
++            seed_tls_gen3(io, Device::Gpu, gpu_cap, false).0
 +        };
      }
      // Discovery runs after the swap. Only the exact ID selected for this
      // boot may identify the endpoint on the original CMP bus.
-@@ -966,7 +1035,11 @@ fn execute_body(
-     if let Ok(port) = pcie::discover(io, expected_id) {
+@@ -963,10 +1079,42 @@ fn execute_body(
+     } else {
+         crate::pci::CMP40_ID
+     };
+-    if let Ok(port) = pcie::discover(io, expected_id) {
++    let (port_result, strict_error, relaxed_error) = match pcie::discover(io, expected_id) {
++        Ok(port) => (Some(port), None, None),
++        Err(strict) => match pcie::discover_relaxed(io, expected_id) {
++            Ok(port) => (Some(port), Some(strict), None),
++            Err(relaxed) => (None, Some(strict), Some(relaxed)),
++        },
++    };
++    report.port_discover_error = strict_error;
++    report.port_relaxed_error = relaxed_error;
++    if let Some(port) = port_result {
++        report.port_relaxed = strict_error.is_some();
++        report.port_bridge = ((port.bridge.root as u32) << 24)
++            | (u32::from(port.bridge.bdf.bus) << 16)
++            | (u32::from(port.bridge.bdf.device) << 8)
++            | u32::from(port.bridge.bdf.function);
          let port_dev = Device::Port(port.bridge);
          if let Some(port_cap) = pcie_cap_offset(io, port_dev) {
 -            report.port_tls_set = seed_tls_gen3(io, port_dev, port_cap, true);
-+            report.port_tls_set = if gen2 {
-+                seed_tls_gen2(io, port_dev, port_cap)
++            report.port_cap = port_cap;
++            report.port_lcap = io.config_read(port_dev, port_cap + 0x0c);
++            report.port_lcap2 = io.config_read(port_dev, port_cap + 0x2c);
++            report.port_ctl2 = io.config_read(port_dev, port_cap + 0x30);
++            let (set, seed) = if gen2 {
++                let set = seed_tls_gen2(io, port_dev, port_cap);
++                (
++                    set,
++                    if set {
++                        PortSeed::Ok
++                    } else {
++                        PortSeed::WriteRejected
++                    },
++                )
 +            } else {
 +                seed_tls_gen3(io, port_dev, port_cap, true)
 +            };
++            report.port_tls_set = set;
++            report.port_seed = seed;
          }
      }
      Ok(())
+diff --git a/windows/efi-rust/core/src/pcie.rs b/windows/efi-rust/core/src/pcie.rs
+index a4f70c8..846c5b7 100644
+--- a/windows/efi-rust/core/src/pcie.rs
++++ b/windows/efi-rust/core/src/pcie.rs
+@@ -102,7 +102,7 @@ fn leaf_bus(io: &mut impl ReadIo, expected_id: u32) -> Result<(), Error> {
+     }
+     Ok(())
+ }
+-pub(crate) fn discover(io: &mut impl Io, expected_id: u32) -> Result<Port, Error> {
++fn find_upstream(io: &mut impl Io, expected_id: u32, strict: bool) -> Result<Port, Error> {
+     let gpu = io.gpu_bdf();
+     if gpu.bus == 0 {
+         return Err(Error::NoPort);
+@@ -148,15 +148,32 @@ pub(crate) fn discover(io: &mut impl Io, expected_id: u32) -> Result<Port, Error
+                     if (buses >> 8) & 255 != u32::from(gpu.bus) {
+                         continue;
+                     }
+-                    if buses & 255 != u32::from(bus) || (buses >> 16) & 255 != u32::from(gpu.bus) {
+-                        return Err(Error::SharedBus);
+-                    }
+-                    if (read(io, route, 8)? >> 16) & 0xffff != 0x0604 {
+-                        return Err(Error::Topology);
++                    if strict {
++                        // The bridge's primary bus is the scanned bus and its
++                        // range must cover the GPU bus. The subordinate bus may
++                        // exceed the GPU bus, e.g. when firmware reserves extra
++                        // bus numbers for hot-plug below the same port.
++                        let subordinate = (buses >> 16) & 255;
++                        if buses & 255 != u32::from(bus)
++                            || subordinate < u32::from(gpu.bus)
++                        {
++                            return Err(Error::SharedBus);
++                        }
++                        if (read(io, route, 8)? >> 16) & 0xffff != 0x0604 {
++                            return Err(Error::Topology);
++                        }
+                     }
+-                    let (port_cap, port_type) = capability(io, route)?;
++                    let capability_result = capability(io, route);
++                    let (port_cap, port_type) = match capability_result {
++                        Ok(value) => value,
++                        Err(_) if !strict => continue,
++                        Err(error) => return Err(error),
++                    };
+                     if port_type != 4 && port_type != 6 {
+-                        return Err(Error::Capability);
++                        if strict {
++                            return Err(Error::Capability);
++                        }
++                        continue;
+                     }
+                     let port = Port {
+                         bridge,
+@@ -182,3 +199,20 @@ pub(crate) fn discover(io: &mut impl Io, expected_id: u32) -> Result<Port, Error
+     }
+     found.ok_or(Error::NoPort)
+ }
++
++/// Strict discovery: validate the GPU leaf bus, bridge headers, bus-number
++/// consistency and port capability type before seeding the upstream port.
++pub(crate) fn discover(io: &mut impl Io, expected_id: u32) -> Result<Port, Error> {
++    find_upstream(io, expected_id, true)
++}
++
++/// Relaxed fallback for firmware that reports a valid unique parent bridge
++/// but fails the strict bus-number or class checks. The GPU leaf bus and the
++/// endpoint capability type are still validated, and the parent bridge must
++/// be unique across all root bridges.
++pub(crate) fn discover_relaxed(
++    io: &mut impl Io,
++    expected_id: u32,
++) -> Result<Port, Error> {
++    find_upstream(io, expected_id, false)
++}
 diff --git a/windows/efi-rust/core/tests/fuse.rs b/windows/efi-rust/core/tests/fuse.rs
-index c15c96a..1a64192 100644
+index c15c96a..431ac29 100644
 --- a/windows/efi-rust/core/tests/fuse.rs
 +++ b/windows/efi-rust/core/tests/fuse.rs
 @@ -116,6 +116,7 @@ impl FakeHardware {
@@ -346,10 +564,110 @@ index c15c96a..1a64192 100644
      }
  }
  
-@@ -916,3 +930,39 @@ fn stale_id_or_invalid_topology_never_seeds_the_upstream_port() {
+@@ -894,25 +908,133 @@ fn refuse_unknown_or_already_swapped_endpoint_before_fuse_writes() {
+ }
+ 
+ #[test]
+-fn stale_id_or_invalid_topology_never_seeds_the_upstream_port() {
+-    for fault in 0..4 {
++fn stale_id_or_unusable_port_never_seeds_the_upstream_port() {
++    for fault in 0..3 {
+         let mut hw = FakeHardware::new();
+         match fault {
+             0 => hw.stale_pci_id = true,
+             1 => {
+-                hw.port_cfg.insert(0x18, 0x0011_1000);
+-            }
+-            2 => {
+                 hw.port_cfg.insert(0x34, 0x59);
+             }
+             _ => {
+-                hw.port_cfg.insert(0x08, 0x0600_0000);
++                hw.port_cfg.insert(0x58, 0x0033_0010);
+             }
+         }
+         let snapshot = GateSnapshot::capture(Profile::Standard, |_| 0xffff_ff8f);
+         let report = fuse::run(&mut hw, &snapshot, &mut [0; FUSE_SHADOW_COUNT], true);
+         assert_eq!(report.result, Ok(()));
+         assert!(report.gpu_tls_set && !report.port_tls_set);
++        assert_eq!(report.port_seed, fuse::PortSeed::NotAttempted);
          assert_eq!(hw.port_cfg[&0x88], 1);
      }
  }
++
++#[test]
++fn oversized_bridge_bus_range_still_seeds_the_upstream_port() {
++    let mut hw = FakeHardware::new();
++    // primary=0, secondary=0x10 (GPU bus), subordinate=0x11 (firmware spare)
++    hw.port_cfg.insert(0x18, 0x0011_1000);
++    let snapshot = GateSnapshot::capture(Profile::Standard, |_| 0xffff_ff8f);
++    let report = fuse::run(&mut hw, &snapshot, &mut [0; FUSE_SHADOW_COUNT], true);
++    assert_eq!(report.result, Ok(()));
++    assert!(report.gpu_tls_set && report.port_tls_set);
++    assert_eq!(report.port_discover_error, None);
++    assert_eq!(report.port_relaxed_error, None);
++    assert!(!report.port_relaxed);
++    assert_eq!(report.port_seed, fuse::PortSeed::Ok);
++    assert_eq!(report.port_bridge, 0x0000_0100);
++    assert_eq!(report.port_cap, 0x58);
++    assert_eq!(report.port_lcap, 0x0045_3d03);
++    assert_eq!(report.port_lcap2, 0x0000_000e);
++    assert_eq!(report.port_ctl2, 1);
++    assert_eq!(hw.port_cfg[&(0x58 + 0x30)] & 0xf, 3);
++}
++
++#[test]
++fn bridge_class_quirk_uses_unique_parent_fallback() {
++    let mut hw = FakeHardware::new();
++    hw.port_cfg.insert(0x08, 0x0600_0000);
++    let snapshot = GateSnapshot::capture(Profile::Standard, |_| 0xffff_ff8f);
++    let report = fuse::run(&mut hw, &snapshot, &mut [0; FUSE_SHADOW_COUNT], true);
++    assert_eq!(report.result, Ok(()));
++    assert!(report.gpu_tls_set && report.port_tls_set);
++    assert_eq!(
++        report.port_discover_error,
++        Some(cmp40_efi_core::pcie::Error::Topology)
++    );
++    assert_eq!(report.port_relaxed_error, None);
++    assert!(report.port_relaxed);
++    assert_eq!(report.port_seed, fuse::PortSeed::Ok);
++    assert_eq!(report.port_bridge, 0x0000_0100);
++    assert_eq!(hw.port_cfg[&(0x58 + 0x30)] & 0xf, 3);
++}
++
++#[test]
++fn port_capability_and_compliance_failures_are_reported_without_writing() {
++    let snapshot = GateSnapshot::capture(Profile::Standard, |_| 0xffff_ff8f);
++
++    let mut hw = FakeHardware::new();
++    hw.port_cfg.insert(0x58 + 0x2c, 0x0000_0006); // 2.5-5 GT/s only
++    let report = fuse::run(
++        &mut hw,
++        &snapshot,
++        &mut [0; FUSE_SHADOW_COUNT],
++        true,
++    );
++    assert_eq!(report.result, Ok(()));
++    assert!(report.gpu_tls_set && !report.port_tls_set);
++    assert_eq!(report.port_discover_error, None);
++    assert_eq!(report.port_seed, fuse::PortSeed::NotGen3Capable);
++    assert_eq!(report.port_ctl2, 1);
++    assert_eq!(hw.port_cfg[&(0x58 + 0x30)] & 0xf, 1);
++
++    let mut hw = FakeHardware::new();
++    hw.port_cfg.insert(0x58 + 0x30, 0x0000_0411); // compliance bit set
++    let report = fuse::run(
++        &mut hw,
++        &snapshot,
++        &mut [0; FUSE_SHADOW_COUNT],
++        true,
++    );
++    assert_eq!(report.result, Ok(()));
++    assert!(report.gpu_tls_set && !report.port_tls_set);
++    assert_eq!(report.port_seed, fuse::PortSeed::Compliance);
++    assert_eq!(report.port_ctl2, 0x0411);
++    assert_eq!(hw.port_cfg[&(0x58 + 0x30)] & 0xf, 1);
++}
 +
 +#[test]
 +fn gen2_policy_parser_is_exact() {

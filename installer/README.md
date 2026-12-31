@@ -12,8 +12,8 @@ CLI-only（`-tags nogui`，控制台子系统）构建，无图形界面/对话�
 - 取用范围：`windows/tools/40hxcore` 与 `windows/tools/inst40hx`
 - 上游许可：MIT，原文见 `LICENSE`
 - 本目录当前构建结果 SHA-256：
-  `36fc840dc195273bac7597632dd7cc5105f378ae859343f36cc41949227fa104`
-- 本目录当前构建结果大小：5,177,856 字节
+  `3355df099154ed33f2ba0a684b09c0edeca1b4bc20cff13b14503e7e4339cfbb`
+- 本目录当前构建结果大小：5,179,392 字节
 - 构建工具链：Go 1.26.5
 
 ## 本地差异（CLI-only 裁剪 + 一键包扩展）
@@ -38,7 +38,7 @@ CLI-only（`-tags nogui`，控制台子系统）构建，无图形界面/对话�
   驱动也能完成基础部署，收尾阶段再由 `-gen3-enable`/`-gen2-enable` 写策略和任务。
 
 `src/inst40hx/embed/40HXUNLK.EFI` 与包内
-`oneclick/payload/gen3/files/40HXUNLK.EFI` 是基于上游 v3.2.1 EFI 源码、增加了 Gen2 兼容预埋与 `GEN2.CFG` 读取的本仓库构建件，不是上游原样文件。
+`oneclick/payload/gen3/files/40HXUNLK.EFI` 是基于上游 v3.2.1 EFI 源码、增加了 Gen2 兼容预埋、`GEN2.CFG` 读取、上游端口父桥发现回退与 `PORT_DIAG` 诊断的本仓库构建件，不是上游原样文件。
 
 EFI 的 Gen2 兼容源码补丁与构建说明见 `efi/README.md`。
 

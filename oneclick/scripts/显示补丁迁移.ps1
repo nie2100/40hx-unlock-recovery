@@ -57,7 +57,7 @@ function Get-DisplayClassState {
 function Assert-PackageInstaller {
   if (-not (Test-Path -LiteralPath $script:Installer -PathType Leaf)) { Fail ('找不到 ' + $script:Installer + '；请重新解压完整包') }
   $sha = Get-Sha256Hex ([IO.File]::ReadAllBytes($script:Installer))
-  if ($sha -ne '36fc840dc195273bac7597632dd7cc5105f378ae859343f36cc41949227fa104') { Fail ('包内 40HXInstaller.exe 哈希不符: ' + $sha + '；请重新解压完整包') }
+  if ($sha -ne '3355df099154ed33f2ba0a684b09c0edeca1b4bc20cff13b14503e7e4339cfbb') { Fail ('包内 40HXInstaller.exe 哈希不符: ' + $sha + '；请重新解压完整包') }
 }
 
 function Read-CurrentVbiosNvapi {
