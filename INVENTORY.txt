@@ -432,7 +432,8 @@ f2c96cb9d4e19e53d6d141d2fdb135e4    543232  oneclick/payload/gen3/files/40HXUNLK
 2c289af35c1c065edfc4ba5c5e993d0f      1292  oneclick/payload/vbios/README.txt
 7b1cee879056685a208d5af38eca38cf      7104  oneclick/scripts/Gen2兼容任务.ps1
 e5ccbf8f80583ca308cf47feb3a5e169     10953  oneclick/scripts/MBR转GPT.ps1
-1eb1182079372865540718716f1e7398    224688  oneclick/scripts/一键解锁40HX.ps1
+0e3d3901c13fbc5cd46eb6b4fe2ed915     18508  oneclick/scripts/NVAPI-PCIe训练.ps1
+29f5d5fcc109bc0ab99a5b0fc40dbaa1    226179  oneclick/scripts/一键解锁40HX.ps1
 8baf50222b42c4394cb1262058f94a2b     12206  oneclick/scripts/切换到GEN3.ps1
 dd99ba48f9a27a6827ec0f0541c3f8dc      3110  oneclick/scripts/切换被动转接头.ps1
 90488d2cae584d68916e6bdcf84c2676     15278  oneclick/scripts/收集EFI日志.ps1
@@ -443,7 +444,7 @@ dd99ba48f9a27a6827ec0f0541c3f8dc      3110  oneclick/scripts/切换被动转接�
 44f8c8f639a7bad9d48ede69c59a4b71     12389  oneclick/scripts/降级到GEN2.ps1
 c7328a9eb8f5f13e8a41dd074631174f      2526  oneclick/一键解锁40HX.bat
 39b974cccdc64f2b51ee0cbd98c72912      4285  oneclick/使用说明.txt
-407f57f3d0cb23756a701f6c1c12375b     36479  oneclick/排查指引.md
+155482d21d029e59b9b66b8b1c96e687     37359  oneclick/排查指引.md
 7fe6121eff255363a0a92a0061190a8c      1541  oneclick/维护工具/MBR转GPT.cmd
 feea906ca8ceb008dbd60156230b11f5      1660  oneclick/维护工具/一键卸载.cmd
 4e94faf9f49c8523828cfaf75e6eee91      1469  oneclick/维护工具/使用说明.txt
@@ -456,5 +457,5 @@ bdc02315fadc33d8b165a0f00b052115       968  oneclick/维护工具/收集EFI日�
 0c8bc1b417f2ec37558e546a69a2a5ab      2038  oneclick/维护工具/生成显示VBIOS.cmd
 e873aab8548dba8e2e98db255ab66a99      1724  oneclick/维护工具/重新启用或补做显示输出.cmd
 4438e37a032ae77618db03aa51480b7a      1925  oneclick/解锁状态检查.bat
-7a9cbb5b4a31fbca9581635aca32bf32     46025  oneclick/详细说明.md
+8d173ccd99151d2cf80117ecd8bbd1c8     47156  oneclick/详细说明.md
 cd11ade0c41673676a6fdd5d50197619       526  scripts/make-inventory.sh

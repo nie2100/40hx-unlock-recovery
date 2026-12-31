@@ -2383,6 +2383,19 @@ function Invoke-Gen2CompatScript {
   return $true
 }
 
+function Invoke-NvapiPcieTrain {
+  param([ValidateSet('gen2','gen3')][string]$Mode)
+  $nv = Join-Path $script:ScriptDir 'NVAPI-PCIe训练.ps1'
+  if (-not (Test-Path -LiteralPath $nv -PathType Leaf)) { Wr ('缺少 NVAPI 训练脚本: ' + $nv); return -1 }
+  $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+  if (-not (Test-Path -LiteralPath $psExe -PathType Leaf)) { Wr ('找不到 Windows PowerShell: ' + $psExe); return -1 }
+  $global:LASTEXITCODE = -1
+  $out = & $psExe -NoProfile -ExecutionPolicy Bypass -File $nv -Mode $Mode 2>&1
+  $rc = $global:LASTEXITCODE
+  if ($out) { $out | ForEach-Object { Ln ([string]$_) 'Gray' } }
+  return $rc
+}
+
 function Invoke-RepairPcie {
   param($H, [string]$Mode = 'gen3')
   if ($Mode -notin @('gen2','gen3')) { Bad ('未知 PCIe 模式: ' + $Mode); return $false }
@@ -2462,6 +2475,18 @@ function Invoke-RepairPcie {
   } else {
     if ($Mode -eq 'gen2') { Wr ('本次开机暂时没请求到 Gen2（exit=' + $r2.Code + '）；下次冷启动/登录后任务会重试；不要改用 -gen3 重试') }
     else { Wr ('本次开机暂时没切到 Gen3（exit=' + $r2.Code + '）；下次冷启动/登录后任务会重试') }
+    $nvRc = Invoke-NvapiPcieTrain -Mode $Mode
+    if ($nvRc -eq 0) {
+      Ok ('安装器请求未成功，已由 NVAPI 先进入 P8 补训：' + $label + ' 请求成功（不改策略/任务）')
+    } elseif ($nvRc -eq 5) {
+      Ok ('安装器请求未成功，但链路已是 ' + $label + '（NVAPI 只读确认，无需补训；不改策略/任务）')
+    } elseif ($nvRc -eq 3) {
+      Wr 'PCIe 请求已暂停：先彻底断电，再按 排查指引.md 清除暂停记录后重试；本次未再发速率请求'
+    } elseif ($nvRc -eq 4) {
+      Wr '另一个 PCIe 训练/操作正在运行，本次未重复请求；等它结束后看状态检查结果'
+    } else {
+      Wr ('NVAPI P8 补训也未成功（exit=' + $nvRc + '）；保留上面的提示，登录任务仍会按原方式重试')
+    }
   }
   Add-Ran ('只修复 PCIe（' + $label + '）的 Windows 侧设置')
   return $true
