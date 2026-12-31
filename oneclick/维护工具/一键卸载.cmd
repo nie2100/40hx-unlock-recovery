@@ -5,7 +5,7 @@ chcp 936 >nul 2>&1
 setlocal EnableDelayedExpansion
 cd /d "%~dp0.."
 title CMP 40HX 一键卸载
-if not exist "%~dp0..scripts\一键解锁40HX.ps1" goto nops1
+if not exist "%~dp0..\scripts\一键解锁40HX.ps1" goto nops1
 
 rem 提权后的子进程带 elevated 标记，避免重复提权
 if /i "%~1"=="elevated" shift
@@ -25,7 +25,7 @@ powershell -NoProfile -Command "Start-Process -FilePath $env:HXSELF -ArgumentLis
 exit /b 0
 
 :run
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..scripts\一键解锁40HX.ps1" -Choice uninstall
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\scripts\一键解锁40HX.ps1" -Choice uninstall
 set "RC=%ERRORLEVEL%"
 echo.
 echo 退出码 = %RC%

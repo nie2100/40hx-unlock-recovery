@@ -8,7 +8,7 @@ chcp 936 >nul 2>&1
 setlocal
 cd /d "%~dp0.."
 title 40HX 恢复 GEN2/GEN3（修复当前 PCIe 模式）
-if not exist "%~dp0..scripts\一键解锁40HX.ps1" goto nops1
+if not exist "%~dp0..\scripts\一键解锁40HX.ps1" goto nops1
 if /i "%~1"=="elevated" shift
 rem 用 whoami 高完整性 SID 判断是否已提权（不依赖 Server 服务/fltmc，避免管理员被误判后重复弹 UAC）
 whoami /groups 2>nul | findstr /i /r /c:"S-1-16-12288" /c:"S-1-16-16384" >nul
@@ -26,7 +26,7 @@ exit /b 0
 
 :run
 echo   注意：本脚本按当前 PCIe 模式恢复；若当前是 Gen3 且曾蓝屏/掉卡，请关闭本窗口并改用 维护工具\切换PCIe模式为GEN2.cmd。
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..scripts\一键解锁40HX.ps1" -Choice 3
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\scripts\一键解锁40HX.ps1" -Choice 3
 set "RC=%ERRORLEVEL%"
 echo.
 if %RC% NEQ 0 (

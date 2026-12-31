@@ -5,7 +5,7 @@ setlocal EnableDelayedExpansion
 cd /d "%~dp0.."
 title 40HX 准备：MBR 转 GPT
 
-if not exist "%~dp0..scripts\MBR转GPT.ps1" goto nops1
+if not exist "%~dp0..\scripts\MBR转GPT.ps1" goto nops1
 
 if /i "%~1"=="elevated" shift
 rem 用 whoami 高完整性 SID 判断是否已提权（不依赖 Server 服务/fltmc，避免管理员被误判后重复弹 UAC）
@@ -24,7 +24,7 @@ powershell -NoProfile -Command "Start-Process -FilePath $env:HXSELF -ArgumentLis
 exit /b 0
 
 :run
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..scripts\MBR转GPT.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\scripts\MBR转GPT.ps1"
 set "RC=%ERRORLEVEL%"
 echo.
 if "%RC%"=="-196608" goto nops1

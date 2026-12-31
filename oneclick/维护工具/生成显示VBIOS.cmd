@@ -5,7 +5,7 @@ chcp 936 >nul 2>&1
 setlocal
 cd /d "%~dp0.."
 title 40HX 生成显示VBIOS
-if not exist "%~dp0..scripts\生成显示VBIOS.ps1" goto nops1
+if not exist "%~dp0..\scripts\生成显示VBIOS.ps1" goto nops1
 set "STOCK=%~1"
 if "%STOCK%"=="" (
   echo ============================================================
@@ -20,12 +20,12 @@ for %%I in ("%STOCK%") do set "STOCK=%%~fI"
 if not exist "%STOCK%" goto nofile
 set "PROFILE=%~2"
 if "%PROFILE%"=="" set "PROFILE=v19"
-if /I "%PROFILE%"=="v19" set "OUT=%~dp0..显示覆盖-V19.rom"
-if /I "%PROFILE%"=="v17" set "OUT=%~dp0..显示覆盖-V17.rom"
-if /I "%PROFILE%"=="v16" set "OUT=%~dp0..显示覆盖-V16.rom"
+if /I "%PROFILE%"=="v19" set "OUT=%~dp0..\显示覆盖-V19.rom"
+if /I "%PROFILE%"=="v17" set "OUT=%~dp0..\显示覆盖-V17.rom"
+if /I "%PROFILE%"=="v16" set "OUT=%~dp0..\显示覆盖-V16.rom"
 if "%OUT%"=="" goto badprofile
 echo 正在生成 %PROFILE% ...
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..scripts\生成显示VBIOS.ps1" -InputPath "%STOCK%" -OutputPath "%OUT%" -PatchProfile "%PROFILE%"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\scripts\生成显示VBIOS.ps1" -InputPath "%STOCK%" -OutputPath "%OUT%" -PatchProfile "%PROFILE%"
 set "RC=%ERRORLEVEL%"
 if %RC% NEQ 0 goto fail
 echo.

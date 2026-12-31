@@ -6,7 +6,7 @@ chcp 936 >nul 2>&1
 setlocal
 cd /d "%~dp0.."
 title 40HX 切换 DP 接口有源或无源模式
-if not exist "%~dp0..scripts\切换被动转接头.ps1" goto nops1
+if not exist "%~dp0..\scripts\切换被动转接头.ps1" goto nops1
 if /i "%~1"=="elevated" shift
 rem 用 whoami 高完整性 SID 判断是否已提权（不依赖 Server 服务/fltmc，避免管理员被误判后重复弹 UAC）
 whoami /groups 2>nul | findstr /i /r /c:"S-1-16-12288" /c:"S-1-16-16384" >nul
@@ -32,11 +32,11 @@ exit /b 0
 
 :run
 if /i "%~1"=="on" (
-  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..scripts\切换被动转接头.ps1" -Mode on
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\scripts\切换被动转接头.ps1" -Mode on
 ) else if /i "%~1"=="off" (
-  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..scripts\切换被动转接头.ps1" -Mode off
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\scripts\切换被动转接头.ps1" -Mode off
 ) else (
-  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..scripts\切换被动转接头.ps1"
+  powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\scripts\切换被动转接头.ps1"
 )
 set "RC=%ERRORLEVEL%"
 echo.

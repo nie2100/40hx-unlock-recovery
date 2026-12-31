@@ -5,7 +5,7 @@ chcp 936 >nul 2>&1
 setlocal
 cd /d "%~dp0.."
 title 40HX 重新启用或补做显示输出
-if not exist "%~dp0..scripts\显示补丁迁移.ps1" goto nops1
+if not exist "%~dp0..\scripts\显示补丁迁移.ps1" goto nops1
 rem 用 whoami 高完整性 SID 判断是否已提权（不依赖 Server 服务/fltmc，避免管理员被误判后重复弹 UAC）
 whoami /groups 2>nul | findstr /i /r /c:"S-1-16-12288" /c:"S-1-16-16384" >nul
 if errorlevel 1 goto elevate
@@ -24,7 +24,7 @@ powershell -NoProfile -Command "Start-Process -FilePath $env:HXSELF -Verb RunAs"
 exit /b 0
 
 :run
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..scripts\显示补丁迁移.ps1"
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0..\scripts\显示补丁迁移.ps1"
 set "RC=%ERRORLEVEL%"
 echo.
 if %RC% NEQ 0 (
