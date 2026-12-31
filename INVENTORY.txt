@@ -440,11 +440,11 @@ dd99ba48f9a27a6827ec0f0541c3f8dc      3110  oneclick/scripts/切换被动转接�
 671ee26c96291d3db3693a9c32f2b7a2     22989  oneclick/scripts/显示补丁迁移.ps1
 13800a6eb959b9d0d36aae0ac8489bf0     16425  oneclick/scripts/生成显示VBIOS.ps1
 5b06fbbdb4be3cb11434493e23d3fd48      7185  oneclick/scripts/终端菜单.ps1
-91546eb5b0243fa5ab2173161e4b8e10     48266  oneclick/scripts/解锁状态检查.ps1
+26bf2f91c2c4a1e08ef28bf75f776771     57619  oneclick/scripts/解锁状态检查.ps1
 44f8c8f639a7bad9d48ede69c59a4b71     12389  oneclick/scripts/降级到GEN2.ps1
 c7328a9eb8f5f13e8a41dd074631174f      2526  oneclick/一键解锁40HX.bat
 39b974cccdc64f2b51ee0cbd98c72912      4285  oneclick/使用说明.txt
-155482d21d029e59b9b66b8b1c96e687     37359  oneclick/排查指引.md
+30fad6c7854ea418246632b9adc150d4     37997  oneclick/排查指引.md
 7fe6121eff255363a0a92a0061190a8c      1541  oneclick/维护工具/MBR转GPT.cmd
 feea906ca8ceb008dbd60156230b11f5      1660  oneclick/维护工具/一键卸载.cmd
 4e94faf9f49c8523828cfaf75e6eee91      1469  oneclick/维护工具/使用说明.txt
@@ -457,5 +457,5 @@ bdc02315fadc33d8b165a0f00b052115       968  oneclick/维护工具/收集EFI日�
 0c8bc1b417f2ec37558e546a69a2a5ab      2038  oneclick/维护工具/生成显示VBIOS.cmd
 e873aab8548dba8e2e98db255ab66a99      1724  oneclick/维护工具/重新启用或补做显示输出.cmd
 4438e37a032ae77618db03aa51480b7a      1925  oneclick/解锁状态检查.bat
-8d173ccd99151d2cf80117ecd8bbd1c8     47156  oneclick/详细说明.md
+16579ab16944f8f8bbfa33c5d0e3c69e     47474  oneclick/详细说明.md
 cd11ade0c41673676a6fdd5d50197619       526  scripts/make-inventory.sh
