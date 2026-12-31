@@ -456,6 +456,6 @@ feea906ca8ceb008dbd60156230b11f5      1660  oneclick/维护工具/一键卸载.c
 bdc02315fadc33d8b165a0f00b052115       968  oneclick/维护工具/收集EFI日志.cmd
 0c8bc1b417f2ec37558e546a69a2a5ab      2038  oneclick/维护工具/生成显示VBIOS.cmd
 e873aab8548dba8e2e98db255ab66a99      1724  oneclick/维护工具/重新启用或补做显示输出.cmd
-4438e37a032ae77618db03aa51480b7a      1925  oneclick/解锁状态检查.bat
+cf9d6c1973b48932a396202368304571      1528  oneclick/解锁状态检查.bat
 16579ab16944f8f8bbfa33c5d0e3c69e     47474  oneclick/详细说明.md
 cd11ade0c41673676a6fdd5d50197619       526  scripts/make-inventory.sh
