@@ -58,7 +58,7 @@ Windows · UEFI · 约 2.6 MB
 
 ## 注意
 
-- **Gen3 有风险**：部分平台会 `0x40` 掉卡/蓝屏；遇到时改用 Gen2-only，别反复尝试 Gen3。
+- **Gen3 有风险**：部分平台会 `0x40` 掉卡/蓝屏；遇到时改用 Gen2-only，别反复尝试 Gen3。部分客户反馈十一代inetel及以上的CPU需要BIOS中指定PCIe速率为3.0才可以正常解锁。
 - Gen2 兼容模式会加载旧 WinRing0/inpout，可能被杀软/ACE 拦截；Gen3 模式不加载。
 - 安全软件拦截时，把包目录、`payload\gen3`、`C:\ProgramData\CMP40HXGen3` 加进信任区。
 
