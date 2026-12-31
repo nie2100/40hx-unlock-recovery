@@ -1,5 +1,5 @@
 014ac1e5bd011b010934c7782de365e7       320  .gitattributes
-c280baaa0859a1cc8ff500988d2df42c      8082  LICENSE
+bab43e4ffb72e97c9859150006b3170e      8082  LICENSE
 825f1045893a76e1c5716e307305e33b      4263  README.md
 6994f8705475da8e8340ef1ec7505c9e     38632  TECHNICAL.md
 be515da2b29c60445e2c5177e543b930     21775  THIRD_PARTY.md
@@ -404,7 +404,7 @@ edc14ee34c6eec5b013b68783637eff6      1893  installer/src/inst40hx/i18n.go
 857a1a87eac6ac1bce10fed90d050156      3198  installer/src/inst40hx/rebar_boot.go
 59dd708e3ab7c0b99538873801ef9213      8105  installer/src/inst40hx/rebar_boot_test.go
 674d870cd0da2b6962126336786224ee      3216  installer/src/inst40hx/rsrc_windows_amd64.syso
-c280baaa0859a1cc8ff500988d2df42c      8082  oneclick/LICENSE
+bab43e4ffb72e97c9859150006b3170e      8082  oneclick/LICENSE
 34cc3b995fdcce92c7ec789c79255c78      1820  oneclick/README.md
 be515da2b29c60445e2c5177e543b930     21775  oneclick/THIRD_PARTY.md
 ab41defa244f73188efc328a429a35f2       991  oneclick/payload/gen2-legacy/README.md
