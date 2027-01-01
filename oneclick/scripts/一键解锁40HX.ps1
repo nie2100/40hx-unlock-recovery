@@ -521,17 +521,25 @@ function Get-LegacyDisplayWarnings {
 }
 
 function Get-DisplayManagedSlots {
+  # 不能用 Get-ChildItem 枚举类键：受保护的 Properties 子键会抛“不允许所请求的注册表访问权”，
+  # -ErrorAction Stop 让整个枚举失败、备份永远检测不到。改用 .NET 逐个打开 4 位槽位，跳过不可读的子键。
   $out = @()
-  $base = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}'
+  $rel = 'SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}'
+  $base = $null
   try {
-    foreach ($k in @(Get-ChildItem -LiteralPath $base -ErrorAction Stop)) {
-      if ($k.PSChildName -notmatch '^\d{4}$') { continue }
+    $base = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($rel)
+    if ($null -eq $base) { return $out }
+    foreach ($name in @($base.GetSubKeyNames())) {
+      if ($name -notmatch '^\d{4}$') { continue }
+      $slot = $null
       try {
-        $p = Get-ItemProperty -LiteralPath $k.PSPath -ErrorAction Stop
-        if ($null -ne $p.CMP40HXDisplayBackupV1) { $out += $k.PSChildName }
+        $slot = $base.OpenSubKey($name)
+        if ($null -ne $slot -and $null -ne $slot.GetValue('CMP40HXDisplayBackupV1')) { $out += $name }
       } catch { }
+      finally { if ($null -ne $slot) { $slot.Close() } }
     }
   } catch { }
+  finally { if ($null -ne $base) { $base.Close() } }
   return $out
 }
 

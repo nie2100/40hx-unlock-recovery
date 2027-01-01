@@ -433,7 +433,7 @@ f2c96cb9d4e19e53d6d141d2fdb135e4    543232  oneclick/payload/gen3/files/40HXUNLK
 7b1cee879056685a208d5af38eca38cf      7104  oneclick/scripts/Gen2兼容任务.ps1
 e5ccbf8f80583ca308cf47feb3a5e169     10953  oneclick/scripts/MBR转GPT.ps1
 0e3d3901c13fbc5cd46eb6b4fe2ed915     18508  oneclick/scripts/NVAPI-PCIe训练.ps1
-29f5d5fcc109bc0ab99a5b0fc40dbaa1    226179  oneclick/scripts/一键解锁40HX.ps1
+b94a610f1d649c537734ee819209b480    226659  oneclick/scripts/一键解锁40HX.ps1
 8baf50222b42c4394cb1262058f94a2b     12206  oneclick/scripts/切换到GEN3.ps1
 dd99ba48f9a27a6827ec0f0541c3f8dc      3110  oneclick/scripts/切换被动转接头.ps1
 90488d2cae584d68916e6bdcf84c2676     15278  oneclick/scripts/收集EFI日志.ps1
