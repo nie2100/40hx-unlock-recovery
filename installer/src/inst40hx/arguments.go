@@ -14,7 +14,7 @@ const installAction = "install"
 // the entire invocation before elevation, including arguments after the verb.
 func installerCommand(args []string) (string, int, error) {
 	cmd, image := "", -1
-	var unattended, customEFI, silent, delay, deferPCIe bool
+	var unattended, customEFI, silent, delay bool
 	invalid := func(arg string) (string, int, error) {
 		return "", -1, fmt.Errorf(tr("Invalid or conflicting argument %q", "Неверный или несовместимый аргумент %q", "无效或冲突的参数 %q"), arg)
 	}
@@ -25,10 +25,8 @@ func installerCommand(args []string) (string, int, error) {
 			unattended = true
 		case "-silent":
 			silent = true
-		case "-defer-pcie":
-			deferPCIe = true
 		case "-elevated":
-		case "-pcie-resume", "-gen3-delay-ms", "-log", "-lang", efiPayloadFlag, displayStock, displaySwap, displayGSP, displayDPPlus, displayDPPlusGSP:
+		case "-pcie-resume", "-gen3-delay-ms", "-log", "-lang", efiPayloadFlag, displayStock, displayEnableGSP, displayNoGSP, displaySwap, displayGSP, displayDPPlus, displayDPPlusGSP:
 			i++
 			if i == len(args) || strings.TrimSpace(args[i]) == "" || strings.HasPrefix(args[i], "-") {
 				return invalid(arg)
@@ -50,14 +48,14 @@ func installerCommand(args []string) (string, int, error) {
 					return invalid(arg)
 				}
 				customEFI = true
-			case displayStock, displaySwap, displayGSP, displayDPPlus, displayDPPlusGSP:
+			case displayStock, displayEnableGSP, displayNoGSP, displaySwap, displayGSP, displayDPPlus, displayDPPlusGSP:
 				if cmd != "" {
 					return invalid(arg)
 				}
 				cmd, image = arg, i
 			}
-		case "-gen2-only", "-gen2-enable", "-gen3", "-gen3-status", "-gen3-enable", "-gen3-disable", displayOff, displayStatus,
-			"-devid-swap", "-nodevid-swap", "-task", "-rebar", "-norebar", "-uninstall", "-status", "-h", "-help", "--help":
+		case "-gen2-only", "-gen2-enable", "-gen2-disable", "-gen3", "-gen3-status", "-gen3-disable", displayOff, displayStatus,
+			"-devid-swap", "-nodevid-swap", "-rebar", "-norebar", "-audio", "-noaudio", "-uninstall", "-status", "-h", "-help", "--help":
 			if cmd != "" {
 				return invalid(arg)
 			}
@@ -81,9 +79,6 @@ func installerCommand(args []string) (string, int, error) {
 		case silent:
 			return invalid("-silent")
 		}
-	}
-	if deferPCIe && cmd != installAction {
-		return invalid("-defer-pcie")
 	}
 	return cmd, image, nil
 }

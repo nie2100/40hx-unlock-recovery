@@ -8,10 +8,7 @@
 //     (with verified backup of any existing bootx64.efi). The FULL EFI runs
 //     the Fuse stage for compute, RT cores and PCIe Gen3 capability.
 //  2. Registers the "40HX Unlock" firmware boot entry.
-//  3. Sets RMPcieLinkSpeed = 0x5 (DWORD) on the hardware-bound CMP 40HX key
-//     and registers the SYSTEM logon task "40HX PCIe Gen3 Bring-up" calling
-//     `40HXInstaller.exe -gen3 -silent` (NV2080_CTRL_CMD_BUS_SET_PCIE_SPEED).
-//  4. Cleans up any legacy BYOVD Gen2 tasks/drivers from older installs.
+//  3. Removes legacy Gen2 drivers, PCIe logon tasks and RMPcieLinkSpeed=0x5.
 package main
 
 import (
@@ -116,31 +113,27 @@ func main() {
 			os.Exit(1)
 		}
 		return
-	case "-gen2-enable":
-		if !configureWindowsPCIe(2) {
-			os.Exit(1)
-		}
-		return
-	case "-gen3-enable", "-task":
-		if !configureWindowsPCIe(3) {
-			os.Exit(1)
-		}
-		return
 	case "-gen3-disable":
-		if !configureWindowsPCIe(0) {
+		if err := removeLegacyPCIe(); err != nil {
+			fmt.Println("[PCIe]", err)
+			msgbox("40HX Installer", err.Error(), mbIconWarn)
 			os.Exit(1)
 		}
+		removeLegacyGen2Artifacts()
 		return
-	case displayStock, displaySwap, displayGSP, displayDPPlus, displayDPPlusGSP, displayOff, displayStatus:
+	case displayStock, displayEnableGSP, displayNoGSP, displaySwap, displayGSP, displayDPPlus, displayDPPlusGSP, displayOff, displayStatus:
 		var image []byte
+		var cleanupErr error
 		if imageIndex >= 0 {
 			image, err = readDisplayProfile(os.Args[imageIndex+1], cmd)
 			if err != nil {
 				reportDisplay("", err)
 				os.Exit(1)
 			}
+			cleanupErr = cleanupLegacyPcieForDisplay()
 		}
-		if !reportDisplay(displayOption(cmd, image)) {
+		message, err := displayOption(cmd, image)
+		if !reportDisplay(message, errors.Join(err, cleanupErr)) {
 			os.Exit(1)
 		}
 		return
@@ -164,6 +157,26 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	case "-gen2-enable":
+		if !configureGen2Special() {
+			os.Exit(1)
+		}
+		return
+	case "-gen2-disable":
+		if !disableGen2Special() {
+			os.Exit(1)
+		}
+		return
+	case "-audio":
+		if !applyAudioOption(true) {
+			os.Exit(1)
+		}
+		return
+	case "-noaudio":
+		if !applyAudioOption(false) {
+			os.Exit(1)
+		}
+		return
 	case "-uninstall":
 		uninstall()
 		return
@@ -174,7 +187,7 @@ func main() {
 		printHelp()
 		return
 	case installAction:
-		if ok, _ := install(pcieTarget(hxcore.ScheduledPCIeTarget("") == 2)); !ok {
+		if ok, _ := install(); !ok {
 			os.Exit(1)
 		}
 	default:
@@ -323,29 +336,32 @@ func argIndex(name string) int {
 func printHelp() {
 	fmt.Println(tr("CMP 40HX Windows Unlock Installer (driverless)", "Установщик разблокировки CMP 40HX для Windows (без сторонних драйверов)", "CMP 40HX Windows 解锁安装工具 (无第三方内核驱动)"))
 	fmt.Println(tr("  Usage: ", "  Использование: ", "  用法: ") + "40HXInstaller.exe              # " + noArgHelpText())
-	fmt.Println(tr("         40HXInstaller.exe -y           # unattended install (EFI + PCIe + task)", "         40HXInstaller.exe -y           # автоматическая установка (EFI + PCIe + задача)", "        40HXInstaller.exe -y           # 静默安装 (EFI + PCIe + 任务)"))
-	fmt.Println(tr("         40HXInstaller.exe -y -defer-pcie # install EFI/ReBAR and defer PCIe policy + task", "         40HXInstaller.exe -y -defer-pcie # установить EFI/ReBAR и отложить PCIe и задачу", "        40HXInstaller.exe -y -defer-pcie # 安装 EFI/ReBAR，暂不写 PCIe 策略和登录任务"))
+	fmt.Println(tr("         40HXInstaller.exe -gen2-enable # CMP40HX special Gen2 boot policy + logon task", "         40HXInstaller.exe -gen2-enable # особая загрузочная политика Gen2 + задача", "        40HXInstaller.exe -gen2-enable # Gen2 特殊模式（GEN2.CFG + 登录任务）"))
+	fmt.Println(tr("         40HXInstaller.exe -gen2-disable# remove GEN2.CFG and Gen2 logon task", "         40HXInstaller.exe -gen2-disable# удалить GEN2.CFG и задачу Gen2", "        40HXInstaller.exe -gen2-disable# 移除 GEN2.CFG 和 Gen2 登录任务"))
+	fmt.Println(tr("         40HXInstaller.exe -y           # unattended install (EFI + power settings)", "         40HXInstaller.exe -y           # автоматическая установка (EFI + питание)", "        40HXInstaller.exe -y           # 静默安装 (EFI + 电源设置)"))
 	fmt.Println("         40HXInstaller.exe -gen2-only   #", tr("request up to Gen2 now", "запросить максимум Gen2 сейчас", "立即请求最高 Gen2"))
-	fmt.Println("         40HXInstaller.exe -gen2-enable #", tr("replace the logon task with Gen2 only", "настроить задачу входа только на Gen2", "登录任务仅请求 Gen2"))
 	fmt.Println("         40HXInstaller.exe -pcie-resume <dddd:bb:ss.0> #", tr("clear a PCIe pause after recovery", "снять блокировку PCIe после восстановления", "恢复后解除 PCIe 暂停"))
 	fmt.Println("         40HXInstaller.exe -gen3 -gen3-delay-ms <200..60000> #", tr("manual Gen2 settling time", "время ожидания после Gen2 вручную", "手动设置 Gen2 等待时间"))
 	fmt.Println(tr("         40HXInstaller.exe -gen3        # activate PCIe Gen3 via nvlddmkm RM", "         40HXInstaller.exe -gen3        # переключить PCIe на Gen3 через RM nvlddmkm", "        40HXInstaller.exe -gen3        # 通过 nvlddmkm RM 切换至 PCIe Gen3"))
 	fmt.Println(tr("         40HXInstaller.exe -gen3-status # read-only PCIe link status via RM", "         40HXInstaller.exe -gen3-status # статус PCIe через RM (только чтение)", "        40HXInstaller.exe -gen3-status # 通过 RM 只读查询 PCIe 状态"))
-	fmt.Println(tr("         40HXInstaller.exe -gen3-enable # enable RMPcieLinkSpeed=0x5 + logon task", "         40HXInstaller.exe -gen3-enable # включить RMPcieLinkSpeed=0x5 + задачу", "        40HXInstaller.exe -gen3-enable # 启用 RMPcieLinkSpeed=0x5 + 登录任务"))
-	fmt.Println(tr("         40HXInstaller.exe -gen3-disable# remove Windows PCIe task and registry setting only", "         40HXInstaller.exe -gen3-disable# удалить только задачу PCIe и параметр реестра Windows", "        40HXInstaller.exe -gen3-disable# 仅清除 Windows PCIe 注册表设置和任务"))
-	fmt.Println("         40HXInstaller.exe -display-enable <rom|v19>       #", tr("experimental ASUS display, GSP off", "экспериментальные видеовыходы ASUS, GSP выкл.", "实验性 ASUS 显示输出，关闭 GSP"))
-	fmt.Println("         40HXInstaller.exe -display-enable-swap <rom|v19>  #", tr("active 1F06/1F07 driver only", "только с работающим драйвером 1F06/1F07", "仅适用于已启动的 1F06/1F07 驱动"))
-	fmt.Println("         40HXInstaller.exe -display-enable-swap-gsp <rom|v19> #", tr("V19 with GSP on for active 1F06/1F07", "V19 с GSP для активного 1F06/1F07", "仅为已启用的 1F06/1F07 设置 V19 并开启 GSP"))
-	fmt.Println("         40HXInstaller.exe -display-enable-dpplus <rom|v19> #", tr("J1 passive DP to HDMI, 1F0B/1F06/1F07, GSP off", "J1, пассивный DP → HDMI, 1F0B/1F06/1F07, GSP выкл.", "J1 被动式 DP 转 HDMI，1F0B/1F06/1F07，关闭 GSP"))
-	fmt.Println("         40HXInstaller.exe -display-enable-dpplus-gsp <rom|v19> #", tr("J1 passive DP to HDMI, 1F06/1F07, GSP on", "J1, пассивный DP → HDMI, 1F06/1F07, GSP вкл.", "J1 被动式 DP 转 HDMI，1F06/1F07，开启 GSP"))
-	fmt.Println("         40HXInstaller.exe -display-status                 #", tr("check EFI, driver and V19 without a monitor", "проверить EFI, драйвер и V19 без монитора", "无需显示器即可检查 EFI、驱动和 V19"))
+	fmt.Println("         40HXInstaller.exe -gen3-disable #", tr("remove legacy PCIe task and RMPcieLinkSpeed=0x5", "удалить старую задачу PCIe и RMPcieLinkSpeed=0x5", "清理旧版 PCIe 任务和 RMPcieLinkSpeed=0x5"))
+	fmt.Println("         40HXInstaller.exe -display-enable <222744.rom>     #", tr("RTX 2070 VBIOS, preserve GSP (legacy stock ROM/V19 disables GSP)", "VBIOS RTX 2070 без изменения GSP (старый дамп/V19 отключает GSP)", "RTX 2070 VBIOS 保留 GSP（旧版原始转储/V19 关闭 GSP）"))
+	fmt.Println("         40HXInstaller.exe -display-enable-gsp <222744.rom> #", tr("RTX 2070 VBIOS, enable GSP (EnableGpuFirmware=1)", "VBIOS RTX 2070, включить GSP (EnableGpuFirmware=1)", "RTX 2070 VBIOS，开启 GSP（EnableGpuFirmware=1）"))
+	fmt.Println("         40HXInstaller.exe -display-enable-nogsp <222744.rom> #", tr("ASUS display via RTX 2070 VBIOS (minimal, GSP off)", "видеовыходы ASUS через VBIOS RTX 2070 (минимальный, GSP выкл.)", "通过 RTX 2070 VBIOS 启用 ASUS 显示输出（精简，GSP 关闭）"))
+	fmt.Println("         40HXInstaller.exe -display-enable-swap <rom|v19>  #", tr("active 1F06/1F07 driver (RTX 2070 VBIOS or legacy V19)", "активный драйвер 1F06/1F07 (VBIOS RTX 2070 или V19)", "已启动的 1F06/1F07 驱动（RTX 2070 VBIOS 或旧版 V19）"))
+	fmt.Println("         40HXInstaller.exe -display-enable-swap-gsp <rom|v19> #", tr("legacy V19 with GSP on for active 1F06/1F07", "устаревший V19 с GSP для активного 1F06/1F07", "旧版 V19 开启 GSP（仅 1F06/1F07）"))
+	fmt.Println("         40HXInstaller.exe -display-enable-dpplus <rom|v19> #", tr("legacy V19 J1 DP++, 1F0B/1F06/1F07, GSP off", "устаревший V19 J1 DP++, 1F0B/1F06/1F07, GSP выкл.", "旧版 V19 J1 DP++，1F0B/1F06/1F07，关闭 GSP"))
+	fmt.Println("         40HXInstaller.exe -display-enable-dpplus-gsp <rom|v19> #", tr("legacy V19 J1 DP++, 1F06/1F07, GSP on", "устаревший V19 J1 DP++, 1F06/1F07, GSP вкл.", "旧版 V19 J1 DP++，1F06/1F07，开启 GSP"))
+	fmt.Println("         40HXInstaller.exe -display-status                 #", tr("check EFI, driver and VBIOS override without a monitor", "проверить EFI, драйвер и VBIOS без монитора", "无需显示器即可检查 EFI、驱动和 VBIOS 覆盖"))
 	fmt.Println("         40HXInstaller.exe -display-disable                #", tr("restore display settings", "вернуть настройки видеовыходов", "还原显示设置"))
 	fmt.Println(tr("         40HXInstaller.exe -devid-swap  # enable auto DEVID swap (36 SM->RTX 2070, 34 SM->RTX 2060S)", "         40HXInstaller.exe -devid-swap  # включить авто-свап DEVID (36 SM->RTX 2070, 34 SM->RTX 2060S)", "        40HXInstaller.exe -devid-swap  # 启用自动 DEVID 切换 (36 SM->RTX 2070, 34 SM->RTX 2060S)"))
 	fmt.Println(tr("         40HXInstaller.exe -nodevid-swap# disable DEVID swap (keep stock 10de:1f0b)", "         40HXInstaller.exe -nodevid-swap# отключить свап DEVID (оставить стоковый 10de:1f0b)", "        40HXInstaller.exe -nodevid-swap# 关闭 DEVID 切换 (保持原生 10de:1f0b)"))
 	fmt.Println(tr("         40HXInstaller.exe -rebar       # opt into experimental ReBAR (8 GB BAR1)", "         40HXInstaller.exe -rebar       # включить экспериментальный ReBAR (BAR1 8 ГБ)", "        40HXInstaller.exe -rebar       # 启用实验性 ReBAR (8 GB BAR1)"))
 	fmt.Println(tr("         40HXInstaller.exe -norebar     # disable ReBAR", "         40HXInstaller.exe -norebar     # отключить ReBAR", "        40HXInstaller.exe -norebar     # 关闭 ReBAR"))
+	fmt.Println(tr("         40HXInstaller.exe -audio       # enable experimental HDA audio output (10DE:10F9)", "         40HXInstaller.exe -audio       # включить экспериментальный HDA-аудиовыход (10DE:10F9)", "        40HXInstaller.exe -audio       # 启用实验性 HDA 音频输出 (10DE:10F9)"))
+	fmt.Println(tr("         40HXInstaller.exe -noaudio     # disable HDA audio output", "         40HXInstaller.exe -noaudio     # отключить HDA-аудиовыход", "        40HXInstaller.exe -noaudio     # 关闭 HDA 音频输出"))
 	fmt.Println(tr("         40HXInstaller.exe -status      # show unlock, PCIe and CUDA compute status", "         40HXInstaller.exe -status      # показать статус разблокировки, PCIe и CUDA", "        40HXInstaller.exe -status      # 显示解锁、PCIe 与 CUDA 算力状态"))
-	fmt.Println(tr("         40HXInstaller.exe -uninstall   # uninstall all components (including legacy Gen2)", "         40HXInstaller.exe -uninstall   # удалить все компоненты (включая старый Gen2)", "        40HXInstaller.exe -uninstall   # 卸载全部组件(含旧版 Gen2 残留)"))
+	fmt.Println(tr("         40HXInstaller.exe -uninstall   # uninstall all components (including legacy Gen2/Gen3)", "         40HXInstaller.exe -uninstall   # удалить все компоненты (включая старые Gen2/Gen3)", "        40HXInstaller.exe -uninstall   # 卸载全部组件(含旧版 Gen2/Gen3 残留)"))
 	fmt.Println(tr("         40HXInstaller.exe -efi <path>  # deploy a custom signed 40HXUNLK.EFI (Secure Boot)", "         40HXInstaller.exe -efi <путь>  # установить подписанный 40HXUNLK.EFI (Secure Boot)", "        40HXInstaller.exe -efi <路径>  # 部署自定义签名的 40HXUNLK.EFI (Secure Boot)"))
 	fmt.Println(tr("         40HXInstaller.exe -lang en|ru|zh", "         40HXInstaller.exe -lang en|ru|zh", "        40HXInstaller.exe -lang en|ru|zh"))
 }
@@ -379,7 +395,7 @@ func setGspDisabled() error {
 	if managed, err := hxcore.DisplayManaged(); err != nil {
 		return err
 	} else if managed {
-		return errors.New(tr("Restore the V19 profile before changing GSP.", "Перед изменением GSP восстановите настройки V19.", "更改 GSP 前请先还原 V19 设置。"))
+		return errors.New(tr("Restore display settings before changing GSP.", "Перед изменением GSP восстановите настройки видеовыходов.", "更改 GSP 前请先还原显示设置。"))
 	}
 	if !hxcore.FirmwareIsLegacy() {
 		esp := hxcore.MountESP()
@@ -702,7 +718,7 @@ func applyRebarLoadOption(enable bool) bool {
 	return true
 }
 
-func install(target uint32) (ok, partial bool) {
+func install() (ok, partial bool) {
 	fmt.Println("==============================================")
 	fmt.Println("  CMP 40HX Windows Unlock Installer " + hxcore.Version)
 	fmt.Println(tr("  Compute + RT cores + PCIe Gen3 x16 (EFI + nvlddmkm RM, no BYOVD drivers)",
@@ -731,7 +747,7 @@ func install(target uint32) (ok, partial bool) {
 		}
 	}
 
-	fmt.Print(tr("[1/6] Detecting GPU ... ", "[1/6] Поиск GPU ... ", "[1/6] 检测 GPU ... "))
+	fmt.Print(tr("[1/5] Detecting GPU ... ", "[1/5] Поиск GPU ... ", "[1/5] 检测 GPU ... "))
 	if !hxcore.FindGPU() {
 		fmt.Println(tr("not found ", "не найдено ", "未找到 ") + gpuVenDev)
 		msgbox(tr("40HX Installer", "Установщик 40HX", "40HX 安装器"), tr("CMP 40HX not detected (VEN_10DE&DEV_1F0B).", "CMP 40HX не обнаружена (VEN_10DE&DEV_1F0B).", "未检测到 CMP 40HX (VEN_10DE&DEV_1F0B)。"), mbIconError)
@@ -739,7 +755,7 @@ func install(target uint32) (ok, partial bool) {
 	}
 	fmt.Println(tr("CMP 40HX found", "CMP 40HX найдена", "CMP 40HX 已找到"))
 
-	fmt.Print(tr("[2/6] Secure Boot check ... ", "[2/6] Проверка Secure Boot ... ", "[2/6] Secure Boot 检查 ... "))
+	fmt.Print(tr("[2/5] Secure Boot check ... ", "[2/5] Проверка Secure Boot ... ", "[2/5] Secure Boot 检查 ... "))
 	if hxcore.SecureBootOn() {
 		data, _, rerr := resolveEFIPayload()
 		signed := false
@@ -762,50 +778,46 @@ func install(target uint32) (ok, partial bool) {
 		fmt.Println(tr("off/unavailable (OK)", "выключен/недоступен (OK)", "关闭/不可用(OK)"))
 	}
 
-	fmt.Print(tr("[3/6] Power settings (Fast Startup + PCIe ASPM) ... ", "[3/6] Настройки питания (быстрый запуск + PCIe ASPM) ... ", "[3/6] 电源设置 (快速启动 + PCIe ASPM) ... "))
+	fmt.Print(tr("[3/5] Power settings (Fast Startup + PCIe ASPM) ... ", "[3/5] Настройки питания (быстрый запуск + PCIe ASPM) ... ", "[3/5] 电源设置 (快速启动 + PCIe ASPM) ... "))
 	pwrNotes, partial := applyPowerSettings()
 	fmt.Println(tr("Done", "Готово", "完成"))
 	for _, n := range pwrNotes {
 		fmt.Println("    - " + n)
 	}
 
-	fmt.Println(tr("[4/6] Cleaning up legacy Gen2 tasks/drivers (if present)...", "[4/6] Очистка устаревших задач/драйверов Gen2 (если были)...", "[4/6] 清理旧版 Gen2 任务与驱动残留(如有)..."))
+	fmt.Println(tr("[4/5] Removing legacy Gen2/Gen3 tasks and drivers...", "[4/5] Удаление старых задач Gen2/Gen3 и драйверов...", "[4/5] 清理旧版 Gen2/Gen3 任务和驱动..."))
 	removeLegacyGen2Artifacts()
+	cleanupErr := removeLegacyPCIe()
+	if cleanupErr != nil {
+		fmt.Println("[PCIe]", cleanupErr)
+	}
 
-	fmt.Println(tr("[5/6] Deploying 40HXUNLK.EFI (Compute, RT cores, PCIe Gen3) and boot entry...", "[5/6] Развёртывание 40HXUNLK.EFI (вычисления, RT-ядра, PCIe Gen3) и записи загрузки...", "[5/6] 部署 40HXUNLK.EFI (算力、RT 核心、PCIe Gen3) 并注册启动项..."))
+	if err := clearGen2PolicyForInstall(); err != nil {
+		fmt.Println("[Gen2]", err)
+		msgbox("40HX Installer", err.Error(), mbIconWarn)
+		return false, false
+	}
+	fmt.Println(tr("[5/5] Deploying 40HXUNLK.EFI (Compute, RT cores, PCIe Gen3) and boot entry...", "[5/5] Развёртывание 40HXUNLK.EFI (вычисления, RT-ядра, PCIe Gen3) и записи загрузки...", "[5/5] 部署 40HXUNLK.EFI (算力、RT 核心、PCIe Gen3) 并注册启动项..."))
 	efiOK := installEFI()
 	rebarOK := efiOK && applyRebarLoadOption(false)
 
-	deferPCIe := hasArg("-defer-pcie")
-	fmt.Printf("[6/6] PCIe Gen%d SYSTEM logon task\n", target)
-	gen3OK := efiOK
-	if deferPCIe {
-		fmt.Println(tr("    Deferred (-defer-pcie): no PCIe registry setting or logon task written.",
-			"    Отложено (-defer-pcie): параметр реестра PCIe и задача входа не записаны.",
-			"    已延后 (-defer-pcie)：本次不写 PCIe 注册表设置，也不注册登录任务。"))
-	} else if efiOK {
-		gen3OK = configureWindowsPCIe(target)
-	}
-
 	fmt.Println()
-	if !efiOK || !rebarOK || !gen3OK {
-		warning := tr("EFI, ReBAR or Windows PCIe setup failed. Check the log at ", "Ошибка установки EFI, ReBAR или PCIe в Windows. Проверьте журнал ", "EFI 安装或 Windows PCIe 配置失败。请查看日志 ") + os.Stdout.Name()
+	if !efiOK || !rebarOK {
+		warning := tr("EFI or ReBAR setup failed. Check the log at ", "Ошибка установки EFI или ReBAR. Проверьте журнал ", "EFI 或 ReBAR 配置失败。请查看日志 ") + os.Stdout.Name()
 		fmt.Println(warning)
-		msgbox(tr("40HX Installer", "Установщик 40HX", "40HX 安装器"), warning, mbIconError)
+		msgbox("40HX Installer", warning, mbIconError)
 		return false, false
 	}
-	summary := fmt.Sprintf(tr(
-		"Installation complete. Power off and boot through 40HX Unlock. The logon task requests up to Gen%d. Run 40HXCheck.exe to verify compute and PCIe speed.",
-		"Установка завершена. Выключите ПК и загрузитесь через 40HX Unlock. Задача входа запросит максимум Gen%d. Запустите 40HXCheck.exe для проверки вычислений и скорости PCIe.",
-		"安装完成。请关机后通过 40HX Unlock 启动。登录任务最高请求 Gen%d。运行 40HXCheck.exe 验证算力和 PCIe 速率。"), target)
-	if deferPCIe {
-		summary = fmt.Sprintf(tr(
-			"Installation complete (PCIe setup deferred). Power off and boot through 40HX Unlock. After installing the matching NVIDIA driver, configure PCIe Gen%d before finishing; no logon task was registered yet.",
-			"Установка завершена (настройка PCIe отложена). Выключите ПК и загрузитесь через 40HX Unlock. После установки подходящего драйвера NVIDIA настройте PCIe Gen%d перед завершением; задача входа пока не зарегистрирована.",
-			"安装完成（PCIe 设置已延后）。请关机后通过 40HX Unlock 启动；安装匹配的 NVIDIA 驱动后，在收尾阶段配置 PCIe Gen%d；本次尚未注册登录任务。"), target)
-	}
+	summary := tr(
+		"Installation complete. Power off and boot through 40HX Unlock. Run 40HXCheck.exe to verify compute and PCIe speed.",
+		"Установка завершена. Выключите ПК и загрузитесь через 40HX Unlock. Запустите 40HXCheck.exe для проверки вычислений и скорости PCIe.",
+		"安装完成。请关机后通过 40HX Unlock 启动。运行 40HXCheck.exe 验证算力和 PCIe 速率。")
 	if partial {
 		summary += tr("\nSome power settings failed. See the log.", "\nНе все параметры питания применены. Проверьте журнал.", "\n部分电源设置失败，请查看日志。")
+	}
+	if cleanupErr != nil {
+		msgbox("40HX Installer", tr("EFI installed. ", "EFI установлен. ", "EFI 已安装。")+cleanupErr.Error(), mbIconWarn)
+		return false, true
 	}
 	fmt.Println(summary)
 	msgbox(tr("40HX Installer", "Установщик 40HX", "40HX 安装器"), summary, mbIconInfo)
@@ -844,9 +856,9 @@ func uninstall() {
 
 func status() {
 	if managed, err := hxcore.DisplayManaged(); err == nil {
-		fmt.Printf(tr("[Display] Managed V19 registry backup present=%t\n", "[Display] Резервная копия настроек V19 в реестре=%t\n", "[Display] V19 注册表备份存在=%t\n"), managed)
+		fmt.Printf(tr("[Display] Managed display registry backup present=%t\n", "[Display] Резервная копия настроек видеовыходов в реестре=%t\n", "[Display] 显示注册表备份存在=%t\n"), managed)
 	} else {
-		fmt.Println(tr("[Display] Cannot check V19 registry backup", "[Display] Не удалось проверить резервную копию настроек V19", "[Display] 无法检查 V19 注册表备份"), err)
+		fmt.Println(tr("[Display] Cannot check display registry backup", "[Display] Не удалось проверить резервную копию настроек видеовыходов", "[Display] 无法检查显示注册表备份"), err)
 	}
 	fmt.Println(tr("=== 40HX unlock status ===", "=== Статус разблокировки 40HX ===", "=== 40HX 解锁状态 ==="))
 	gpuOK := hxcore.FindGPU()
@@ -860,16 +872,10 @@ func status() {
 	} else {
 		fmt.Println("RMPcieLinkSpeed: absent")
 	}
-	taskOK, taskState, taskRes := hxcore.TaskInfo(hxcore.Gen3TaskName)
-	target := hxcore.ScheduledPCIeTarget("")
 	pauses := hxcore.PCIePauses()
-	if taskOK {
-		fmt.Println("PCIe logon target (0 = unavailable):", target)
-	}
 	for _, reason := range pauses {
 		fmt.Println("[PCIe]", reason)
 	}
-	fmt.Printf("PCIe task (%s): registered=%v (%s, last=%s)\n", hxcore.Gen3TaskName, taskOK, taskState, taskRes)
 
 	st := hxcore.ProbeUnlockState(true)
 	if len(st.GPUs) == 0 {
@@ -879,7 +885,7 @@ func status() {
 		fmt.Printf("GPU %s: PCIe Gen%d x%d (max Gen%d) | BAR1 %d MiB | dp4a=%.1f TOPS WMMA_FP16=%.1f TFLOPS unlocked=%v\n",
 			hxcore.FormatBDF(g.BDF), g.Speed, g.Width, g.MaxSpeed, g.RebarSizeMB,
 			g.Dp4aTOPS, g.WmmaFP16TFLOPS, g.Unlocked)
-		if target != 2 && len(pauses) == 0 && g.Link.MissingGen3() {
+		if len(pauses) == 0 && g.Link.MissingGen3() {
 			fmt.Println("[Gen3]", hxcore.Gen3PowerOffHint())
 		}
 	}

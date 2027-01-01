@@ -25,8 +25,8 @@ $script:FlashImageOffset = 0x28600
 $script:ExpectedStockSha256 = '980b52f4220b63acab1f8d34ef018157c16a293402711a6a98cebf215ea9a7b4'
 $script:ExpectedStock2Sha256 = 'da1bf8b337ccf3a45228dd22b2e6576adf3940f598bf2c9acf191c53acfb5981'
 $script:ExpectedV17Sha256 = '6cf7c283cc58fcd564076a9f3056d0814d0e6f75c3431ab71ff6cd76ff32643a'
-$script:ExpectedV19Sha256 = 'dfe7ed94af32ba160c79ca43cbbfd66d9cb77dbb5741d1772b27299b0f838e84'
-$script:ExpectedV19Variant2Sha256 = 'b295b4acd7bfca82d3da5f86e55f896d4733e609009b1d0aa371d856c5355aec'
+$script:ExpectedV19Sha256 = '81b9af9d0d860b66f79e5df75854c1108fdf2ee7aac9b23f48e3feadc4146871'
+$script:ExpectedV19Variant2Sha256 = '50e310d56d1f249a03dba95efca9d975a204f565e93be4a88ac7c0c221fcbd16'
 
 function Get-Sha256Hex([byte[]]$Data) {
   $h = [System.Security.Cryptography.SHA256]::Create()
@@ -276,6 +276,10 @@ try {
       '0b00020f0603130e041818040e0002120703160f04120003160904170004' +
       '0f0022170a331e0f44271266170033210944270e661f0144270866270066'
     ) 'DP_INFO_LEVELS'
+    # LPWR_PCIE 功耗状态链路表 @ 0x2DC50（5 条 × 12 字节）：清 byte8 bits 1:0（0xFB -> 0xF8）
+    for ($i = 0; $i -lt 5; $i++) {
+      Set-ByteChecked $raw (0x2DC50 + $i * 12 + 8) 0xFB 0xF8 'LPWR_PCIE'
+    }
   }
 
   # 6. PMU-safe HUBCLK and DISPCLK curves

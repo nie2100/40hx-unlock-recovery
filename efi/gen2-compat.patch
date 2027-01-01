@@ -45,7 +45,7 @@ index 6338d26..fc82f17 100644
  }
  
 diff --git a/windows/efi-rust/app/src/policy.rs b/windows/efi-rust/app/src/policy.rs
-index 66504b5..cc1aa32 100644
+index 3067add..758178f 100644
 --- a/windows/efi-rust/app/src/policy.rs
 +++ b/windows/efi-rust/app/src/policy.rs
 @@ -85,6 +85,25 @@ pub fn devid_swap_requested() -> bool {
@@ -75,34 +75,34 @@ index 66504b5..cc1aa32 100644
  pub fn display_requested(swap: bool) -> cmp40_efi_core::fuse::Profile {
      use cmp40_efi_core::fuse::{self, Profile};
 diff --git a/windows/efi-rust/app/src/unlock.rs b/windows/efi-rust/app/src/unlock.rs
-index f99d824..7d829a5 100644
+index c424a0f..72a3482 100644
 --- a/windows/efi-rust/app/src/unlock.rs
 +++ b/windows/efi-rust/app/src/unlock.rs
-@@ -27,6 +27,7 @@ struct RunOptions {
-     rebar: bool,
-     fuse: Option<Profile>,
+@@ -31,6 +31,7 @@ struct RunOptions {
      devid_swap: bool,
+     /// True when `\EFI\40HX\AUDIO.CFG` opts in to the merged HDA audio step.
+     audio: bool,
 +    gen2: bool,
  }
  
- #[derive(Clone, Copy)]
-@@ -128,6 +129,7 @@ fn entry_variant(image: ComputeImage) -> Status {
-     // Cache the policies on this image's volume before any GPU mutation.
-     let rebar_requested = policy::rebar_requested();
-     let full = control == Control::Full;
-+    let gen2 = full && policy::gen2_requested();
-     // A distinct literal per image lets the installer recognize FULL even
-     // when both binaries retain the same shared Fuse logging code.
+ /// Audio section accumulated across the unlock steps and appended to
+@@ -147,6 +148,7 @@ fn entry_variant(image: ComputeImage) -> Status {
      crate::cprintln!("{}", image.fuse_banner);
-@@ -142,6 +144,7 @@ fn entry_variant(image: ComputeImage) -> Status {
-         rebar: rebar_requested,
+     let devid_swap = full && policy::devid_swap_requested();
+     let audio_unlock = full && policy::audio_requested();
++    let gen2 = full && policy::gen2_requested();
+     let display = if full {
+         policy::display_requested(devid_swap)
+     } else {
+@@ -158,6 +160,7 @@ fn entry_variant(image: ComputeImage) -> Status {
          fuse: full.then_some(Profile::Standard),
          devid_swap,
+         audio: audio_unlock,
 +        gen2,
      };
      // Resolve all targets without any writes. No-device QEMU exits here.
      let mut gpus = match Pci::discover_all() {
-@@ -441,7 +444,14 @@ fn unlock_one(
+@@ -493,7 +496,14 @@ fn unlock_one(
          }
          output.checkpoint(format_args!("CMPUNLOCKER: NATIVE_READY {:?}\n", control))?;
          if let Some(ref gates) = fuse_gates {

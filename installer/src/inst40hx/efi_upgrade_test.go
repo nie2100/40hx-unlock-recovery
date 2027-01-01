@@ -12,7 +12,7 @@ import (
 // Pin the entire installer image for the local Windows packaging script.
 // Rust CI independently compares the installer copy with a build from source.
 func TestEmbeddedRustEfiIsFull(t *testing.T) {
-	const fullSHA256 = "f770a9653c3b45bc15f0283724badb27177b2ba75682167c81bb8feb19732b35"
+	const fullSHA256 = "89165a832916118e43758329003d4b18975b46ed537c983f7bb74a278e88779b"
 	data, err := embedded.ReadFile("embed/" + efiFile)
 	if err != nil {
 		t.Fatal(err)
@@ -26,6 +26,9 @@ func TestEmbeddedRustEfiIsFull(t *testing.T) {
 	}
 	if !devidPolicySupported(data) {
 		t.Fatal("embedded EFI must support DEVID.CFG policy")
+	}
+	if !audioPolicySupported(data) {
+		t.Fatal("embedded EFI must support AUDIO.CFG policy")
 	}
 	if !gen2PolicySupported(data) {
 		t.Fatal("embedded EFI must support GEN2.CFG policy")

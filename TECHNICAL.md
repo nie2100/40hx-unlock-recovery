@@ -1,5 +1,8 @@
 # CMP 40HX 技术资料与完整说明
 
+> **2027-01-01 更新（重要）**：音频输出默认开启（`AUDIO.CFG=1`），不再在勾选菜单里勾选；`-Audio no` 可关闭。显示输出默认改为**随包零售 ASUS RTX 2070 EVO V2 Option ROM（222744，`files\RTX2070-222744.optrom`，328,192 字节，SHA256 `a8285770…`）+ 显示 RM 键**；安装器新增 `RTX2070DisplayKeys` 模式（写 16 个显示 RM 键、`EnableGpuFirmware=0`/`RmDisableGspLoad=1`、删除 `DevicesConnected`，旧 `RTX2070VBIOSOnly` 仅兼容旧备份）。Windows 官方驱动 1F07 + 621.47 实测 P8 空闲即 Gen3（P0 CUDA H2D 12.45 / D2H 13.11 GB/s）、J5 4K60 出图、NVIDIA HDA 有声；1F0B 魔改驱动路线也可用同一零售 profile（安装器 `-display-enable` 放行，Windows 尚未实测，保留 V19 回退）。旧版 V19（`standard`/`dpplus`）仍可用 `显示补丁迁移.ps1 -Profile standard|dpplus` 回退，旧 state 的 `displayProfile=standard` 仍按 V19 识别；新部署/新 state 写 `rtx2070`。PCIe 改用上游新机制：Gen3 由 EFI 每次启动解锁，Windows 侧**不再写 `RMPcieLinkSpeed=0x5`、不再创建 Gen3 登录任务、不再有 `-gen3-enable`（`-gen2-enable` 仅用于 Gen2 兼容特殊模式）**；自动升速依赖随包零售 RTX 2070 显示 profile（未启用显示输出时只能登录后手动请求 Gen3）。**Gen2 兼容特殊模式保留**（`GEN2.CFG` + Gen2 登录任务 `-gen2-only` + `Gen2Win Rebind` 重训任务，由 `-gen2-enable/-gen2-disable` 管理）。EFI 与安装器均为本仓库自建（EFI sha256 `89165a83…`，安装器 sha256 `8e0e03e8…`）。
+
+
 > 这是完整技术资料，供查阅、排障和开发使用。首次使用请看 [`README.md`](README.md)，安装步骤看 [`oneclick/使用说明.txt`](oneclick/使用说明.txt)。
 
 ## 解锁什么
@@ -13,17 +16,17 @@
 | ReBAR | BAR1 64 MiB | 8 GiB（实验性；体检满足时自动开启） |
 | RT core | 0 | 与有效 SM 数一致：`sms=36` → 36 个、`sms=34` → 34 个（`OPT_SM_TTU_EN=1`，DirectX 12 Ultimate / 12_2） |
 | SM / CUDA cores | 34 SM / 2176 | 36 SM / 2304（**仅非缺陷芯片**；缺陷 TPC 保持禁用，仍 34 SM） |
-| 显示输出（仅 ASUS CG161P 等带接口的板；v3.2.0 起 opt-in） | 无 | 显示输出（可选）+ J5 物理 DVI（实际输出 HDMI 2.0b 信号）/ J1 原生 DP；首次部署选择启用后，收尾生成并写入 V19、关闭 GSP 才生效 |
+| 显示输出（仅 ASUS CG161P 等带接口的板；v3.2.0 起 opt-in） | 无 | 显示输出（可选）+ J5 物理 DVI（实际输出 HDMI 2.0b 信号）/ J1 原生 DP（含 J1 DP++）；首次部署选择启用后，收尾写入随包零售 RTX 2070 Option ROM + 显示 RM 键（旧版 V19 仅回退）、关闭 GSP 才生效 |
 | 官方驱动 + DEVID | 1F0B / 魔改驱动 | 换 ID 为 1F07（RTX 2070，36 SM）或 1F06（RTX 2060 SUPER，34 SM），装官方 NVIDIA 驱动 + 算力 + PCIe Gen3 或 Gen2-only（ReBAR 按体检自动）；先接核显/备用显示再冷启动，换 ID 后装官方驱动（40HX 仍为 `1F0B` 时首次部署已自动卸载旧 NVIDIA 显示驱动） |
 
 > `+2 SM` 是否成功取决于芯片的 TPC 缺陷位，EFI 自动判断：日志里 `tpc_unlk=1 sms=36` = 开核成功；`sms=34` = 这颗芯片的 TPC 有缺陷，EFI 按设计保持禁用（不是失败）。
 > **RT core 数量与 SM 数一一对应**：Turing 每个 SM 配 1 个 RT core；`sms=36` 时应有 36 个 RT core，`sms=34` 时 34 个。
 > **光追与 DX12 Feature Level 12_2**：RT core 提供硬件光线追踪；DX12 Feature Level 12_2（DX12 Ultimate）包含光追以及 Mesh Shader、VRS 等。两者相关但不等同。
-> **显示输出（v3.2.0 起 opt-in）**：需要 `DISPLAY.CFG` + V19 + 关闭 GSP；默认 EFI 只用 4-gate，不启用显示。首次部署只记录客户选择（含 `displayProfile`：标准 V19 或 J1 DP++），收尾阶段才调用 `显示补丁迁移.ps1`（生成 V19 + `-display-enable`/`-display-enable-swap`，或 `-Profile dpplus`，写入 V19/16 个 RM 键和 `DISPLAY.CFG`）。
-> **显示接口初判**：首次勾选显示输出后，脚本按“显示器→父显示卡”的 PnP 关系排除 40HX 自己的显示器（`Get-40HXDevices`），只统计主板核显或亮机卡（NVIDIA 亮机卡也保留）上的活动显示器；检测到非 DP（HDMI/DVI/混合/未检测到）→ 终端菜单里的 J1 无源项可选，由用户按空格勾选（勾上=J1 DP++，不勾=标准 V19；走旧编号项目菜单时会再问一次 1/2）；检测到 DP → 自动标准 V19 且 J1 项禁用。实测同一主板 DP 口：无源转接头系统报 HDMI(5)，有源报 DP(10)。此判断只看链路类型，不能识别转接头有没有芯片；选错/后续换接头用 `维护工具\切换DP接口有源或无源模式.cmd` 纠正。（显示器→显示卡映射失败、有显示器无法识别所属显示卡，或只剩 40HX 自身显示器时，回退为全部活动显示器并仍按链路类型判定。）
+> **显示输出（v3.2.0 起 opt-in）**：需要 `DISPLAY.CFG` + 显示 profile + 关闭 GSP；默认 EFI 只用 4-gate，不启用显示。默认 profile 为随包零售 ASUS RTX 2070 EVO V2 Option ROM（`files\RTX2070-222744.optrom`，328,192 字节，SHA256 `a8285770…`）+ 16 个显示 RM 键（安装器 `RTX2070DisplayKeys` 模式），收尾阶段调用 `显示补丁迁移.ps1 -Profile rtx2070`（`-display-enable`/`-display-enable-swap`）并写 `DISPLAY.CFG`；旧版 V19（`standard`/`dpplus`）保留回退。首次部署只记录客户选择（`displayProfile`：新值 `rtx2070`，旧 `standard` 仍按 V19；`dpplus` 为 V19 J1 DP++）。
+> **显示接口初判**：首次勾选显示输出后，脚本按“显示器→父显示卡”的 PnP 关系排除 40HX 自己的显示器（`Get-40HXDevices`），只统计主板核显或亮机卡（NVIDIA 亮机卡也保留）上的活动显示器；检测到非 DP（HDMI/DVI/混合/未检测到）→ 终端菜单里的旧版 V19 J1 无源项可选，由用户按空格勾选（勾上=旧版 V19 J1 DP++ 回退，不勾=随包零售 RTX 2070 profile；走旧编号项目菜单时会再问一次 1/2）；检测到 DP → 自动随包零售 RTX 2070 profile 且旧版 J1 项禁用。实测同一主板 DP 口：无源转接头系统报 HDMI(5)，有源报 DP(10)。此判断只看链路类型，不能识别转接头有没有芯片；选错/后续换接头用 `维护工具\切换DP接口有源或无源模式.cmd` 纠正。（显示器→显示卡映射失败、有显示器无法识别所属显示卡，或只剩 40HX 自身显示器时，回退为全部活动显示器并仍按链路类型判定。）
 > 回滚用 `维护工具\关闭显示输出.cmd`（`-display-disable`）。旧版 v317 启用过显示的机器需先 DDU 重装当前驱动。
-> 本机 ASUS 在迁移前（v3.1.5 + v317 EFI）验证过 J5 DVI→HDMI 4K60（特定转接头、v317 历史实测；V19+v3.2.1 下先按 1080p60 验证，不保证所有转接头高分辨率/高刷新率）、J1 原生 DP 4K60 与热插拔；**2026-12-26 用 v3.2.0 #51 复验了 J1 DP 出图/热插拔、J5 DVI 口→HDMI 输出、Gen3、ReBAR、DEVID（保持 1F07）和算力**（热插拔/J5 为现场确认）。上游资料见 [cat3399/cmp40hx-display-unlock](https://github.com/cat3399/cmp40hx-display-unlock) 与 Cyridd/cmpunlocker v3.2.1 发布说明。
-> **J5 物理 DVI 口实际输出 HDMI 2.0b 信号**（V19 生成日志：`V19 (J5 HDMI 2.0b + J1 Native DP 1.4a)`）；把 DVI 显示器直插 J5 通常无画面，这是预期，不是板卡/解锁故障（J1 DP→VGA 能出图即证明显示解锁已生效）。DVI 显示器请用 **J1 原生 DP → DVI-D 主动式转接**，或继续用 J1 DP→VGA；J5 请接 **DVI→HDMI 无源转接头** 后连 HDMI 显示器/电视。J5 是单链路 HDMI，测试先设 1080p60；不保证高分辨率/高刷新率在所有转接头上稳定；不要刷 V19 到显卡 SPI。
+> 本机 ASUS 在迁移前（v3.1.5 + v317 EFI）验证过 J5 DVI→HDMI 4K60（特定转接头、v317 历史实测；V19+v3.2.1 下先按 1080p60 验证，不保证所有转接头高分辨率/高刷新率）、J1 原生 DP 4K60 与热插拔；**2026-12-26 用 v3.2.0 #51 复验了 J1 DP 出图/热插拔、J5 DVI 口→HDMI 输出、Gen3、ReBAR、DEVID（保持 1F07）和算力**（热插拔/J5 为现场确认）；**2027-01-01 用随包零售 222744 Option ROM + 16 个显示 RM 键在官方 621.47/1F07 复验 J5 4K60 出图（Windows tech=4 DVI）、NVIDIA HDA 音频与自动 Gen3（P8 空闲即 Gen3；P0 CUDA H2D 12.45 / D2H 13.11 GB/s）**。上游资料见 [cat3399/cmp40hx-display-unlock](https://github.com/cat3399/cmp40hx-display-unlock) 与 Cyridd/cmpunlocker v3.2.1 发布说明。
+> **J5 物理 DVI 口实际输出 HDMI 2.0b 信号**（V19 生成日志：`V19 (J5 HDMI 2.0b + J1 Native DP 1.4a)`）；随包零售 profile 下 Windows 报 tech=4 DVI，但接 HDMI 电视仍可出 4K60 并带音频。把 DVI 显示器直插 J5 通常无画面，这是预期，不是板卡/解锁故障（J1 DP→VGA 能出图即证明显示解锁已生效）。DVI 显示器请用 **J1 原生 DP → DVI-D 主动式转接**，或继续用 J1 DP→VGA；J5 请接 **DVI→HDMI 无源转接头** 后连 HDMI 显示器/电视。测试先设 1080p60；不保证高分辨率/高刷新率在所有转接头上稳定；不要刷 VBIOS/Option ROM 到显卡 SPI。
 
 ## 前提
 
@@ -51,7 +54,7 @@
 3. **完全关机再开机**，再按“下一步”提示装好驱动；然后**再次运行同一入口**自动收尾（不再问显示；路线自动沿用）。
 4. 收尾后**完全关机再开机**；进 Windows 等约 15 秒 → 双击 `解锁状态检查.bat`。
 
-> 首次部署（任意路线）都调用 `payload\gen3\40HXInstaller.exe -y -defer-pcie -efi payload\gen3\files\40HXUNLK.EFI`：写 `\EFI\40HX\40HXUNLK.EFI`、更新 `\EFI\Boot\bootx64.efi` 兜底、注册 `40HX Unlock`、关闭快速启动、清理旧 Gen2 残留；首次部署**不写** `RMPcieLinkSpeed`、**不注册** PCIe 登录任务，因此不需要先装 NVIDIA 驱动。随后 ReBAR 自动开启时传 `-rebar`，否则传 `-norebar`；官方路线再传 `-devid-swap`，原生路线传 `-nodevid-swap`。装好驱动后再次运行入口，收尾阶段按所选模式调用 `-gen3-enable`（Gen3，写 `RMPcieLinkSpeed=0x5`）或 `-gen2-enable`（Gen2-only，写 `GEN2.CFG`、清 `0x5`、任务动作 `-gen2-only`，并安装旧重训任务），此时才需要 40HX 显示类键。
+> 首次部署（任意路线）都调用 `payload\gen3\40HXInstaller.exe -y -efi payload\gen3\files\40HXUNLK.EFI`：写 `\EFI\40HX\40HXUNLK.EFI`、更新 `\EFI\Boot\bootx64.efi` 兜底、注册 `40HX Unlock`、关闭快速启动、清理旧 Gen2/Gen3 残留；首次部署**不写** `RMPcieLinkSpeed`、**不注册** Gen3 登录任务，因此不需要先装 NVIDIA 驱动。随后 ReBAR 自动开启时传 `-rebar`，否则传 `-norebar`；官方路线再传 `-devid-swap`，原生路线传 `-nodevid-swap`；音频默认传 `-audio`。装好驱动后再次运行入口：Gen3 新机制只清理旧策略（无新任务）；如选 Gen2 兼容特殊模式，部署末尾会先调用 `-gen2-enable`（写 `GEN2.CFG`、清 `0x5`、任务动作 `-gen2-only`，并安装旧重训任务），收尾时再核对并请求 Gen2，保证冷启动前已有 Gen2 策略。
 >
 > 安装器注册的 BCD `40HX Unlock` 项保留作兼容入口；主脚本另建/复用 40HX 直启项。标准 Windows Boot Manager 固件项保持原样，BCD `{bootmgr}` path 保持 Windows 路径，作为不跑码回退。默认自动跑码由 40HX 直启项和设备项 `\EFI\Boot\bootx64.efi`（安装器设为 40HX）负责；部分固件会把设备项排在 BootOrder 前面。安装后核对直启项、文件级 Windows Boot Manager 回退项和 BootOrder。
 >
@@ -64,7 +67,7 @@
 
 | 检查 | 怎么查 | 期望 |
 |---|---|---|
-| 快捷状态 | 双击 `解锁状态检查.bat`（自动请求 UAC 提权；只读） | 绿=解锁成功项 / 红=未解锁未达标项 / 黄=未开启未实测项；含 设备状态码 / 算力解锁 unlocked=true / NVAPI 输出能力 / PCIe 当前模式达标（Gen2 或 Gen3）且宽度 x16 / ReBAR BAR1 8192 / PCIe 登录任务（Gen3 或 Gen2-only）/ RMPcieLinkSpeed（Gen3=0x5，Gen2-only 非 0x5）/ 算力实测 / PCIe 带宽实测；末尾 `==== 结论 ====` |
+| 快捷状态 | 双击 `解锁状态检查.bat`（自动请求 UAC 提权；只读） | 绿=解锁成功项 / 红=未解锁未达标项 / 黄=未开启未实测项；含 设备状态码 / 算力解锁 unlocked=true / NVAPI 输出能力 / PCIe 当前模式达标（Gen2 或 Gen3）且宽度 x16 / ReBAR BAR1 8192 / PCIe 登录任务（仅 Gen2 兼容模式为 `-gen2-only`；Gen3 新机制无任务）/ RMPcieLinkSpeed（Gen3 新机制 absent，Gen2-only 非 0x5）/ 算力实测 / PCIe 带宽实测；末尾 `==== 结论 ====` |
 | 官方状态 | 管理员：`payload\gen3\40HXInstaller.exe -status -lang zh` | `GPU 40HX detected: true`、`PCIe Gen2 x16 (max Gen2)`（Gen2-only）或 `PCIe Gen3 x16 (max Gen3)`（Gen3）、`BAR1 8192 MiB | dp4a=… TOPS WMMA_FP16=… TFLOPS unlocked=true` |
 | 官方驱动 + DEVID | `解锁状态检查.bat` 的设备 ID/驱动行 | 设备 ID `1F07`（RTX 2070，36 SM）或 `1F06`（RTX 2060 SUPER，34 SM）；官方驱动版本；状态码 0；日志有 `devid_swap=true devid=1f07` 与 `port_tls=true` |
 | ReBAR | `解锁状态检查.bat` 或 `nvidia-smi -q -d MEMORY` | BAR1 = 8192 MiB（未开是 64 MiB） |
@@ -96,15 +99,15 @@
 | **主机上有旧解锁脚本/第三方工具残留** | 入口会先做残留体检（不扫描全盘）。已知自研旧项在部署、收尾或卸载时自动清理并备份（备份失败会中止安装/卸载）；第三方自动运行项列清单，输入 `y` 后才禁用（只禁用、不删除，备份和恢复说明在 `backup-residue\`）；旧显示键/旧 ReBAR 链/自定义 BCD 会阻止并给指引。只放硬盘的旧文件不影响。详见 `oneclick/排查指引.md` §3.2。 |
 | **开核 / RT 没生效或不显示那几行日志** | ① 看日志是否有 `FUSE_SHADOWS … ttu=1 …`：没有 = ESP 还是旧 EFI → 用一键解锁40HX.bat重新部署 v3.2.1；② `sms=34` = 芯片 TPC 缺陷，保持 34 SM（正常）；③ `FUSE_DISPLAY ran=true` 表示显示输出 profile 已执行（需首次部署选择启用显示并完成收尾） |
 | **ReBAR 没到 8192 MiB（BAR1 仍 64）** | ① 查 BIOS：`Above 4G memory/Crypto Currency mining` 与 `Re-Size BAR Support` 都开、CSM 关；改完完全关机再开；② 首次部署终端菜单里默认按体检勾选 ReBAR（Above 4G 已开或当前 BAR1 已是 8192 MiB 时勾选）；要强制可勾上 ReBAR 并输入 `FORCE`，或传 `-Choice 1/3`；③ 仍不行：`维护工具\收集EFI日志.cmd` 看 `CMPUNLOCKER-REBAR: RESULT <原因>`（`ApertureRejected`/`NoWindow`/`XveRejected`） |
-| **PCIe 登录任务已注册但链路没到所选模式；BIOS 看不到 `40HX Unlock`** | Gen2-only 应到 Gen2，Gen3 应到 Gen3。先确认任务动作（Gen2-only=`-gen2-only`，Gen3=`-gen3`）和 `RMPcieLinkSpeed`（Gen2-only 非 0x5，Gen3=0x5）。部分微星固件不显示/不执行自定义启动项：本包会创建/复用 40HX 直启项，安装器同时把 `\EFI\Boot\bootx64.efi` 设为 40HX，默认冷启动由设备项或直启项跑码；标准 Windows Boot Manager 不改写，保留作回退。不需要手工改 BootOrder。F11 中的 `UEFI: <磁盘名>` 是设备项，会走 bootx64=40HX，不能当 Windows 回退；回退选 `Windows Boot Manager`。旧版手工 `bcdedit /set {bootmgr} path \EFI\40HX\40HXUNLK.EFI` 只改 BCD 路径，不能单独替代当前自写链；手动回退只把该 path 设回 `\EFI\Microsoft\Boot\bootmgfw.efi`。验收看本次 EFI 日志有新增记录，不要只看 BIOS 是否显示 `40HX Unlock` |
+| **PCIe 链路没到所选模式；BIOS 看不到 `40HX Unlock`** | Gen2-only 应到 Gen2，Gen3 应到 Gen3。Gen2 兼容模式确认登录任务动作 `-gen2-only` 和 `RMPcieLinkSpeed` 非 0x5；Gen3 新机制没有登录任务、不写 0x5（旧 `-gen3` 任务只作历史残留清理）。部分微星固件不显示/不执行自定义启动项：本包会创建/复用 40HX 直启项，安装器同时把 `\EFI\Boot\bootx64.efi` 设为 40HX，默认冷启动由设备项或直启项跑码；标准 Windows Boot Manager 不改写，保留作回退。不需要手工改 BootOrder。F11 中的 `UEFI: <磁盘名>` 是设备项，会走 bootx64=40HX，不能当 Windows 回退；回退选 `Windows Boot Manager`。旧版手工 `bcdedit /set {bootmgr} path \EFI\40HX\40HXUNLK.EFI` 只改 BCD 路径，不能单独替代当前自写链；手动回退只把该 path 设回 `\EFI\Microsoft\Boot\bootmgfw.efi`。验收看本次 EFI 日志有新增记录，不要只看 BIOS 是否显示 `40HX Unlock` |
 | **日志/安装器提示 `PCIe paused`，或 `SET_PCIE_SPEED ... 0x40 (NV_ERR_INVALID_STATE)`、`LastTaskResult=1`** | 先读第一现场：这是 `HKLM\SOFTWARE\CMP40HX\PCIePaused` 里该槽位的持久化暂停记录，重启、完全关机、重装 NVIDIA 驱动都不会清；安装器见到它会拒绝发出任何速率请求（Gen2/Gen3 一样），只提示恢复命令。按提示先彻底断电；恢复后（管理员）运行 `payload\gen3\40HXInstaller.exe -pcie-resume 0000:01:00.0`（槽位以实际设备为准，该命令只清暂停记录、不发送速率请求），再运行 `维护工具\恢复GEN2或GEN3.cmd`（按当前模式）并看 `C:\ProgramData\40HXUnlock\gen3_status.txt` 是否 SUCCESS。不要先 DDU、重装驱动或重刷 EFI。 |
-| **登录任务 `LastTaskResult=1`，日志 `FAILED: nvlddmkm not running`** | 任务抢跑：刚装驱动、换槽或冷启动后的前几十秒驱动还没就绪，任务已执行过一次并失败（任务本身仍已注册，`State=Ready`）。等 `nvidia-smi` 正常、驱动就绪后，手动运行 `维护工具\恢复GEN2或GEN3.cmd`（按当前模式）或在任务计划程序里重跑 `40HX PCIe Gen3 Bring-up`，确认 `LastTaskResult=0`、`C:\ProgramData\40HXUnlock\gen3_status.txt` 为 SUCCESS。任务已注册不等于本次开机已请求成功。 |
+| **（仅 Gen2 兼容模式）登录任务 `LastTaskResult=1`，日志 `FAILED: nvlddmkm not running`** | 任务抢跑：刚装驱动、换槽或冷启动后的前几十秒驱动还没就绪，任务已执行过一次并失败（任务本身仍已注册，`State=Ready`）。等 `nvidia-smi` 正常、驱动就绪后，手动运行 `维护工具\恢复GEN2或GEN3.cmd`（按当前模式）或在任务计划程序里重跑 `40HX PCIe Gen3 Bring-up`，确认 `LastTaskResult=0`、`C:\ProgramData\40HXUnlock\gen3_status.txt` 为 SUCCESS。任务已注册不等于本次开机已请求成功。Gen3 新机制没有登录任务。 |
 | **装完黑屏 1~2 分钟 / 设备管理器 40HX 代码 43** | `设备管理器 → 显示适配器 → 右键 40HX → 禁用设备 → 停 3~5 秒 → 启用设备` → 完全关机再开机 → 再跑 `解锁状态检查.bat` |
 | **开机后算力又掉了 / ESP 没有本次开机的日志** | 这次开机解锁固件没被执行：检查本包启动链是否在（`40HX Unlock` 直启项、标准 `Windows Boot Manager` 回退项）、Fast Boot 关、CSM 关、**完全关机**（不是重启）；Windows 更新/BCD 重置后不会自动修复，请先一键卸载→完全关机→重新部署 |
-| **驱动重装后第一次修 Gen3 模式，当场仍 max=Gen2（下一次启动才生效）** | 驱动重装后 `-status` 可能显示 `RMPcieLinkSpeed: absent`、`Gen1 x16 (max Gen2)`。运行 `维护工具\恢复GEN2或GEN3.cmd`（按当前模式）或自动收尾：Gen3 模式会写回 `0x5` + 登录任务，但当前已加载的驱动/RM 还没加载它，当场 `-gen3` 仍可能报 `max=Gen2, cap=Gen2`。这不是 EFI/修复失败，不要反复 DDU 或重复点修复；按提示**完全关机再开机**，登录后等约 15 秒，下一次启动应为 `Gen3 x16 (max Gen3)`、任务 `LastTaskResult=0`。Gen2-only 模式不需要 0x5。`0x56` 是更早的旧 v317 显示键问题，两者不要混在一起 |
+| **驱动重装后第一次修 Gen3 模式，当场仍 max=Gen2（下一次启动才生效）** | 驱动重装后 `-status` 可能显示 `RMPcieLinkSpeed: absent`、`Gen1 x16 (max Gen2)`。运行 `维护工具\恢复GEN2或GEN3.cmd`（按当前模式）或自动收尾：新版 Gen3 新机制不写 0x5、不建登录任务；自动升速依赖随包零售 RTX 2070 显示 profile（LPWR_PCIE 功耗表）。如显示 profile 未生效或驱动未读到表，可先确认显示输出已启用并完全关机再开机；不要反复 DDU 或重复点修复。Gen2 兼容模式不需要 0x5。`0x56` 是更早的旧 v317 显示键问题，两者不要混在一起 |
 | **从 v3.2.0 升级 / 旧 v317 显示键残留导致 Gen3 报 `0x56` 或 `max=Gen2`** | 若机器此前用过旧 v317 显示补丁，先 DDU 重装当前 NVIDIA 驱动清掉旧显示键（显示器接核显/备用输出），再**完全关机再开机**（不要只重启）。如果这张卡/平台已被证实 Gen3 会 0x40 掉驱动或进系统蓝屏：不要继续修 Gen3，启动时按启动菜单键（常见 F11）选标准 `Windows Boot Manager`（不跑码；**不要选** `UEFI: <磁盘名>` 设备项或 `40HX Unlock`，这两者都会执行 40HX EFI）进系统后运行 `维护工具\切换PCIe模式为GEN2.cmd`。 |
 | **显示类键换了（换主板/换槽/换 ID/重装官方驱动后 max 只有 Gen2、任务 exit 1）** | Windows 会给新实例建新的显示类键。运行 `维护工具\恢复GEN2或GEN3.cmd`（按当前模式修复）；显示输出用 `维护工具\重新启用或补做显示输出.cmd` 重新启用（会关闭 GSP），最后完全关机。 |
-| **显示输出 跑了但显示器没画面 / J1 DP 没信号** | 先确认 ESP EFI 是 v3.2.1，且首次部署时选择了启用显示、收尾成功；需要重做时运行 `维护工具\重新启用或补做显示输出.cmd`（生成 V19 + 上游 `-display-enable`/`-display-enable-swap`；会关闭 GSP），然后完全关机。**如果 J1 接的是被动式（无芯片）DP→HDMI 转接头/线**：运行 `维护工具\切换DP接口有源或无源模式.cmd` 选 1 启用 J1 DP++，原生 DP 显示器/有源转换器/J5 选 2 切回标准 V19；切换后完全关机。若换 ID 后还没有官方驱动，设备会是状态码 28。 |
+| **显示输出 跑了但显示器没画面 / J1 DP 没信号** | 先确认 ESP EFI 是 v3.2.1，且首次部署时选择了启用显示、收尾成功；需要重做时运行 `维护工具\重新启用或补做显示输出.cmd`（默认写随包零售 RTX 2070 profile + 上游 `-display-enable`/`-display-enable-swap`；旧版 V19 回退；会关闭 GSP），然后完全关机。**随包零售 profile 原生支持 J1 被动式 DP→HDMI**；也可用 `维护工具\切换DP接口有源或无源模式.cmd` 选 1 零售 profile / 2 旧版 V19 J1 DP++ / 3 旧版 V19；切换后完全关机。若换 ID 后还没有官方驱动，设备会是状态码 28。 |
 | **启用显示报 `refusing to overwrite existing vbios` / 体检提示“旧版显示配置”** | 旧版 v317 在驱动类键里留下 `vbios`（可能还有旧 RM 键），v3.2.1 不会覆盖旧值。先用 DDU 卸载并重装当前 NVIDIA 驱动（显示器接核显/备用输出），再运行 `维护工具\重新启用或补做显示输出.cmd`。 |
 | **解锁显示输出后直连显示器闪屏** | 用独立的 [40HX Control Panel](https://github.com/nie2100/40hx-control-panel)（v1.2.2，不随一键包分发，需另行下载）：管理员运行 → “核心频率下限 (MHz)”设为 900（面板默认值）→ 点“应用”；需要登录后自动保持可勾“开机保持”。面板支持功耗、核心频率下限/固定、风扇下限/固定转速、显存频率/实时 RPM、显示接口诊断与连接日志，以及可选的 V19 显存恒频 7001 MHz 补丁（默认不应用；切换 DEVID、重跑一键包或升级驱动前先撤销并重启）。面板提示把核心下限 900 用于缓解低功耗档位切换造成的闪屏/顿挫；控制面板不是解锁工具。 |
 | **换 ID 后设备变成“3D 视频控制器”、代码 28** | 正常现象：旧 1F0B/魔改驱动不再绑定。先把显示器接核显/备用输出，完全关机再开机让 EFI 换 ID，然后装官方驱动（40HX 仍为 `1F0B` 时首次部署末尾已自动卸载旧 NVIDIA 显示驱动；自动卸载失败或旧 v317 显示键残留时用 DDU 兜底）；装好后再次运行 `一键解锁40HX.bat` 自动收尾（路线自动沿用官方）。 |
@@ -121,9 +124,13 @@
 - 只关 ReBAR、保留算力与 PCIe：维护命令 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\一键解锁40HX.ps1 -Choice undo`（在 `oneclick` 目录）；或一键卸载后重装。
 - 关闭显示输出：`维护工具\关闭显示输出.cmd`（等价 `-display-disable`；会恢复 GSP/HDCP 设置）。
 - 只想修当前 PCIe 模式：`维护工具\恢复GEN2或GEN3.cmd`；要降到 Gen2-only：`维护工具\切换PCIe模式为GEN2.cmd`；要切回 Gen3：`维护工具\切换PCIe模式为GEN3.cmd`（Gen2/Gen3 入口会写/清 `GEN2.CFG`；Gen2 会安装旧重训任务，Gen3 会移除。不改 EFI 文件本体/DEVID/ReBAR/显示；Gen3 风险确认见前文）。
-- 重做 / 补开显示：`维护工具\重新启用或补做显示输出.cmd`（V19 + `-display-enable`/`-display-enable-swap`；会关闭 GSP）。
+- 重做 / 补开显示：`维护工具\重新启用或补做显示输出.cmd`（默认随包零售 RTX 2070 profile + `-display-enable`/`-display-enable-swap`；旧版 V19 回退；会关闭 GSP）。
 - 关闭 DEVID 回 1F0B：先运行 `维护工具\一键卸载.cmd` → **完全关机** → 再运行 `一键解锁40HX.bat`，在路线选择里选“1F0B 魔改驱动（原生）”重新部署；卸载会删除 `DEVID.CFG`，冷启动后设备回到 1F0B，入口不会要求输入 `NATIVE`。只有高级维护显式传 ps1 的 `-Route native -AllowRouteSwitch` 时才直接切换；无论哪种方式，之后都要完全关机再开机并装回 1F0B 魔改驱动。
 - **旧 ReBAR 链 / 旧合并 EFI 不再支持**：使用过旧链或旧合并 EFI 的用户，请先 `维护工具\一键卸载.cmd`，**完全关机**后解压重装新包；本包不再提供旧链回滚脚本。若旧链改写过 Windows Boot Manager 导致卸载/重装后仍异常，需要旧包的回滚脚本或手动修复引导（不在新包支持范围）。
+
+## 保留设置的覆盖升级
+
+已装好旧包、想换成本包版本并保留设置：解压新包后运行 `维护工具\升级解锁脚本.cmd`（运行后输入 `UPGRADE` 确认；同路线，不卸载 NVIDIA 显示驱动/EFI/服务/注册表，不调用一键卸载）。开始前把显示器接到核显或备用输出（不要接 40HX），收尾完成并重新开机后再接回。保留 route、ReBAR、Gen3/Gen2、显示输出（含 J1 DP++）、音频；设备/路线不一致、驱动未就绪或旧 state 无效会中止。旧设置来源：当前包 → `-OldDir` → 同目录旧包自动探测 → 自动识别当前系统已部署的设置（ESP 的 DEVID/REBAR/GEN2/DISPLAY/AUDIO 配置、显示 vbios 哈希、设备/任务状态；旧包已删除也可用）→ 自动识别失败才提示输入旧包目录；备份在 `backup-upgrade\`。升级工具先要求输入 `UPGRADE` 确认，主脚本在需要时仍会再提示一次；部署完成后仍需**完全关机再开机** → 再运行 `一键解锁40HX.bat` 收尾 → 再完全关机再开机。换路线只能先 `维护工具\一键卸载.cmd`。
 
 ## 仓库结构
 
@@ -138,25 +145,27 @@ oneclick/                       ★ 一键包（装机器只用这里）
    排查指引.md                 按现象与退出码排查
    维护工具\
       一键卸载.cmd                  卸载 v3 解锁 + 清理旧 Gen2 残留与兼容任务
+      升级解锁脚本.cmd              同路线覆盖升级并保留旧设置（不卸载 NVIDIA 驱动/EFI/服务）；旧 state 查找/自动识别/备份，完成后冷启动再运行一键入口收尾
       恢复GEN2或GEN3.cmd            只修当前 PCIe（Gen3 或 Gen2-only），不切换模式
-      切换PCIe模式为GEN2.cmd        写 GEN2.CFG + 清 0x5 + 登录任务改 -gen2-only + 安装 Gen2 兼容重训任务（Gen3 蓝屏/掉卡后）
-      切换PCIe模式为GEN3.cmd        写 0x5 + 登录任务改 -gen3（从 Gen2-only 回 Gen3；需输入 GEN3 确认）
-      重新启用或补做显示输出.cmd    单独启用/重做显示输出（V19；会关闭 GSP）
-      切换DP接口有源或无源模式.cmd  标准 V19 与 J1 DP++（被动式 DP→HDMI 转接头）互切（会关闭 GSP）
+      切换PCIe模式为GEN2.cmd        切到 Gen2 兼容特殊模式：写 GEN2.CFG + 登录任务改 -gen2-only + 安装 Gen2 兼容重训任务（Gen3 蓝屏/掉卡后）
+      切换PCIe模式为GEN3.cmd        切回 Gen3 新机制：清理 GEN2.CFG/旧登录任务/0x5 与旧重训任务，不写新任务（需输入 GEN3 确认）
+      重新启用或补做显示输出.cmd    单独启用/重做显示输出（默认随包零售 RTX 2070 profile；旧版 V19 回退；会关闭 GSP）
+      切换DP接口有源或无源模式.cmd  随包零售 RTX 2070 profile / 旧版 V19 J1 DP++ / 旧版 V19 互切（会关闭 GSP）
       关闭显示输出.cmd              关闭显示输出（-display-disable；恢复 GSP/HDCP）
-      生成显示VBIOS.cmd             用原版 40HX VBIOS 生成 V19（也支持 v17/v16）
+      生成显示VBIOS.cmd             用原版 40HX VBIOS 生成旧版 V19 回退（也支持 v17/v16；默认显示用随包零售 Option ROM）
       收集EFI日志.cmd               收 ESP 的 EFI 日志、driver.txt、display-status.txt（只读）
       MBR转GPT.cmd                  MBR 系统盘转 GPT（mbr2gpt 官方工具的安全包装）
       使用说明.txt                  维护工具用法
    scripts\
       一键解锁40HX.ps1        双路线引擎：体检/残留体检/切换门禁/部署/自动卸载 NVIDIA 显示驱动/安装后验证/收尾/状态文件/修复/撤销/卸载
+      升级解锁脚本.ps1        保留设置的覆盖升级：定位旧 state 或自动识别当前系统设置，备份后按旧设置调用主脚本并核对结果
       终端菜单.ps1            维护工具共用的终端菜单：↑↓/Enter/Esc、数字键、原位重绘
       降级到GEN2.ps1          降级到 Gen2-only 的独立实现（正常 Windows 启动即可运行）
       切换到GEN3.ps1          从 Gen2-only 切回 Gen3 的独立实现（需输入 GEN3 确认）
       Gen2兼容任务.ps1       安装/移除旧 Gen2 Windows 重训任务与驱动副本
       解锁状态检查.ps1        只读状态检查实现（含 NVAPI 输出能力检测）
       显示补丁迁移.ps1        显示输出启用/恢复实现（调用上游安装器）
-      切换被动转接头.ps1     J1 DP++/标准 V19 切换实现（调用 显示补丁迁移.ps1 -Profile）
+      切换被动转接头.ps1     随包零售 profile / 旧版 V19 J1 DP++ / 旧版 V19 切换实现（调用 显示补丁迁移.ps1 -Profile）
       生成显示VBIOS.ps1       PowerShell 移植的 VBIOS 生成实现
       收集EFI日志.ps1         收 ESP 日志实现
       MBR转GPT.ps1            MBR→GPT 转换实现
@@ -178,17 +187,17 @@ INVENTORY.txt / LICENSE / THIRD_PARTY.md
 ## 原理
 
 - **算力**：ESP 的 `\EFI\40HX\40HXUNLK.EFI` 每次开机由固件执行（未签名，Secure Boot 必须关），把 `SS0/SS1` 写回 `0x88888888 / 0x8` 并清理相关熔丝影子，然后 chainload `\EFI\Microsoft\Boot\bootmgfw.efi` 进 Windows。
-- **PCIe Gen3 / Gen2-only x16**：Gen3 路径由 EFI 置 Gen3 XVE/XP 策略，Windows 侧写 `RMPcieLinkSpeed=0x5`，登录后 15 秒的 `40HX PCIe Gen3 Bring-up`（SYSTEM）通过 `nvlddmkm` RM 请求 Gen3。Gen2-only 兼容路径在 EFI 里写 `GEN2.CFG`，保留原始 Gen3 disable fuse 并写入旧生产序列的 Gen2 策略/双端 TLS=2；Windows 侧旧 `Gen2Win Rebind` 任务（WinRing0/inpout）在驱动就绪后恢复两个策略寄存器并重训。Gen3 请求在部分卡/平台会 `SET_PCIE_SPEED(3)` 返回 `0x40` 并掉驱动/蓝屏，遇到时用 `维护工具\切换PCIe模式为GEN2.cmd`。
+- **PCIe Gen3 新机制 / Gen2 兼容特殊模式**：Gen3 路径由 EFI 置 Gen3 XVE/XP 策略，Windows 侧不写 `RMPcieLinkSpeed=0x5`、不建登录任务；自动升速依赖随包零售 RTX 2070 显示 profile 的 `LPWR_PCIE` 表 `byte8`（零售 222744 原生 `0xF8`；旧版 V19 补丁为 `0xFB→0xF8`，仅回退；P8 Gen1/P5 Gen2/P3/P0 Gen3）。Gen2 兼容路径在 EFI 里写 `GEN2.CFG`，保留原始 Gen3 disable fuse 并写入旧生产序列的 Gen2 策略/双端 TLS=2；Windows 侧旧 `Gen2Win Rebind` 任务（WinRing0/inpout）在驱动就绪后恢复两个策略寄存器并重训。Gen3 手动请求在部分卡/平台会 `SET_PCIE_SPEED(3)` 返回 `0x40` 并掉驱动/蓝屏，遇到时用 `维护工具\切换PCIe模式为GEN2.cmd`。
 - **RT core / +2 SM**：v3.2.1 EFI 置 `OPT_SM_TTU_EN(0x21168)=1`（RT core 数量随有效 SM 数），清 7 个 `OPT_SM_SPEED_SELECT_*` 影子，并只清 GPC0..2 中 `DEFECTIVE=0 && DISABLE_CP=0` 的 TPC 禁用位（健康芯片 34→36 SM；缺陷 TPC 保持禁用）。未写 `FUSE_WDATA`、未发 `CMD_WRITE`。
 - **官方驱动 + DEVID**：EFI 按有效 SM 数把 `FUSE_OPT_PCIE_DEVIDA/B` 写成 0x1F07（36 SM → RTX 2070）或 0x1F06（34 SM → RTX 2060 SUPER）；`DEVID.CFG=1` 才启用。换 ID 后旧 1F0B 驱动不再绑定，官方 NVIDIA 驱动直接接管；40HX 仍为 `1F0B` 时首次部署末尾脚本会自动卸载旧 NVIDIA 显示驱动（不重启），冷启动后直接装官方驱动，DDU 仅作兜底。上游 v3.2.0 起已修复换 ID 后的端口发现（#47）。
-- **显示输出**：v3.2.0 起 opt-in：EFI 读 `\EFI\40HX\DISPLAY.CFG`，才使用 7-gate/显示 profile 并执行 `FUSE_DISPLAY`；默认 4-gate、不启用显示。显示需要 V19 和关闭 GSP；本包收尾在首次选择启用后，用 `显示补丁迁移.ps1` 生成 V19、先 `-display-disable` 清除旧 profile，再调用上游 `-display-enable`/`-display-enable-swap`，写入 V19/16 个 RM 键和 `DISPLAY.CFG`；回滚用 `维护工具\关闭显示输出.cmd`。
+- **显示输出**：v3.2.0 起 opt-in：EFI 读 `\EFI\40HX\DISPLAY.CFG`，才使用 7-gate/显示 profile 并执行 `FUSE_DISPLAY`；默认 4-gate、不启用显示。显示需要显示 profile 和关闭 GSP；默认 profile 为随包零售 ASUS RTX 2070 EVO V2 Option ROM（222744，`files\RTX2070-222744.optrom`，328,192 字节，SHA256 `a8285770…`）+ 16 个显示 RM 键（`RTX2070DisplayKeys` 安装器模式）。本包收尾在首次选择启用后，用 `显示补丁迁移.ps1`（默认 `-Profile rtx2070`）先 `-display-disable` 清除旧 profile，再调用上游 `-display-enable`/`-display-enable-swap`，写入零售 Option ROM + 显示 RM 键和 `DISPLAY.CFG`；旧版 V19（`standard`/`dpplus`）保留回退；回滚用 `维护工具\关闭显示输出.cmd`。1F0B 魔改驱动路线也可用同一零售 profile（安装器放行），但 Windows 尚未实测。
 - **ReBAR 8 GiB**：上游 v3.2.1 的 opt-in 实验性重定位只在开机 EFI 阶段做；`-rebar` 写 `REBAR.CFG` 启用，失败整体回滚，算力/PCIe 不受影响。
 - **Gen2 兼容模式（旧 Windows 重训）**：仅 Gen2-only 模式会在登录后运行旧的 `40hx-retrain-inpout.ps1`，使用 `WinRing0x64.sys` / `inpoutx64.sys` 直接恢复策略寄存器并触发 root retrain，以兼容部分新版 EFI 拉不起 Gen2 的主板。旧驱动可能被 ACE / 杀软 / 易受攻击驱动策略拦截；Gen3 模式不会安装或运行它。兼容任务名 `Gen2Win Rebind`，日志在 `C:\ProgramData\CMP40HXGen2\windows\logs\gen2win-rebind.log` 与 `retrain-last.log`。Gen2 兼容链需要 issue #18 实机确认；VM 里只能验证 EFI 引导和无显卡路径。
 
 ## 来源与许可
 
 - **Gen3/Gen2 / ReBAR / +2 SM / RT core / DEVID / 显示输出**：`Cyridd/cmpunlocker`（MIT；本包在 **CMP40HX-Windows v3.2.1** 的内置 EFI 源码上增加 Gen2 兼容预埋；安装器按上游 v3.2.1 之后的 main 源码本地重建并加本地改动（CLI-only；见 `installer/` 与 `THIRD_PARTY.md`）；https://github.com/Cyridd/cmpunlocker ，源码源自 `PZH1gdmu/CMP40HX-Unlock`）。自定义 v317 EFI 已退役。
-- **显示输出解锁补丁与 V19 参数**：`cat3399/cmp40hx-display-unlock`（MIT；上游 v3.2.0 起已集成其 7-gate/V19 方案）；https://github.com/cat3399/cmp40hx-display-unlock。本包不内置成品 VBIOS；`scripts\显示补丁迁移.ps1` 通过 NvAPI 读取当前运行映像，交给 `scripts\生成显示VBIOS.ps1` 生成 V19（含 #51 变体支持），或由用户提供原版 327KB/1MB 文件。上游 `display\` 参考脚本也随包附带（MIT）。
+- **显示输出解锁补丁与 V19 参数**：`cat3399/cmp40hx-display-unlock`（MIT；上游 v3.2.0 起已集成其 7-gate/V19 方案）；https://github.com/cat3399/cmp40hx-display-unlock。默认 `scripts\显示补丁迁移.ps1 -Profile rtx2070` 使用随包零售 ASUS RTX 2070 EVO V2 Option ROM（`payload\gen3\files\RTX2070-222744.optrom`，来源 TechPowerUp #222744，仅作软件 VBIOS 覆盖，不刷入显卡；版权归 ASUS/相关权利人），不生成 V19；只有 `-Profile standard`/`dpplus` 回退时才通过 NvAPI 读取当前运行映像或由用户提供原版 327KB/1MB 文件，交给 `scripts\生成显示VBIOS.ps1` 生成 V19（含 #51 变体支持）。上游 `display\` 参考脚本也随包附带（MIT）。
 - **旧 Gen2 Windows 侧重训与早期 OnlyEFI**：`BardKing-CN/CMP40HX-Unlock-OnlyEFI`（MIT；旧 OnlyEFI 仍归档）与本仓库自写的 `40hx-retrain-inpout.ps1`（`Copyright (c) 2026 nie2100`）；`WinRing0x64.sys` / `inpoutx64.sys` / `inpoutx64.dll` 归各自原作者。
 - 本仓库自己写的脚本与文档（`Copyright (c) 2026 nie2100`）：**保留所有权利**（可自用、备份、修改；未经作者书面许可不得再分发、二次打包或转卖）。上游部分为 MIT，边界与逐项来源见 `THIRD_PARTY.md`、`LICENSE`。
 

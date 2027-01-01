@@ -14,7 +14,7 @@ FULL_DUMP_LEN = 0xFFA00
 EXPECTED_LEN = 0x4FE00  # 327,168 bytes
 EXPECTED_STOCK_SHA256 = "980b52f4220b63acab1f8d34ef018157c16a293402711a6a98cebf215ea9a7b4"
 EXPECTED_V17_SHA256 = "6cf7c283cc58fcd564076a9f3056d0814d0e6f75c3431ab71ff6cd76ff32643a"
-EXPECTED_V19_SHA256 = "dfe7ed94af32ba160c79ca43cbbfd66d9cb77dbb5741d1772b27299b0f838e84"
+EXPECTED_V19_SHA256 = "81b9af9d0d860b66f79e5df75854c1108fdf2ee7aac9b23f48e3feadc4146871"
 
 OUTPUT_DIGESTS = {
     "v19": EXPECTED_V19_SHA256,
@@ -27,15 +27,15 @@ OUTPUT_DIGESTS = {
 OUTPUTS_BY_STOCK = {
     EXPECTED_STOCK_SHA256: OUTPUT_DIGESTS,
     "da1bf8b337ccf3a45228dd22b2e6576adf3940f598bf2c9acf191c53acfb5981": {
-        "v19": "b295b4acd7bfca82d3da5f86e55f896d4733e609009b1d0aa371d856c5355aec",
+        "v19": "50e310d56d1f249a03dba95efca9d975a204f565e93be4a88ac7c0c221fcbd16",
     },
 }
 
 # Key each DP++ variant by the verified V19 from which it is derived.
 DPPLUS_BY_V19 = {
-    EXPECTED_V19_SHA256: "8664544fdca8c0f7212a1a8a8cbef1bbb3e93b5a46b99ae410ea3ca595e6e4d9",
-    "b295b4acd7bfca82d3da5f86e55f896d4733e609009b1d0aa371d856c5355aec":
-        "468425115652b02dbedd3ffeee053b74351da4e2fd4f9ec3e709f058946e2ad7",
+    EXPECTED_V19_SHA256: "aee65592da858180d19ccbdfe5b6ab2672aaa7ae2090b5ed2ee0effa1ecce786",
+    "50e310d56d1f249a03dba95efca9d975a204f565e93be4a88ac7c0c221fcbd16":
+        "17c460a8de793f6363b4fdf3f66688384f94cfea84555e3bc8c80596b7d32a3d",
 }
 
 DPPLUS_EDITS = (
@@ -314,6 +314,12 @@ def profile_edits(profile: str):
         yield 0x6819, bytes.fromhex("420d02071304030a0428231923"), bytes.fromhex("420d02071304030a0428232823"), "DP_INFO_HDR"
         yield 0x68AC, bytes.fromhex("0171c3f9c3f8c30b"), b"", "DP_INFO sentinel"
         yield 0x6834, bytes.fromhex(STOCK_DP_LEVELS_HEX), bytes.fromhex(TU106_DP_LEVELS_HEX), "DP_INFO_LEVELS"
+
+        # 5d. LPWR_PCIE power-state link table @ 0x2DC50 (5 x 12 bytes):
+        #     clear byte 8 bits 1:0 (0xFB -> 0xF8) so the driver uses
+        #     P8 Gen1 <-> P5 Gen2 <-> P3/P0 Gen3 without a speed request.
+        for i in range(5):
+            yield 0x2DC50 + i * 12 + 8, b"\xfb", b"\xf8", "LPWR_PCIE"
 
     # -------------------------------------------------------------------------
     # 6. PMU-Safe HUBCLK & DISPCLK Curves (ROM[0], ROM[2], ROM[3])

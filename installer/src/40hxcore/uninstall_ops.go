@@ -20,7 +20,7 @@ import (
 
 const bootDesc40 = "40HX Unlock"
 
-// UninstallTaskNames: 本工具历史上用过的全部计划任务名(含 40HXGen2Retry 重试任务、Gen3 任务与 Gen2 兼容重训任务)
+// UninstallTaskNames: 本工具历史上用过的全部计划任务名(含 40HXGen2Retry 重试任务与 Gen3 任务)
 var UninstallTaskNames = []string{"40HXGen2", "40HX PCIe Gen2 Bring-up", "40HXGen2Retry", "40HXGspEnsure", Gen3TaskName, "Gen2Win Rebind"}
 
 // UninstallTasks: 删除计划任务, 返回实际删掉的名字
@@ -143,6 +143,12 @@ func UninstallEspEfi() bool {
 	} else if !os.IsNotExist(err) {
 		fmt.Printf("  [DEVID] could not remove ESP policy %s: %v\n", devidPolicy, err)
 	}
+	audioPolicy := esp + ":\\EFI\\40HX\\AUDIO.CFG"
+	if err := os.Remove(audioPolicy); err == nil {
+		removed = true
+	} else if !os.IsNotExist(err) {
+		fmt.Printf("  [Audio] could not remove ESP policy %s: %v\n", audioPolicy, err)
+	}
 	if err := os.Remove(esp + ":\\EFI\\40HX\\" + display.Policy); err == nil {
 		removed = true
 	} else if !os.IsNotExist(err) {
@@ -174,50 +180,36 @@ func UninstallEspEfi() bool {
 // ThrottleStop or WinRing0 name alone does not establish ownership.
 var legacyDrivers = [...]string{"40hx_bridge", "40hx_early", "40hx_early-d"}
 
-// Gen2 compat services use public drivers but dedicated service names.
-var gen2CompatServices = [...]string{"inpoutx64T", "WinRing0_40HX"}
-
 // UninstallDriverServices stops and removes the old 40HX services.
 func UninstallDriverServices() {
 	for _, name := range legacyDrivers {
-		removeService(name)
-	}
-}
-
-func removeService(name string) {
-	RunOut("sc.exe", "stop", name)
-	time.Sleep(300 * time.Millisecond)
-	out, err := RunOut("sc.exe", "delete", name)
-	switch {
-	case err == nil || strings.Contains(strings.ToLower(out), "success") || strings.Contains(out, "成功"):
-		fmt.Printf(T("  Service %s removed\n", "  Служба %s удалена\n", "  服务 %s 已删除\n"), name)
-	case strings.Contains(out, "不存在") || strings.Contains(strings.ToLower(out), "not") || strings.Contains(out, "1060"):
-		fmt.Printf(T("  Service %s does not exist (skipped)\n", "  Служба %s не существует (пропущено)\n", "  服务 %s 不存在(跳过)\n"), name)
-	default:
-		fmt.Printf(T("  Could not remove service %s: %s\n", "  Не удалось удалить службу %s: %s\n", "  服务 %s 删除失败: %s\n"), name, strings.TrimSpace(out))
-	}
-}
-
-// UninstallDriverFiles removes only the project-specific driver files.
-func UninstallDriverFiles() {
-	for _, driver := range legacyDrivers {
-		name := driver + ".sys"
-		p := os.Getenv("SystemRoot") + "\\System32\\drivers\\" + name
-		if err := os.Remove(p); err != nil {
-			if _, statErr := os.Stat(p); statErr == nil {
-				fmt.Printf(T("  Could not delete %s (likely in use; it will be removable after a reboot)\n", "  Не удалось удалить %s (вероятно, файл занят; получится после перезагрузки)\n", "  %s 删除失败(可能被占用, 重启后自动可删)\n"), name)
-			}
-		} else {
-			fmt.Printf(T("  Removed %s\n", "  Удалено: %s\n", "  已删除 %s\n"), name)
+		RunOut("sc.exe", "stop", name)
+		time.Sleep(300 * time.Millisecond)
+		out, err := RunOut("sc.exe", "delete", name)
+		switch {
+		case err == nil || strings.Contains(strings.ToLower(out), "success") || strings.Contains(out, "成功"):
+			fmt.Printf(T("  Service %s removed\n", "  Служба %s удалена\n", "  服务 %s 已删除\n"), name)
+		case strings.Contains(out, "不存在") || strings.Contains(strings.ToLower(out), "not") || strings.Contains(out, "1060"):
+			fmt.Printf(T("  Service %s does not exist (skipped)\n", "  Служба %s не существует (пропущено)\n", "  服务 %s 不存在(跳过)\n"), name)
+		default:
+			fmt.Printf(T("  Could not remove service %s: %s\n", "  Не удалось удалить службу %s: %s\n", "  服务 %s 删除失败: %s\n"), name, strings.TrimSpace(out))
 		}
 	}
 }
+
+// Gen2 compat services use public drivers but dedicated service names.
+var gen2CompatServices = [...]string{"inpoutx64T", "WinRing0_40HX"}
 
 // UninstallGen2CompatArtifacts removes the Gen2 compatibility task payload:
 // dedicated driver services, known driver files, and copied helper scripts.
 func UninstallGen2CompatArtifacts() {
 	for _, name := range gen2CompatServices {
-		removeService(name)
+		RunOut("sc.exe", "stop", name)
+		time.Sleep(300 * time.Millisecond)
+		out, err := RunOut("sc.exe", "delete", name)
+		if err != nil && !(strings.Contains(out, "不存在") || strings.Contains(strings.ToLower(out), "not") || strings.Contains(out, "1060")) {
+			fmt.Printf(T("  Could not remove service %s: %s\n", "  Не удалось удалить службу %s: %s\n", "  服务 %s 删除失败: %s\n"), name, strings.TrimSpace(out))
+		}
 	}
 	programData := os.Getenv("ProgramData")
 	if programData == "" {
@@ -242,13 +234,27 @@ func UninstallGen2CompatArtifacts() {
 		if err := os.Remove(f.path); err != nil && !os.IsNotExist(err) {
 			fmt.Printf(T("  Could not delete %s (likely in use; it will be removable after a reboot)\n", "  Не удалось удалить %s (вероятно, файл занят; получится после перезагрузки)\n", "  %s 删除失败(可能被占用, 重启后自动可删)\n"), f.path)
 		} else if err == nil {
-			fmt.Printf(T("  Removed %s\n", "  Удалено: %s\n", "  已删除 %s\n"),
-				f.path)
+			fmt.Printf(T("  Removed %s\n", "  Удалено: %s\n", "  已删除 %s\n"), f.path)
 		}
 	}
 	for _, dir := range []string{programData + `\Gen2Win`, programData + `\CMP40HXGen2`} {
 		if err := os.RemoveAll(dir); err != nil {
 			fmt.Printf(T("  Could not remove %s: %v\n", "  Не удалось удалить %s: %v\n", "  无法删除 %s: %v\n"), dir, err)
+		}
+	}
+}
+
+// UninstallDriverFiles removes only the project-specific driver files.
+func UninstallDriverFiles() {
+	for _, driver := range legacyDrivers {
+		name := driver + ".sys"
+		p := os.Getenv("SystemRoot") + "\\System32\\drivers\\" + name
+		if err := os.Remove(p); err != nil {
+			if _, statErr := os.Stat(p); statErr == nil {
+				fmt.Printf(T("  Could not delete %s (likely in use; it will be removable after a reboot)\n", "  Не удалось удалить %s (вероятно, файл занят; получится после перезагрузки)\n", "  %s 删除失败(可能被占用, 重启后自动可删)\n"), name)
+			}
+		} else {
+			fmt.Printf(T("  Removed %s\n", "  Удалено: %s\n", "  已删除 %s\n"), name)
 		}
 	}
 }

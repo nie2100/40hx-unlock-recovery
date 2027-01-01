@@ -1,8 +1,8 @@
-﻿> **本一键包裁剪/集成说明**：本包只带 `40HXInstaller.exe`（上游 CMP40HX-Windows v3.2.1 之后的 main 源码，含 ACP=936 任务解析与 J1 DP++/可选 GSP 能力 + CLI-only 精简重建；sha256 `3355df09…`；上游 v3.2.1 原版 sha256 `ce027cf0…`）。上游的 `40HXCheck.exe` 与 `40HXUninstaller.exe` 已移除（自检请用一键包的 `解锁状态检查.bat`，卸载请用 `维护工具\一键卸载.cmd`，内部调用 `40HXInstaller.exe -uninstall`）。安装器内置英文成功总结仍可能提到 `40HXCheck.exe`；本包已移除该程序，请以 `解锁状态检查.bat` 为准。本包 EFI 加入父桥发现回退与 `CMPUNLOCKER-FUSE: PORT_DIAG` 诊断（`port_tls=false` 或严格父桥发现报错时输出，见 `排查指引.md` §3）；
-> **零驱动首次部署（本包）**：首次部署调用 `40HXInstaller.exe -y -defer-pcie ...`，只写 EFI/DEVID/REBAR，不写 PCIe 策略和登录任务；装好驱动后再次运行入口，收尾阶段再调用 `-gen3-enable`/`-gen2-enable`。直接手动运行 `-y`（不带 `-defer-pcie`）仍会立即写 PCIe 策略/登录任务，需要 40HX 显示类键。
-> **PCIe Gen3 / Gen2-only 双模式（v3.2.1）**：本一键包首次部署是终端选单：先选路线（原生 1F0B / 官方 DEVID），再勾选 PCIe Gen3、ReBAR、显示输出与 J1 无源项，`Enter` 到第 2/2 步确认（`Esc` 可返回修改）。客户实机（官方 621.47 + RTX 2070/1F07）在 Gen3 请求时 `SET_PCIE_SPEED(3)` 返回 `0x40` 并立即 GPU is lost；若进系统蓝屏/掉卡：开机按启动菜单键（常见 F11）选标准 `Windows Boot Manager`（不跑码；**不要选** `UEFI: <磁盘名>` 设备项或 `40HX Unlock`，这两者都会执行 40HX EFI）进入 Windows，再运行 `维护工具\切换PCIe模式为GEN2.cmd`（写 GEN2.CFG、清 0x5、任务改 -gen2-only、安装旧 Gen2 重训任务；不改 EFI 文件本体/DEVID/ReBAR/显示）。算力/RT/+SM/DEVID/ReBAR 不受影响。
-> **显示输出（v3.2.0 起 opt-in）**：需要 DP/DVI 输出时，请用本包 `一键解锁40HX.bat` 首次部署时的显示选择 + 再次运行自动收尾，或运行 `维护工具\重新启用或补做显示输出.cmd`（用包内 PowerShell `生成显示VBIOS.ps1` 生成 V19，再调用上游 `-display-enable`/`-display-enable-swap`；会关闭 GSP；回滚用 `维护工具\关闭显示输出.cmd` / `-display-disable`）。`display\*.py` 是上游参考脚本，可选，需要 Python。
-> **J1 被动式 DP→HDMI 转接头**：运行 `维护工具\切换DP接口有源或无源模式.cmd` 选 1 启用 J1 DP++，选 2 切回标准 V19（原生 DP 显示器/有源转换器/J5）；只改显示 profile，不改 EFI/DEVID/ReBAR，会关闭 GSP。
+﻿> **本一键包裁剪/集成说明**：本包只带 `40HXInstaller.exe`（上游 main（`5318e787`，2027-01-01，含 HDA 音频、新 PCIe 模式、RTX 2070 VBIOS profile）+ CLI-only 精简重建；sha256 `8e0e03e8…`；上游 v3.2.1 原版 sha256 `ce027cf0…`）。上游的 `40HXCheck.exe` 与 `40HXUninstaller.exe` 已移除（自检请用一键包的 `解锁状态检查.bat`，卸载请用 `维护工具\一键卸载.cmd`，内部调用 `40HXInstaller.exe -uninstall`）。安装器内置英文成功总结仍可能提到 `40HXCheck.exe`；本包已移除该程序，请以 `解锁状态检查.bat` 为准。本包 EFI 加入父桥发现回退与 `CMPUNLOCKER-FUSE: PORT_DIAG` 诊断（`port_tls=false` 或严格父桥发现报错时输出，见 `排查指引.md` §3）；
+> **零驱动首次部署（本包）**：首次部署调用 `40HXInstaller.exe -y ...`（上游新安装器不再写 PCIe 策略/登录任务）；只写 EFI/DEVID/REBAR/音频开关；装好驱动后再次运行入口完成收尾。Gen2 兼容特殊模式在收尾时调用 `-gen2-enable`；Gen3 默认新机制不需要 `-gen3-enable`。
+> **PCIe Gen3 新机制 / Gen2 兼容特殊模式（v20270101）**：首次部署选单先选路线，再勾选 PCIe Gen3（新机制）、ReBAR、显示输出与 J1 无源项。Gen3 由 EFI 每次启动解锁，Windows 侧无 `RMPcieLinkSpeed=0x5`/登录任务；自动升速依赖随包零售 RTX 2070 显示 profile（零售 222744 Option ROM，`LPWR_PCIE` `byte8=0xF8`）；旧版 V19（`0xFB→0xF8`）仅作回退。Gen2 兼容特殊模式保留 `GEN2.CFG` + Gen2 登录任务 + `Gen2Win Rebind` 重训；切换到 Gen2 用 `维护工具\切换PCIe模式为GEN2.cmd`。音频默认开启（`AUDIO.CFG=1`）。
+> **显示输出（v3.2.0 起 opt-in）**：默认使用随包零售 ASUS RTX 2070 EVO V2 Option ROM（`files\RTX2070-222744.optrom`，328,192 字节，SHA256 `a8285770…`）+ 16 个显示 RM 键；`显示补丁迁移.ps1 -Profile rtx2070` 不再读取当前 VBIOS 生成 V19。安装器新增 `RTX2070DisplayKeys` 模式（`EnableGpuFirmware=0`、`RmDisableGspLoad=1`、删除 `DevicesConnected`）；旧 `RTX2070VBIOSOnly` 仅用于兼容旧备份。需要 DP/DVI 输出时，用本包 `一键解锁40HX.bat` 首次部署时的显示选择 + 再次运行自动收尾，或运行 `维护工具\重新启用或补做显示输出.cmd`（会关闭 GSP；`-Profile standard`/`dpplus` 仍保留旧版 V19 回退；回滚用 `维护工具\关闭显示输出.cmd` / `-display-disable`）。`display\*.py` 是上游参考脚本，可选，需要 Python。
+> **J1 被动式 DP→HDMI 转接头**：随包零售 profile 原生含 J1 DP++ TMDS（DCB[1]）；运行 `维护工具\切换DP接口有源或无源模式.cmd` 选 1 使用零售 profile（推荐，原生支持 J1 DP++ / J5 / 自动 Gen3），选 2 旧版 V19 J1 DP++（回退），选 3 切回旧版 V19（回退）；只改显示 profile，不改 EFI/DEVID/ReBAR，会关闭 GSP。
 > 下文源自上游说明；指向已移除工具的步骤已替换为本包入口；历史变更见 `FORK_CHANGES.md`。
 
 # CMP 40HX Windows Unlock - Release Package
@@ -34,10 +34,14 @@ English is the default. The same choice can be made with
 `CMP40HX_LANG=en|ru|zh`.
 
 The package includes the Rust FULL EFI with a 960 KiB Booter heap.
-The PCIe logon task runs `40HXInstaller.exe` as SYSTEM with `-gen3 -silent`
-or `-gen2-only -silent`; this one-click package uses `-gen3 -silent` for
-options 1/2 and `-gen2-only -silent` for options 3/4. Keep the executable in place. After moving it, run
-`-gen3-enable` or `-gen2-enable` from the new folder as Administrator. The CLI flags outdated task paths.
+The default Gen3 mode creates no logon task: the EFI unlocks the capability at
+each boot and automatic Gen3 scaling comes from the retail RTX 2070 Option ROM
+(222744) bundled as `files/RTX2070-222744.optrom`; the legacy V19 LPWR_PCIE
+profile is kept only for rollback.
+Only the Gen2 compatibility mode creates a SYSTEM task running
+`40HXInstaller.exe -gen2-only -silent`. After moving the installer, rerun a
+full install (`-y`) or `-gen2-enable` for Gen2 compatibility from the new folder
+as Administrator; the CLI detects outdated task paths.
 Upgrades remove old Gen2 tasks and project-specific drivers. Shared WinRing0
 and ThrottleStop services and files stay in place.
 
@@ -49,6 +53,7 @@ and ThrottleStop services and files stay in place.
 - `维护工具\切换PCIe模式为GEN2.cmd` - switch an installed Gen3 policy to Gen2-only from a normal Windows boot (clears `0x5`, task action `-gen2-only`; does not change the EFI, DEVID, ReBAR or display settings).
 - `维护工具\恢复GEN2或GEN3.cmd` - restore the current Gen3 or Gen2-only Windows policy without switching modes.
 - `files/40HXUNLK.EFI` - UEFI unlock application.
+- `files/RTX2070-222744.optrom` - bundled retail ASUS RTX 2070 EVO V2 Option ROM (328,192 bytes, SHA256 `a8285770…`), used as a software VBIOS override only; never flash it.
 - `display/` - software VBIOS generator, Windows diagnostics and MIT license.
 - `make_usb_efi.bat` and `copy_efi_verified.ps1` - prepare a FAT32 unlock USB.
 - [EFI_RECOVERY.md](EFI_RECOVERY.md) - restore Windows boot after an EFI failure.
@@ -62,10 +67,16 @@ it. No VBIOS flash is required or recommended.
 
 ## Experimental ASUS display output
 
-Display output is off by default. The V19 profile requires one ASUS CG161P
-REV. 2.00 (original `10de:1f0b`, `SUBSYS_88041043`) with J5 or J1 populated
-and the current FULL EFI. Keep a backup GPU and a working recovery boot
-entry. V19 changes HDCP settings and can cause a black screen.
+Display output is off by default. This fork defaults to the bundled retail
+ASUS RTX 2070 EVO V2 Option ROM (222744, `files/RTX2070-222744.optrom`) with
+the 16 display RM keys (`RTX2070DisplayKeys`); it natively supports J1 DP++,
+J5 and automatic Gen3. The legacy V19 profile is retained for rollback
+(`显示补丁迁移.ps1 -Profile standard`/`dpplus`). The display profile requires
+one ASUS CG161P REV. 2.00 (original `10de:1f0b`, `SUBSYS_88041043`) with J5
+or J1 populated and the current FULL EFI. Keep a backup GPU and a working
+recovery boot entry. Both profiles change HDCP settings and can cause a black
+screen. The default retail profile needs no downloaded ROM or V19 generation;
+the original-dump steps below apply to the legacy V19 rollback profile.
 
 1. Install the current FULL EFI, disable Fast Startup and boot through
    **40HX Unlock**. Confirm the NVIDIA driver starts. If using DEVID swap,
@@ -119,12 +130,13 @@ The optional swap changes the PCI Device ID (36 SM: `1f07`, RTX 2070; 34 SM: `1f
 1. Enable the swap with `.\40HXInstaller.exe -devid-swap` (or the one-click official-driver entry). Shut down completely, then power on and select **40HX Unlock**.
 2. Remove the NVIDIA driver with DDU.
 3. Install the official, unmodified NVIDIA driver. With the DEVID swap enabled, the card identifies itself as an RTX 2070 (`1f07`) or RTX 2060 SUPER (`1f06`), so the standard NVIDIA driver can recognize it. RainCandy/dartraiden-modified drivers, previously used for CMP 40HX (`1f0b`), are no longer required.
-4. Run `40HXInstaller.exe -gen3-enable` or `-gen2-enable` as Administrator to
-   register the logon task for the desired mode (Gen2-only removes
-   `RMPcieLinkSpeed=0x5`). The one-click package does this per the selected
-   option. If Gen3 causes a bluescreen or the GPU disappears, boot the
-   original Windows entry and run `维护工具\切换PCIe模式为GEN2.cmd`. The one-click entries call the
-   corresponding `-gen3-enable`/`-gen2-enable` command.
+4. Gen3 needs no extra command: the EFI unlocks it at each boot and the bundled
+   retail RTX 2070 display profile provides automatic Gen3 scaling (legacy V19
+   is rollback only). For Gen2 compatibility run
+   `40HXInstaller.exe -gen2-enable` and `scripts\Gen2兼容任务.ps1 -Action Install`
+   as Administrator (removes `RMPcieLinkSpeed=0x5`). If Gen3 causes a blue
+   screen or the GPU disappears, boot the original Windows entry and run
+   `维护工具\切换PCIe模式为GEN2.cmd`.
 5. Shut down completely. Power on, choose **40HX Unlock**, and run
    `解锁状态检查.bat` about 15 seconds after signing in.
 
@@ -204,10 +216,12 @@ task to `-gen2-only` without changing the EFI, DEVID, ReBAR or display settings.
   `gpu_tls`, `port_tls` and `RMPcieLinkSpeed=0x5` after a full shutdown and
   power-on through **40HX Unlock**.
 
-The FULL EFI always runs Fuse. `-gen3-disable` removes either PCIe task and
-the installer-managed `0x5` setting. It preserves display settings and
-saved pauses. `-gen3-enable` restores the Gen3 task and `0x5` setting.
-Older `GEN3.CFG` files have no effect. Issue reports reviewed on 2026-12-27.
+The FULL EFI always runs Fuse. There is no `-gen3-enable` or persistent Gen3
+task in this version. `-gen3-disable` removes the legacy PCIe task,
+`RMPcieLinkSpeed=0x5` and the Gen2 compatibility task/artifacts; it preserves
+display settings and saved pauses. Gen2 compatibility is enabled with
+`-gen2-enable` (plus `scripts\Gen2兼容任务.ps1 -Action Install`) and disabled
+with `-gen2-disable`. Older `GEN3.CFG` files have no effect.
 
 For full BIOS, recovery, boot-manager handoff, build, and limitation
 documentation, see the
@@ -216,4 +230,4 @@ documentation, see the
 The PCIe Gen3 unlock depends on the platform and the NVIDIA driver.
 Do not use this package on another GPU family without independent hardware validation.
 
-> **Gen2 兼容补充（2026-12-30）**：`files\40HXUNLK.EFI` 已不是上游 v3.2.1 原样文件；它在上游源码上增加了 `GEN2.CFG` 分支与旧生产序列的 Gen2 预埋（保留 +2SM/DP/DEVID/Gen3）。Gen2-only 模式会在 Windows 登录后运行旧 `Gen2Win Rebind` 重训任务；Gen3 模式不加载该任务。
+> **Gen2 兼容补充（2027-01-01）**：`files\40HXUNLK.EFI` 基于上游 main（`5318e787`）EFI 源码，含 HDA 音频，并增加 `GEN2.CFG` 分支与旧生产序列的 Gen2 预埋；Gen2 兼容特殊模式会在 Windows 登录后运行旧 `Gen2Win Rebind` 重训任务；Gen3 新机制不加载该任务。上文若仍提到 `-gen3-enable`、Gen3 的 `RMPcieLinkSpeed=0x5` 或 Gen3 登录任务，均为上游旧版说明，本包已不采用；`-gen2-enable` 仅用于 Gen2 兼容特殊模式。

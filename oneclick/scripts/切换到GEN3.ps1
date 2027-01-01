@@ -6,10 +6,9 @@
 #   正常启动 Windows 后，右键 维护工具\切换PCIe模式为GEN3.cmd
 #   → 以管理员身份运行（会自动提权），按提示输入 GEN3 确认。
 #
-# 写 RMPcieLinkSpeed=0x5，把登录任务（历史任务名 40HX PCIe Gen3 Bring-up）
-# 的动作改回 -gen3，并移除 GEN2.CFG 与旧 Gen2 Windows 重训任务。不改 EFI
-# 文件本体、DEVID、ReBAR、显示输出，也不改算力/RT/+SM 解锁；不会立即请求
-# Gen3，需完全关机再开机后由登录任务请求。
+# 切回 Gen3 新机制：清理 GEN2.CFG 与旧 Gen2 Windows 重训任务、旧 0x5 与登录任务，
+# 不写新任务、不立即请求 Gen3。不改 EFI 文件本体、DEVID、ReBAR、显示输出，
+# 也不改算力/RT/+SM 解锁；自动升速依赖随包零售 RTX 2070 显示 profile（P8/P5/P3 功耗表）。
 # 需要管理员权限。Gen3 在部分卡/平台上可能 0x40/掉卡/蓝屏，使用前请确认。
 # =============================================================================
 $ErrorActionPreference = 'Continue'
@@ -20,8 +19,8 @@ $script:Efi = Join-Path $script:Here 'payload\gen3\files\40HXUNLK.EFI'
 $script:EfiArg = '"' + $script:Efi + '"'
 $script:StateFile = Join-Path $script:Here 'state\unlock-state.json'
 $script:TaskName = '40HX PCIe Gen3 Bring-up'
-$script:ExpectedInstaller = '3355df099154ed33f2ba0a684b09c0edeca1b4bc20cff13b14503e7e4339cfbb'
-$script:ExpectedEfi = 'f770a9653c3b45bc15f0283724badb27177b2ba75682167c81bb8feb19732b35'
+$script:ExpectedInstaller = '8e0e03e80c04b2b6657672e181ac6ac74fd1f5da3b46c3dfc991c0f385289b90'
+$script:ExpectedEfi = '89165a832916118e43758329003d4b18975b46ed537c983f7bb74a278e88779b'
 $script:StableDir = Join-Path $env:ProgramData 'CMP40HXGen3\app'
 $script:StableInstaller = Join-Path $script:StableDir '40HXInstaller.exe'
 $script:StableEfi = Join-Path $script:StableDir '40HXUNLK.EFI'
@@ -106,8 +105,8 @@ Say ''
 Say '============================================================' 'Cyan'
 Say '         CMP 40HX 切换到 PCIe Gen3' 'Cyan'
 Say '============================================================' 'Cyan'
-Say '  写 PCIe 策略并移除 GEN2.CFG/旧重训任务；不改 EFI 文件本体/DEVID/ReBAR/显示输出。' 'Gray'
-Say '  不会立即请求 Gen3；写入后需要完全关机再开机。' 'Gray'
+Say '  清理 GEN2.CFG、旧登录任务/0x5 与旧重训任务；不改 EFI 文件本体/DEVID/ReBAR/显示输出。' 'Gray'
+Say '  不会立即请求 Gen3；之后完全关机再开机，自动升速依赖随包零售 RTX 2070 显示 profile。' 'Gray'
 
 if (-not (Test-Admin)) {
   Fail '需要管理员权限：请右键 维护工具\切换PCIe模式为GEN3.cmd → 以管理员身份运行（会自动提权）'
@@ -134,10 +133,10 @@ if (-not (Ensure-StableTools)) { exit 1 }
 $script:Installer = $script:StableInstaller
 
 Say ''
-Say '  [风险] Gen3 在部分卡/平台上会 SET_PCIE_SPEED(3) 返回 0x40，' 'Red'
-Say '         导致 GPU is lost 或进系统蓝屏。已被证实 Gen3 不稳定的卡，请保持 Gen2-only。' 'Red'
-Say '  [前提] NVIDIA 驱动已就绪；ESP 上是本包 v3.2.1 EFI；本次只切 Windows 策略。' 'Yellow'
-Say '  [恢复] 若切换后蓝屏/掉卡：开机选原 Windows 启动项（不跑码）进入系统，运行 维护工具\切换PCIe模式为GEN2.cmd。' 'Yellow'
+Say '  [说明] 新版 Gen3 不再写 RMPcieLinkSpeed=0x5，也不建登录任务。' 'Yellow'
+Say '         Gen3 能力由 EFI 解锁；自动升速依赖随包零售 RTX 2070 显示 profile（P8 Gen1 <-> P5 Gen2 <-> P3/P0 Gen3）。' 'Yellow'
+Say '  [前提] NVIDIA 驱动已就绪；ESP 上是本包 v3.2.1 EFI；本次只清理旧 PCIe 策略/Gen2 兼容模式。' 'Yellow'
+Say '  [恢复] 若 Gen3 不稳定：运行 维护工具\切换PCIe模式为GEN2.cmd 切到 Gen2 兼容特殊模式。' 'Yellow'
 Say ''
 Write-Host '  >> 输入 GEN3 后回车继续；其它任意键取消（不改任何东西）：' -ForegroundColor Yellow
 $ans = Read-Host '  >'
@@ -146,54 +145,17 @@ if ($ans -ne 'GEN3') {
   exit 0
 }
 
-$g3 = Invoke-Installer @('-gen3-enable', '-lang', 'zh', '-efi', $script:EfiArg) '写入 Gen3 策略'
-if ($g3.Code -ne 0) {
-  Fail ('写入 Gen3 策略失败（exit=' + $g3.Code + '）')
-  Say '  请确认 NVIDIA 驱动已就绪（40HX 显示类键存在）、ESP 上是本包 v3.2.1 EFI，并以管理员运行。' 'Yellow'
-  Say '  也可以先运行 解锁状态检查.bat 看设备码/驱动/EFI；修好后重试。' 'Yellow'
+$g2off = Invoke-Installer @('-gen2-disable', '-lang', 'zh', '-efi', $script:EfiArg) '移除 Gen2 兼容模式'
+if ($g2off.Code -ne 0) {
+  Fail ('移除 Gen2 兼容模式失败（exit=' + $g2off.Code + '）')
+  exit 1
+}
+$g3off = Invoke-Installer @('-gen3-disable', '-lang', 'zh', '-efi', $script:EfiArg) '清理旧 Gen3 策略'
+if ($g3off.Code -ne 0) {
+  Fail ('清理旧 Gen3 策略失败（exit=' + $g3off.Code + '）')
   exit 1
 }
 
-# 核对：任务动作必须是 -gen3；RMPcieLinkSpeed 必须是 0x5，target 必须是 3。
-$taskOk = $false
-try {
-  $task = Get-ScheduledTask -TaskName $script:TaskName -ErrorAction Stop
-  $act = ((@($task.Actions) | ForEach-Object { [string]$_.Execute + ' ' + [string]$_.Arguments }) -join ' ')
-  $taskOk = ($act -match '(?i)(^|\s)-gen3(\s|$)' -or $act -match '(?i)\-gen3\s+-silent')
-  if (-not $taskOk) { Fail ('登录任务动作不是 -gen3: ' + $act) }
-} catch {
-  Fail ('读不到登录任务 ' + $script:TaskName + '：' + $_.Exception.Message)
-}
-
-$st = Invoke-Installer @('-status', '-lang', 'en') '核对 PCIe 策略'
-$regTxt = ''
-$target = -1
-if ($st.Log) {
-  $m = [regex]::Match($st.Log, '(?im)^\s*RMPcieLinkSpeed:\s*(.+?)\s*$')
-  if ($m.Success) { $regTxt = $m.Groups[1].Value.Trim() }
-  $m = [regex]::Match($st.Log, '(?im)^\s*PCIe logon target \(0 = unavailable\):\s*(\d+)')
-  if ($m.Success) { $target = [int]$m.Groups[1].Value }
-}
-$regOk = ($regTxt -match '(?i)^0x5$')
-if (-not $regOk) { Fail ('RMPcieLinkSpeed 当前为 ' + $regTxt + '（Gen3 期望 0x5）') }
-else { Ok ('RMPcieLinkSpeed: ' + $regTxt) }
-if ($target -gt 0) {
-  if ($target -eq 3) { Ok 'PCIe 登录目标: 3（Gen3）' }
-  else { Fail ('PCIe 登录目标仍为 ' + $target + '（期望 3 = Gen3）') }
-} else {
-  Warn 'status 输出里没读到 PCIe 登录目标（0 = unavailable）；以任务动作和 RMPcieLinkSpeed 为准'
-}
-
-if (-not $taskOk -or -not $regOk -or ($target -gt 0 -and $target -ne 3) -or $st.Code -ne 0) {
-  Fail '核对未全部通过；Gen3 可能未完全生效。'
-  Say '  请把本窗口截图和 %TEMP%\40HX_installer.log 发回；也可再运行一次本脚本。' 'Yellow'
-  Say '  若仍失败：运行 解锁状态检查.bat 确认当前任务/0x5；需要回退时运行 维护工具\切换PCIe模式为GEN2.cmd。' 'Yellow'
-  Say '  开关已写但查询失败时，不要多次重复请求 Gen3；先按提示完全关机再看结果。' 'Yellow'
-  exit 1
-}
-
-# Gen3 模式不能留下旧的 Gen2 Windows 侧重训任务/驱动副本；否则下次登录
-# 旧任务会再次改 PCIe 策略并尝试把链路拉回 Gen2。
 $compatScript = Join-Path $script:ScriptDir 'Gen2兼容任务.ps1'
 if (-not (Test-Path -LiteralPath $compatScript -PathType Leaf)) {
   Fail ('缺少 Gen2 兼容任务脚本: ' + $compatScript)
@@ -206,6 +168,7 @@ if ($compatRc -ne 0) {
   Fail ('移除旧 Gen2 兼容重训任务失败（exit=' + $compatRc + '）')
   exit 1
 }
+
 
 # 同步本包状态文件里的 PCIe 模式（如存在）。不改 route/phase/显示等字段。
 try {
@@ -221,20 +184,20 @@ try {
       Say '已把 state\unlock-state.json 的 pcieMode 更新为 gen3' 'Gray'
     }
   } else {
-    Warn '没有找到 state\unlock-state.json；Windows 策略已写入，但一键包下次可能要求重新部署'
+    Warn '没有找到 state\unlock-state.json；Windows 策略已清理，但一键包下次可能要求重新部署'
   }
 } catch {
-  Warn ('状态文件更新失败（不影响已写入的 PCIe 策略）：' + $_.Exception.Message)
+  Warn ('状态文件更新失败（不影响已清理的 PCIe 策略）：' + $_.Exception.Message)
 }
 
 Say ''
-Ok '已切回 PCIe Gen3。'
-Say '  - RMPcieLinkSpeed=0x5 已写入' 'Green'
-Say '  - 登录任务动作已改为 -gen3（任务名仍为 40HX PCIe Gen3 Bring-up）' 'Green'
-Say '  - GEN2.CFG 与旧 Gen2 重训任务已移除' 'Green'
-Say '  - 本次没有立即请求 Gen3，避免当场触发 0x40/掉卡' 'Green'
+Ok '已切回 PCIe Gen3 新机制。'
+Say '  - GEN2.CFG 与旧 Gen2 登录/重训任务已移除' 'Green'
+Say '  - 没有写 RMPcieLinkSpeed=0x5，也没有新建登录任务' 'Green'
+Say '  - 未立即请求 Gen3（避免当场 0x40/掉卡）' 'Green'
 Say ''
 Say '下一步：完全关机，再开机（不是重启）；开机走 40HX Unlock。' 'Yellow'
-Say '登录约 15 秒后任务会请求 Gen3；若开机过程中掉卡/蓝屏，改用 维护工具\切换PCIe模式为GEN2.cmd。' 'Yellow'
+Say '要自动升速到 Gen3，需要启用显示输出（随包零售 RTX 2070 profile）；未启用显示时只能每次手动请求 Gen3。' 'Yellow'
+Say '若开机过程中掉卡/蓝屏，改用 维护工具\切换PCIe模式为GEN2.cmd。' 'Yellow'
 Say '复查：解锁状态检查.bat。切换不改 EFI 文件本体/DEVID/ReBAR/显示输出。' 'Yellow'
 exit 0

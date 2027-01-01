@@ -4,45 +4,59 @@
 Cyridd/cmpunlocker 仓库。客户包只分发构建结果，不携带本目录。当前客户包使用
 CLI-only（`-tags nogui`，控制台子系统）构建，无图形界面/对话框。
 
-- 上游：<https://github.com/Cyridd/cmpunlocker>；最新发布 tag `v3.2.1`，其原版安装器
-  SHA-256 为 `ce027cf04153b1026930a8f3a6b84af4845220919a1d4210e725c2cb2904bdf9`
-- 上游 `main` 源码提交：`39810652cc7bb1649be3d9a7db71ad6152051089`（v3.2.1 之后有
-  `7d56b3361` J1 DP++/可选 GSP、`0c58050db` ACP=936 任务解析、`2fef6507a` comment
-  filter、`39810652c` README 说明）
+- 上游：<https://github.com/Cyridd/cmpunlocker>
+- 上游 `main` 源码提交：`5318e787156b2e2404bbddfcc698de1bba5e6f4e`（2027-01-01；含 HDA 音频
+  `-audio/-noaudio`、新 PCIe 模式、RTX 2070 VBIOS profile、退役 Gen3 登录任务）
 - 取用范围：`windows/tools/40hxcore` 与 `windows/tools/inst40hx`
 - 上游许可：MIT，原文见 `LICENSE`
 - 本目录当前构建结果 SHA-256：
-  `3355df099154ed33f2ba0a684b09c0edeca1b4bc20cff13b14503e7e4339cfbb`
-- 本目录当前构建结果大小：5,179,392 字节
+  `8e0e03e80c04b2b6657672e181ac6ac74fd1f5da3b46c3dfc991c0f385289b90`
+- 本目录当前构建结果大小：5,250,560 字节
 - 构建工具链：Go 1.26.5
 
 ## 本地差异（CLI-only 裁剪 + 一键包扩展）
 
-- `src/inst40hx/gui.go` 首行加 `//go:build !nogui`；`gui_stub.go` 在 `nogui` 下提供
-  `runGUI`/`noArgHelpText`，`pcie_target.go` 在 `nogui` 下提供 `pcieTarget`（上游
-  `gui.go` 也定义了同名函数，二者互斥）。
-- 上游 `dpplus_test.go` 测的是 `gui.go` 里的 `displayChoice`（GUI 显示选择），加
+- `src/inst40hx/gui.go` 首行加 `//go:build !nogui`；`gui_stub.go`（`nogui`）提供
+  `runGUI`/`noArgHelpText`；`gui_help.go`（`!nogui`）提供 `noArgHelpText`。
+  上游 `main.go` 把 Usage 第一行内联成 “open GUI”；本仓库恢复为 `noArgHelpText()`：
+  CLI-only 构建无参数运行会打印帮助并退出 2，不会打开 GUI。
+- 上游 `dpplus_test.go`、`retail_display_test.go` 测 GUI 里的 `displayChoice`，加
   `//go:build !nogui`，避免 `-tags nogui` 编译测试时找不到符号。
-- 上游 `main.go` 把 Usage 第一行内联成 “open GUI”；本仓库恢复为 `noArgHelpText()`：
-  `gui.go`（`!nogui`）返回 “open GUI”，`gui_stub.go`（`nogui`）返回 “print this help
-  (CLI-only build)”。客户包是 CLI-only，无参数运行会打印帮助并退出 2，不会打开 GUI。
-- 原本地“中文用户名任务 XML 的 ANSI/GBK 解析修复”已被上游 `0c58050db` 的
-  `ACP=936` 支持吸收：`pcie_task_windows.go` 按系统代码页解码，测试覆盖
-  GBK/Windows-1251/UTF-8/UTF-16，本地不再保留独立补丁。上游问题记录：
-  <https://github.com/Cyridd/cmpunlocker/issues/64>。
-- 上游新增的 J1 DP++（`-display-enable-dpplus` / `-display-enable-dpplus-gsp`）与
-  可选 GSP 组合已在安装器里编译，但本包一键流程仍只走
-  `-display-enable`/`-display-enable-swap`（V19、GSP 关闭），未暴露新选项。
-- 本地新增 `-defer-pcie`（仅安装动作有效）：`-y -defer-pcie` 只部署 EFI/REBAR，
-  不写 PCIe 注册表策略、不注册登录任务；本包首次部署用它，因此 40HX 未装 NVIDIA
-  驱动也能完成基础部署，收尾阶段再由 `-gen3-enable`/`-gen2-enable` 写策略和任务。
+- **保留本地 Gen2 兼容特殊模式**（上游最新已删除旧 Gen2/Gen3 登录任务与
+  `-gen3-enable/-gen2-enable`）：
+  - `gen2_boot.go`/`gen2_boot_test.go`：`GEN2.CFG` 读写与 EFI 支持检测；
+  - `gen2_special.go`：`-gen2-enable`（`GEN2.CFG=1` + `-gen2-only` 登录任务，先清旧
+    Gen3 任务/0x5，失败回滚 `GEN2.CFG`）与 `-gen2-disable`（移除 `GEN2.CFG` 与任务）；
+  - `uninstall_ops.go`/`gen3_boot.go`/`main.go`：卸载与安装前清理 `Gen2Win Rebind`、
+    `GEN2.CFG`、专用服务与项目自有驱动副本（共享 `System32` 文件保留）。
+  - Gen2 重训任务本体由 `scripts/Gen2兼容任务.ps1` 安装，不由安装器安装。
+- 上游最新已删除 `-gen3-enable/-gen2-enable` 与 `RMPcieLinkSpeed=0x5`/Gen3 登录任务；
+  本地不再保留这些旧 Gen3 持久模式，`-gen3/-gen2-only/-gen3-status/-gen3-disable`
+  维持上游语义（一次性请求/只读/清理旧策略）。安装动作不再写 PCIe 策略，因此本地
+  `-defer-pcie` 已删除。
+- 显示输出沿用上游最新 CLI（`-display-enable`/`-display-enable-swap`/`-display-enable-dpplus` 等）；
+  本地 V19/DP++ 哈希更新为带 `LPWR_PCIE` 表 `byte8` `0xFB→0xF8` 的构建
+  （V19 `81b9af9d…`/`50e310d5…`，DP++ `aee65592…`/`17c460a8…`），使驱动按功耗状态
+  自动 Gen1/Gen2/Gen3（旧版 V19 仅作回退）。
+- **新增默认零售显示模式**：`src/40hxcore/display/profile.go` 增加
+  `RTX2070DisplayKeys = RTX2070Minimal | 16`，`registrySettings()` 返回 V19 同款 16 个
+  显示 RM 键 + `DevicesConnected=nil`（`profile`），备份 `$profile=rtx2070-display-keys`，
+  恢复/读取备份按该标记映射回模式；旧 `RTX2070VBIOSOnly`（只写 `$vbios`、不写 RM 键）
+  与 `rtx2070-vbios-only` 备份解析保持兼容。`retailMode` 对零售 Option ROM 的
+  `displayAuto`/`displayStock`/`displaySwap` 返回 `RTX2070DisplayKeys`，GSP/noGSP 旧分支不变。
+  零售 Option ROM（328,192 B，SHA256 `a8285770…`）随包放在
+  `oneclick/payload/gen3/files/RTX2070-222744.optrom`，不是上游原样文件。
+- 测试：`src/40hxcore/display/display_keys_test.go` 覆盖新模式的 16 键写入、删除
+  `DevicesConnected`、备份标记、冲突拒绝与还原；`src/inst40hx/retail_display_test.go`
+  覆盖 `-display-enable`/`-display-enable-swap` 对零售 ROM 返回新默认模式。测试从包内
+  Option ROM 读取夹具（`CMP40HX_TEST_RTX2070_ROM` 可覆盖）；无夹具时跳过。
 
 `src/inst40hx/embed/40HXUNLK.EFI` 与包内
-`oneclick/payload/gen3/files/40HXUNLK.EFI` 是基于上游 v3.2.1 EFI 源码、增加了 Gen2 兼容预埋、`GEN2.CFG` 读取、上游端口父桥发现回退与 `PORT_DIAG` 诊断的本仓库构建件，不是上游原样文件。
+`oneclick/payload/gen3/files/40HXUNLK.EFI` 是基于上游 main EFI 源码、增加了 Gen2
+兼容预埋、`GEN2.CFG` 读取、上游端口父桥发现回退与 `PORT_DIAG` 诊断的本仓库构建件
+（含上游 HDA 音频 `AUDIO.CFG`），不是上游原样文件。
 
-EFI 的 Gen2 兼容源码补丁与构建说明见 `efi/README.md`。
-
-本地另加 Gen2 兼容逻辑：`-gen2-enable` 校验所选 EFI 支持 `GEN2.CFG` 后写入 `CMP40HX_GEN2_V1=1`；若创建登录任务失败会回滚删除 `GEN2.CFG`；`-gen3-enable` 移除该文件；`-uninstall` 与安装前清理会移除 `Gen2Win Rebind` 任务、专用驱动服务和 Gen2 helper 文件；共享的 System32 `WinRing0x64.sys` / `inpoutx64.sys` 文件保留。EFI 的 Gen2 分支只保留原有的计算/RT/SM/显示处理，保持 Gen3 disable fuse 原值，写旧生产序列的 Gen2 策略和双端 TLS=2；Windows 侧由 `scripts/Gen2兼容任务.ps1` 安装的旧重训任务完成 root retrain。
+EFI 的本地补丁与构建说明见 `efi/README.md`。
 
 ## 构建
 

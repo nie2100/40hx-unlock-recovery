@@ -5,23 +5,24 @@
 # 入口 .bat：一键解锁40HX.bat（只负责提权/参数透传），调用本脚本时带 -PickRoute。
 #   · 首次部署在终端选路线（原生 1F0B 魔改驱动 / 官方驱动 DEVID）；已有部署从状态文件自动沿用路线（换路线先 一键卸载）
 #   · 终端选择：↑↓ 移动、空格 勾选/选择、Enter 下一步、Esc 退出/返回上一步；也可直接传 -Route native|official
-#   · 固定算力+光追+开核；可切换 PCIe Gen3、ReBAR、显示输出、J1 无源转接头；结果页为任务清单（√ / ! / ×）
+#   · 固定算力+光追+开核；可切换 PCIe（Gen3 新机制 / Gen2 兼容特殊模式）、ReBAR、显示输出、J1 无源转接头；音频默认开启
 #   共同：算力 + RT/光追（DX12 Feature Level 12_2）+ 开核 SM（仅非缺陷）+ 7-Gate 显示探针
 #
 # 流程（首次部署 → 完全关机再开机 → 再次运行同一入口自动收尾）：
-#   · 首次部署：写 v3.2.1 EFI 与所选 PCIe 模式（Gen3 或 Gen2-only）及 DEVID（或原生）策略，只询问一次“是否启用显示输出”，
-#     答案记入 state\unlock-state.json；部署阶段不写 DISPLAY.CFG、不关 GSP。
+#   · 首次部署：写 v3.2.1 EFI、音频 AUDIO.CFG=1 与 DEVID（或原生）策略；Gen3 新机制不再写 RMPcieLinkSpeed/登录任务，
+#     Gen2 兼容特殊模式保留 GEN2.CFG + Gen2Win Rebind 重训。只询问一次“是否启用显示输出”，答案记入 state\unlock-state.json；部署阶段不写 DISPLAY.CFG、不关 GSP。
 #   · 官方路线部署（40HX 仍是 1F0B；含 -AllowRouteSwitch 切到官方路线）：EFI/PCIe/DEVID 写入并校验后、关机之前，用 pnputil 自动卸载本机
 #     NVIDIA 显示驱动包（不重启，完全关机后生效）；客户不需要下载 DDU，冷启动后直接装官方驱动。原生路线不自动卸。
-#   · 自动收尾：按所选模式建 Windows 侧 PCIe 登录任务（Gen3 写 0x5；Gen2-only 清 0x5、任务动作 -gen2-only）；
-#     若首次选了显示，再生成 V19 + 写显示类键 + DISPLAY.CFG + 关 GSP
-#     （原生 -display-enable / 官方 -display-enable-swap）。显示输出以首次选择为准，收尾不再询问。
+#   · 自动收尾：Gen3 新机制只清理旧任务/0x5/GEN2.CFG（无新任务；自动升速依赖随包零售 RTX 2070 显示 profile）；
+#     Gen2 兼容特殊模式写 GEN2.CFG=1 + Gen2 登录任务 + Gen2Win Rebind 重训任务；若首次选了显示，收尾写入随包零售 RTX 2070 Option ROM + 16 个显示 RM 键 + DISPLAY.CFG + 关 GSP
+#     （原生 -display-enable / 官方 -display-enable-swap）；旧版 V19（standard/dpplus）保留用于回退与旧 state 兼容。显示输出以首次选择为准，收尾不再询问。
 #   · 原生路线：检测 1F0B 魔改驱动就绪；官方路线：检测 1F06/1F07 官方驱动就绪（状态码 28 只提示装驱动）。
-#   · 已收尾再运行：只读确认，不再改 EFI/驱动/显示；修 PCIe 用 维护工具\恢复GEN2或GEN3.cmd，
-#     蓝屏/掉卡后要降到 Gen2-only 用 维护工具\切换PCIe模式为GEN2.cmd（在正常 Windows 里运行，不需要先跑 EFI）。
+#   · 已收尾再运行：只读确认，不再改 EFI/驱动/显示；修 PCIe 用 维护工具\恢复GEN2或GEN3.cmd。
+#     Gen3 新机制遇到蓝屏/掉卡可切 Gen2 兼容特殊模式：维护工具\切换PCIe模式为GEN2.cmd（在正常 Windows 里运行）。
 #     重做/关闭显示用 维护工具\重新启用或补做显示输出.cmd / 维护工具\关闭显示输出.cmd。
 #   · 旧 ReBAR 链支持已移除；老用户先 维护工具\一键卸载.cmd，完全关机后重装新包。
-#   -Choice 3（无 Route 时）= 只修 PCIe（维护工具\恢复GEN2或GEN3.cmd 调用）；有 Route 时是内部 4 选项 3（Gen2-only+ReBAR，高级）。undo/uninstall 保留（维护用）。
+#   · 升级到新包并保留设置：用 维护工具\升级解锁脚本.cmd（同路线覆盖部署，不卸载 NVIDIA 显示驱动；冷启动后再次运行入口收尾）。
+#   -Choice 3（无 Route 时）= 只修 PCIe（维护工具\恢复GEN2或GEN3.cmd 调用）；有 Route 时是内部 4 选项 3（Gen2 兼容+ReBAR，高级）。undo/uninstall 保留（维护用）。
 #   高级维护（入口 .bat 不提供）：-CleanResidue 允许非交互自动禁用残留第三方项；
 #   -AllowRouteSwitch 允许 ps1 强制跨路线（每次切换后仍必须完全关机）；
 #   -SkipDriverRemoval 跳过官方路线部署末尾的 NVIDIA 显示驱动自动卸载（测试/手动清理用）。
@@ -32,6 +33,7 @@ param(
   [ValidateSet('1','2','3','4','5','menu','check','undo','uninstall')][string]$Choice = 'menu',
   [ValidateSet('auto','native','official')][string]$Route = 'auto',
   [ValidateSet('ask','yes','no')][string]$Display = 'ask',
+  [ValidateSet('auto','yes','no')][string]$Audio = 'auto',
   [string]$MainDir = '',
   [switch]$Force,
   [switch]$DryRun,
@@ -74,7 +76,8 @@ $script:UnlockState = $null
 $script:SwitchedAtBootForSave = ''
 $script:PrevRouteForSave = ''
 $script:DisplayWanted = $false
-$script:DisplayProfile = 'standard'
+$script:DisplayProfile = 'rtx2070'
+$script:AudioWanted = $true
 $script:PcieMode = 'gen3'
 $script:LogPath = ''
 $script:LogReady = $false
@@ -89,10 +92,11 @@ $script:ReBarForceReason = ''
 $script:FwGuid = '{8be4df61-93ca-11d2-aa0d-00e098032b8c}'
 $script:FwTypeLoaded = $false
 $script:Expected = @{
-  Installer   = '3355df099154ed33f2ba0a684b09c0edeca1b4bc20cff13b14503e7e4339cfbb'
-  Efi         = 'f770a9653c3b45bc15f0283724badb27177b2ba75682167c81bb8feb19732b35'
-  CustomEfi   = 'f770a9653c3b45bc15f0283724badb27177b2ba75682167c81bb8feb19732b35'
+  Installer   = '8e0e03e80c04b2b6657672e181ac6ac74fd1f5da3b46c3dfc991c0f385289b90'
+  Efi         = '89165a832916118e43758329003d4b18975b46ed537c983f7bb74a278e88779b'
+  CustomEfi   = '89165a832916118e43758329003d4b18975b46ed537c983f7bb74a278e88779b'
 }
+$script:Gen2InstallerUsed = ''
 
 try {
   if (-not (Test-Path -LiteralPath $script:LogDir)) { New-Item -ItemType Directory -Force -Path $script:LogDir | Out-Null }
@@ -559,6 +563,9 @@ function Get-RegState {
 
 function Get-PcieTargetMode {
   param($H)
+  $st = $script:UnlockState
+  if (-not $st) { try { $st = Read-UnlockState } catch { $st = $null } }
+  if ($st -and [string]$st.pcieMode -in @('gen2','gen3')) { return [string]$st.pcieMode }
   $t = -1
   if ($H.Status -and $H.Status.PcieTarget -gt 0) { $t = [int]$H.Status.PcieTarget }
   if ($H.TaskAction -match '(?i)-gen2-only') {
@@ -573,19 +580,19 @@ function Get-PcieTargetMode {
 
 function Test-PciePolicy {
   param($H, [string]$Mode)
-  if ($Mode -notin @('gen2','gen3')) { return $false }
+  if ($Mode -eq 'gen3') {
+    if ($H.RMPcie -match '(?i)0x5') { return $false }
+    if ($H.Gen2On -eq $true) { return $false }
+    if ($H.TaskRegistered -eq $true) { return $false }
+    return $true
+  }
+  if ($Mode -ne 'gen2') { return $false }
+  if ($H.RMPcie -match '(?i)0x5') { return $false }
+  if ($H.Gen2On -ne $true) { return $false }
   if (-not $H.TaskRegistered) { return $false }
   if ($H.TaskState -eq 'Disabled') { return $false }
-  if ($H.TaskAction) {
-    if ($Mode -eq 'gen2' -and $H.TaskAction -notmatch '(?i)-gen2-only') { return $false }
-    if ($Mode -eq 'gen3' -and $H.TaskAction -notmatch '(?i)-gen3\b') { return $false }
-  }
-  if ($H.Status -and $H.Status.PcieTarget -gt 0) {
-    $wantTarget = if ($Mode -eq 'gen2') { 2 } else { 3 }
-    if ([int]$H.Status.PcieTarget -ne $wantTarget) { return $false }
-  }
-  if ($Mode -eq 'gen2') { return ($H.RMPcie -notmatch '(?i)0x5') }
-  return ($H.RMPcie -match '(?i)0x5')
+  if ($H.TaskAction -and $H.TaskAction -notmatch '(?i)-gen2-only') { return $false }
+  return $true
 }
 
 function Get-PnpState {
@@ -1427,7 +1434,7 @@ function Get-Health {
   $H.DriverMissing = ($H.GpuDetected -and -not ($H.Smi.Present -and $H.Smi.Name) -and -not (($H.Status.PcieMax -ge 1) -or ($H.Status.Unlocked -eq $true)))
   $H.RMPcie = if ($H.Status.Reg) { [string]$H.Status.Reg } elseif ($H.Reg.RMPcie) { $H.Reg.RMPcie } else { 'absent' }
   $H.TaskRegistered = if ($null -ne $H.Status.TaskRegistered) { [bool]$H.Status.TaskRegistered } else { $false }
-  if (-not $H.Status.Available) {
+  if ($null -eq $H.Status.TaskRegistered) {
     try { $H.TaskRegistered = [bool](Get-ScheduledTask -TaskName $script:TaskName -ErrorAction SilentlyContinue) } catch { }
   }
   $H.TaskAction = ''
@@ -1464,6 +1471,7 @@ function Get-Health {
   $H.CustomEfiOk = (Test-Hash $script:CustomEfi $script:Expected.CustomEfi)
   $H.EspChecked = $false; $H.EspA = ''; $H.EspB = ''; $H.EspM = ''; $H.DisplayCfg = ''; $H.DisplayOn = $false
   $H.DevidCfg = ''; $H.DevidOn = $false; $H.RebarCfg = ''; $H.RebarOn = $false
+  $H.Gen2Cfg = ''; $H.Gen2On = $false; $H.AudioCfg = ''; $H.AudioOn = $false
   $H.DisplayManaged = $false; $H.DisplayManagedSlots = @()
   $H.LegacyDisplay = @()
   $H.OldChainFiles = @()
@@ -1522,6 +1530,20 @@ function Get-Health {
           try {
             $H.RebarCfg = [IO.File]::ReadAllText($rbc).Trim()
             $H.RebarOn = ($H.RebarCfg -match '(?i)CMP40HX_REBAR_V1\s*=\s*1')
+          } catch { }
+        }
+        $g2c = Join-Path $esp '\EFI\40HX\GEN2.CFG'
+        if (Test-Path -LiteralPath $g2c) {
+          try {
+            $H.Gen2Cfg = [IO.File]::ReadAllText($g2c).Trim()
+            $H.Gen2On = ($H.Gen2Cfg -match '(?i)CMP40HX_GEN2_V1\s*=\s*1')
+          } catch { }
+        }
+        $auc = Join-Path $esp '\EFI\40HX\AUDIO.CFG'
+        if (Test-Path -LiteralPath $auc) {
+          try {
+            $H.AudioCfg = [IO.File]::ReadAllText($auc).Trim()
+            $H.AudioOn = ($H.AudioCfg -match '(?i)CMP40HX_AUDIO_V1\s*=\s*1')
           } catch { }
         }
         # 旧 ReBAR 引导链会留下 bootwin1.efi；\EFI\40HX 下的未知文件也只提示，不静默删除。
@@ -2106,12 +2128,20 @@ function Show-Health {
   } elseif ($H.PcieMax -ge 0) {
     Ln ('  PCIe: 当前 Gen' + $H.PcieCur + ' x' + $H.LinkWidth + ' / 最大 Gen' + $H.PcieMax)
   }
-  $taskTgtTxt = ''
-  if ($H.TaskAction -match '(?i)-gen2-only') { $taskTgtTxt = 'Gen2-only' }
-  elseif ($H.TaskAction -match '(?i)-gen3\b') { $taskTgtTxt = 'Gen3' }
-  elseif ($H.Status.PcieTarget -gt 0) { $taskTgtTxt = 'target=' + $H.Status.PcieTarget }
-  else { $taskTgtTxt = '目标读不到' }
-  Ln ('  PCIe 登录任务: ' + $(if ($H.TaskRegistered) { '[OK] 已注册' } else { '[注意] 未注册' }) + '（' + $taskTgtTxt + '）   RMPcieLinkSpeed: ' + $H.RMPcie)
+  $pcieModeH = Get-PcieTargetMode $H
+  if ($pcieModeH -eq 'gen2') {
+    $taskTgtTxt = if ($H.TaskAction -match '(?i)-gen2-only') { 'Gen2-only' } else { '目标读不到' }
+    Ln ('  PCIe: Gen2 兼容特殊模式（GEN2.CFG=' + $(if ($H.Gen2On) { '1' } else { '0/缺失' }) + '，登录任务' + $(if ($H.TaskRegistered) { '[OK] 已注册' } else { '[注意] 未注册' }) + '（' + $taskTgtTxt + '））   RMPcieLinkSpeed: ' + $H.RMPcie)
+  } elseif ($pcieModeH -eq 'gen3') {
+    $legacyTxt = if ($H.TaskRegistered) { '检测到旧登录任务（' + $H.TaskAction + '）' } else { '无登录任务' }
+    $regTxt = if ($H.RMPcie) { [string]$H.RMPcie } else { '读不到' }
+    Ln ('  PCIe: Gen3 新机制（EFI 解锁能力；' + $legacyTxt + '；RMPcieLinkSpeed=' + $regTxt + '；自动升速依赖随包零售 RTX 2070 显示 profile' + $(if ($H.DisplayOn) { '，当前已启用显示' } else { '，当前未启用显示' }) + '）')
+    if ($H.TaskRegistered -or ($H.RMPcie -match '(?i)0x5')) { Ln '    注意：仍有旧 PCIe 策略残留（登录任务/0x5），运行 维护工具\恢复GEN2或GEN3.cmd 清理。' 'Yellow' }
+    if (-not $H.DisplayOn) { Ln '    提示：未启用显示输出时，Gen3 需登录后手动请求（维护工具\切换PCIe模式为GEN3.cmd）。' 'Yellow' }
+  } else {
+    Ln ('  PCIe 旧登录任务: ' + $(if ($H.TaskRegistered) { '已注册' } else { '未注册' }) + '   RMPcieLinkSpeed: ' + $H.RMPcie + '   GEN2.CFG: ' + $(if ($H.Gen2On) { '1' } else { '0/缺失' }))
+  }
+  Ln ('  音频输出: ' + $(if ($H.AudioOn) { '[OK] 已开启（AUDIO.CFG=1）' } else { '[注意] 未开启' }))
   if ($H.Status.Available) {
     $uTxt = if ($H.Unlocked -eq $true) { '[OK] unlocked=true' } elseif ($H.Unlocked -eq $false) { if ($H.DriverMissing) { '[注意] unlocked=false（NVIDIA 驱动没起来，SS0 读不到真实值；首次部署可继续，驱动就绪后再确认并收尾）' } else { '[注意] unlocked=false' } } else { '读不到' }
     Ln ('  算力解锁: ' + $uTxt + $(if ($H.Dp4a -ge 0) { '   dp4a=' + $H.Dp4a + ' TOPS / WMMA=' + $H.Wmma + ' TFLOPS' } else { '' }))
@@ -2156,9 +2186,9 @@ function Get-Verdict {
   $needGen = if ($pcieMode -eq 'gen3') { 3 } else { 2 }
   if ($H.PcieMax -ge $needGen) { [void]$parts.Add('PCIe 最大 Gen' + $H.PcieMax + $(if ($H.LinkWidth -gt 0) { ' x' + $H.LinkWidth } else { '' })) } elseif ($H.PcieMax -ge 1) { $ok = $false; [void]$parts.Add('PCIe 最大 Gen' + $H.PcieMax + '（未到 Gen' + $needGen + '）') } else { $ok = $false; [void]$parts.Add('PCIe 速率读不到') }
   if ($rebarOn) { [void]$parts.Add('ReBAR 8 GiB 已开') } elseif ($H.Bar1 -eq 64) { [void]$parts.Add('ReBAR 未开（BAR1 64 MiB，可选功能）') } elseif ($H.Bar1 -gt 0) { [void]$parts.Add('BAR1 ' + $H.Bar1 + ' MiB') } else { [void]$parts.Add('BAR1 读不到') }
-  if ($pcieMode -eq 'unknown') { $ok = $false; [void]$parts.Add('PCIe 模式读不到（任务动作/0x5 不一致）') }
-  elseif (Test-PciePolicy $H $pcieMode) { [void]$parts.Add('PCIe ' + $(if ($pcieMode -eq 'gen2') { 'Gen2-only' } else { 'Gen3' }) + ' 任务就绪') }
-  else { $ok = $false; [void]$parts.Add('PCIe ' + $(if ($pcieMode -eq 'gen2') { 'Gen2-only' } else { 'Gen3' }) + ' 策略不完整') }
+  if ($pcieMode -eq 'unknown') { $ok = $false; [void]$parts.Add('PCIe 模式读不到（未部署或任务动作/0x5 不一致）') }
+  elseif (Test-PciePolicy $H $pcieMode) { [void]$parts.Add('PCIe ' + $(if ($pcieMode -eq 'gen2') { 'Gen2 兼容模式就绪' } else { 'Gen3 新机制就绪（无登录任务/无 0x5）' })) }
+  else { $ok = $false; [void]$parts.Add('PCIe ' + $(if ($pcieMode -eq 'gen2') { 'Gen2 兼容模式不完整（GEN2.CFG/任务/0x5）' } else { 'Gen3 新机制有旧策略残留（GEN2.CFG/0x5）' })) }
   if ($H.DevOk -and $H.DevCode -and $H.DevCode -ne '0') { $ok = $false; [void]$parts.Add('设备状态码 ' + $H.DevCode) }
   if ($H.EspBad.Count -gt 0) { $ok = $false; [void]$parts.Add('ESP EFI 与包内 v3.2.1 不一致') }
   if (@($H.Blockers).Count -gt 0) { $ok = $false; [void]$parts.Add('体检阻塞 ' + @($H.Blockers).Count + ' 项') }
@@ -2201,7 +2231,7 @@ function Show-SetupHints {
   if ($H.Above4G.State -eq 'yes' -and $H.Bar1 -ne 8192) { [void]$nice.Add('（只在想开 ReBAR 8 GiB 时需要）BIOS 里除了 Above 4G Decoding，还要打开 Re-Size BAR Support（微星 Z370-A PRO 实测：只开 Above 4G 时 64 位 MMIO 窗口只有约 2 GiB，放不下 8 GiB BAR1，EFI 会回滚）；只想用算力+PCIe 可以忽略这条') }
   if ($H.Fw.MainViaBootmgrPath) { [void]$nice.Add('当前 BootOrder 第一项（Windows Boot Manager）的固件启动项路径指向 40HX EFI（BIOS 不认自定义启动项的 workaround）；Windows 更新/BCD 重置后需重新设置该路径') }
   else { [void]$nice.Add('装完第一次开机必须看到 40HX 跑码界面；没看到就检查：启动顺序里 40HX Unlock 第一、CSM 关、Fast Boot 关') }
-  [void]$nice.Add('PCIe 策略与登录任务在驱动就绪后的收尾阶段创建；收尾成功后，登录任务 40HX PCIe Gen3 Bring-up（历史任务名）才会按所选模式请求 Gen3，或 Gen2-only 只请求 Gen2')
+  [void]$nice.Add('新版 PCIe：Gen3 新机制无登录任务/无 0x5，自动升速依赖随包零售 RTX 2070 显示 profile；Gen2 兼容特殊模式（GEN2.CFG + Gen2 登录任务 + Gen2Win Rebind 重训）在收尾阶段配置')
   if ($must.Count -eq 0 -and $nice.Count -eq 0) { return }
   Ln ''
   Ln '---- 设置项体检（[必改] 先处理；[建议] 可按提示处理）----' 'Cyan'
@@ -2239,7 +2269,7 @@ function Get-Advice {
     return @{ Recommended = 'r'; Why = '设备状态码 = ' + $H.DevCode + ' → 先修设备/驱动；装好官方驱动后再次运行 一键解锁40HX.bat 自动收尾。' }
   }
   if ($H.IsSwapped -and -not $H.DriverMissing -and $H.EspBad.Count -eq 0) {
-    return @{ Recommended = '3'; Why = 'DEVID 已换 ID（' + $H.DevId + '，官方驱动）：运行 维护工具\恢复GEN2或GEN3.cmd 只修复 Windows 侧 PCIe（按当前模式：Gen3 或 Gen2-only），不重装 EFI/驱动；若当前是 Gen3 且遇到 0x40/蓝屏，启动时选原 Windows Boot Manager（不跑码；不要选 UEFI 设备项或 40HX Unlock）、进系统后运行 维护工具\切换PCIe模式为GEN2.cmd。' }
+    return @{ Recommended = '3'; Why = 'DEVID 已换 ID（' + $H.DevId + '，官方驱动）：运行 维护工具\恢复GEN2或GEN3.cmd 按当前模式清理/修复 Windows 侧 PCIe（Gen3 新机制或 Gen2 兼容特殊模式），不重装 EFI/驱动；若当前是 Gen3 且遇到 0x40/蓝屏，启动时选原 Windows Boot Manager（不跑码；不要选 UEFI 设备项或 40HX Unlock）、进系统后运行 维护工具\切换PCIe模式为GEN2.cmd。' }
   }
   if ($H.DevOk -and $H.DevCode -eq '28' -and -not $H.IsSwapped) {
     return @{ Recommended = 'r'; Why = '设备状态码 = 28（还没有匹配驱动）：首次部署可以继续；冷启动后安装 1F0B 魔改驱动，再次运行 一键解锁40HX.bat 完成 PCIe/显示收尾。' }
@@ -2271,14 +2301,6 @@ function Get-Advice {
 # ---------------------------------------------------------------------------
 # 安装 / 修复 / 撤销 / 卸载
 # ---------------------------------------------------------------------------
-function Undo-Gen3PolicyForGen2 {
-  param([string]$Exe, [string]$Mode, [string]$Reason)
-  if ($Mode -ne 'gen2') { return }
-  $off = Invoke-Vendor -Exe $Exe -Arguments @('-gen3-disable', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 300 -Tag '撤销Gen3策略'
-  if ($off.Code -eq 0) { Wr ('已移除 Gen3 任务和 RMPcieLinkSpeed=0x5（' + $Reason + '）') }
-  else { Bad ('撤销 Gen3 策略也失败（exit=' + $off.Code + '）；请运行 维护工具\切换PCIe模式为GEN2.cmd 或上游 -gen3-disable') }
-}
-
 function Invoke-Install {
   param($H, [string]$Pick)
   if ($H.DiskStyle -eq 'MBR') {
@@ -2295,8 +2317,7 @@ function Invoke-Install {
     return $false
   }
   if ($DryRun) {
-    $pcieDeferText = if ($script:PcieMode -eq 'gen2') { 'Gen2-only' } else { 'Gen3' }
-    Info ('[DryRun] 将执行 40HXInstaller.exe -y -defer-pcie -lang zh -efi '+ $script:EfiArg + '（首次部署不写 PCIe 策略/登录任务；装好驱动后的收尾阶段再配置 ' + $pcieDeferText + '）' + $(if (Test-RebarOption $Pick) { '，然后 -rebar -lang zh -efi ' + $script:EfiArg } else { '，然后 -norebar -lang zh -efi ' + $script:EfiArg }) + $(if (Test-DevidOption $Pick) { '，然后 -devid-swap -lang zh -efi ' + $script:EfiArg } else { '，然后 -nodevid-swap -lang zh -efi ' + $script:EfiArg }))
+    Info ('[DryRun] 将执行 40HXInstaller.exe -y -lang zh -efi '+ $script:EfiArg + '（上游新机制：不写 PCIe 策略/登录任务；' + $(if ($script:PcieMode -eq 'gen2') { 'Gen2 兼容特殊模式留到收尾阶段配置' } else { 'Gen3 走 EFI 解锁 + 随包零售 RTX 2070 显示 profile 自动升速' }) + '）' + $(if (Test-RebarOption $Pick) { '，然后 -rebar -lang zh -efi ' + $script:EfiArg } else { '，然后 -norebar -lang zh -efi ' + $script:EfiArg }) + $(if (Test-DevidOption $Pick) { '，然后 -devid-swap -lang zh -efi ' + $script:EfiArg } else { '，然后 -nodevid-swap -lang zh -efi ' + $script:EfiArg }) + $(if ($script:AudioWanted) { '，然后 -audio -lang zh -efi ' + $script:EfiArg } else { '，然后 -noaudio -lang zh -efi ' + $script:EfiArg }))
     if ($H.DisplayOn -or $H.DisplayManaged) { Info '[DryRun] 显示输出已启用或检测到上游显示备份：实际执行时会先调用 -display-disable，再写入 DEVID 策略' }
     Info ('[DryRun] 将把工具复制到 ' + $script:StableDir + '，并清理旧 Gen2 ReBAR 启动项/任务')
     return $true
@@ -2312,11 +2333,11 @@ function Invoke-Install {
   [void](Ensure-FastStartupOff)
 
   $inst = $script:StableInstaller
-  $r = Invoke-Vendor -Exe $inst -Arguments @('-y', '-defer-pcie', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec $MainTimeoutSec -Tag '安装'
+  $r = Invoke-Vendor -Exe $inst -Arguments @('-y', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec $MainTimeoutSec -Tag '安装'
   if ($r.StartFailed -and (Test-Path -LiteralPath $script:InstallerSrc)) {
     Wr '稳定副本无法启动（Access is denied？）→ 改用包内 payload\gen3\40HXInstaller.exe 重试'
     $inst = $script:InstallerSrc
-    $r = Invoke-Vendor -Exe $inst -Arguments @('-y', '-defer-pcie', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec $MainTimeoutSec -Tag '安装(源包)'
+    $r = Invoke-Vendor -Exe $inst -Arguments @('-y', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec $MainTimeoutSec -Tag '安装(源包)'
   }
   $pcieLabel = if ($script:PcieMode -eq 'gen2') { 'Gen2-only' } else { 'Gen3' }
   if ($r.Code -ne 0) {
@@ -2328,7 +2349,7 @@ function Invoke-Install {
     }
     return $false
   }
-  Ok 'v3.2.1 安装器已完成 EFI 基础部署（PCIe 策略/登录任务延后到收尾）'
+  Ok 'v3.2.1 安装器已完成 EFI 基础部署（PCIe 新机制；Gen2 兼容模式留到收尾）'
   if (Test-RebarOption $Pick) {
     $rr = Invoke-Vendor -Exe $inst -Arguments @('-rebar', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 600 -Tag 'ReBAR'
     if ($rr.Code -ne 0) { Bad ('启用 ReBAR 失败（exit=' + $rr.Code + '）'); return $false }
@@ -2337,6 +2358,11 @@ function Invoke-Install {
     $rr = Invoke-Vendor -Exe $inst -Arguments @('-norebar', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 600 -Tag '关闭ReBAR'
     if ($rr.Code -ne 0) { Bad ('关闭 ReBAR 失败（exit=' + $rr.Code + '）；无法确认 ReBAR 已关，未完成'); return $false }
     Ok '已关闭 ReBAR（BAR1 保持原生 64 MiB）'
+  }
+  if ($script:PcieMode -eq 'gen3') {
+    $g2off = Invoke-Vendor -Exe $inst -Arguments @('-gen2-disable', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 300 -Tag '清理Gen2兼容'
+    if ($g2off.Code -ne 0) { Bad ('清理 Gen2 兼容策略失败（exit=' + $g2off.Code + '）；无法确认已回到 Gen3 新机制'); return $false }
+    Ok '已清理 Gen2 兼容模式（GEN2.CFG/登录任务）；本次采用 Gen3 新机制'
   }
 
   $entryOk = Repair-BootChain -Tag 'deploy'
@@ -2372,11 +2398,16 @@ function Invoke-Install {
     if ($rd.Code -ne 0) { Bad ('关闭 DEVID 换 ID 失败（exit=' + $rd.Code + '）；原生 1F0B 模式未完成'); return $false }
     Ok 'DEVID 换 ID 已关闭（DEVID.CFG=0；保持/回到原生 1F0B）'
   }
+  if (-not (Invoke-AudioApply)) { return $false }
   $finalChainOk = Repair-BootChain -Tag 'deploy-post'
   if (-not $finalChainOk) { Bad '部署末尾启动链回读/修复失败（见上面）'; return $false }
   if (-not (Ensure-MainEntryFirst)) { Bad '部署末尾启动链核对失败'; return $false }
+  if ($script:PcieMode -eq 'gen2') {
+    Info 'Gen2 兼容特殊模式：在冷启动前写回 GEN2.CFG、Gen2 登录任务和 Gen2Win Rebind 重训任务'
+    if (-not (Set-Gen2CompatPolicy)) { Bad '部署末尾写入 Gen2 兼容策略失败；本次未完成，修正后重新部署'; return $false }
+  }
   $modeLabel = if (Test-DevidOption $Pick) { '官方驱动 DEVID 换 ID' } else { '原生 1F0B' }
-  Add-Ran ('算力 + ' + $(if (Test-RebarOption $Pick) { 'ReBAR 8 GiB' } else { '不启用 ReBAR' }) + ' + ' + $modeLabel + '（PCIe ' + $pcieLabel + ' 策略待收尾）')
+  Add-Ran ('算力 + ' + $(if (Test-RebarOption $Pick) { 'ReBAR 8 GiB' } else { '不启用 ReBAR' }) + ' + ' + $modeLabel + ' + 音频' + $(if ($script:AudioWanted) { '开启' } else { '关闭' }) + '（PCIe ' + $pcieLabel + ' 策略待收尾）')
   return $true
 }
 
@@ -2388,6 +2419,38 @@ function Invoke-Gen2CompatScript {
   $rc = $LASTEXITCODE
   if ($out) { $out | ForEach-Object { Ln ([string]$_) 'Gray' } }
   if ($rc -ne 0) { Wr ('Gen2 兼容任务 ' + $Action + ' 失败（exit=' + $rc + '）'); return $false }
+  return $true
+}
+
+function Set-Gen2CompatPolicy {
+  # 写入 GEN2.CFG、Gen2 登录任务和 Gen2Win Rebind 重训任务，并核对策略无 0x5。
+  # 部署末尾与收尾修复共用；冷启动前必须有 GEN2.CFG，避免 Gen2 用户先按 Gen3 路径启动一次。
+  $inst = $script:StableInstaller
+  if (-not (Test-Path -LiteralPath $inst -PathType Leaf)) { $inst = $script:InstallerSrc }
+  $r = Invoke-Vendor -Exe $inst -Arguments @('-gen2-enable', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 600 -Tag 'Gen2兼容策略'
+  if ($r.StartFailed -and (Test-Path -LiteralPath $script:InstallerSrc)) {
+    Wr '稳定副本无法启动 → 改用包内 40HXInstaller.exe 重试'
+    $inst = $script:InstallerSrc
+    $r = Invoke-Vendor -Exe $inst -Arguments @('-gen2-enable', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 600 -Tag 'Gen2兼容策略(源包)'
+  }
+  $script:Gen2InstallerUsed = $inst
+  if ($r.Code -ne 0) { Bad ('启用 Gen2 兼容策略失败（exit=' + $r.Code + '）'); return $false }
+  $regNow = (Get-RegState).RMPcie
+  if ($regNow -match '(?i)0x5') { Bad ('RMPcieLinkSpeed 当前为 ' + $regNow + '（Gen2 兼容模式必须清除 0x5）'); return $false }
+  $taskActNow = ''
+  $taskNow = $false
+  try {
+    $taskObj = Get-ScheduledTask -TaskName $script:TaskName -ErrorAction SilentlyContinue
+    if ($taskObj) { $taskNow = $true; $taskActNow = ((@($taskObj.Actions) | ForEach-Object { [string]$_.Execute + ' ' + [string]$_.Arguments }) -join ' ') }
+  } catch { }
+  if (-not $taskNow) { Bad 'Gen2 登录任务仍未注册'; return $false }
+  if ($taskActNow -notmatch '(?i)-gen2-only') { Bad ('PCIe 登录任务动作不是 Gen2-only: ' + $taskActNow); return $false }
+  Ok 'GEN2.CFG=1 + Gen2 登录任务已就绪（无 0x5）'
+  if (-not (Invoke-Gen2CompatScript 'Install')) { Bad 'Gen2 兼容重训任务安装失败'; return $false }
+  $bind = $null
+  try { $bind = Get-ScheduledTask -TaskName 'Gen2Win Rebind' -ErrorAction SilentlyContinue } catch { }
+  if (-not $bind) { Bad 'Gen2Win Rebind 重训任务未注册'; return $false }
+  Ok 'Gen2 兼容重训任务已安装并确认（Gen2Win Rebind，登录后约 30 秒运行）'
   return $true
 }
 
@@ -2407,10 +2470,7 @@ function Invoke-NvapiPcieTrain {
 function Invoke-RepairPcie {
   param($H, [string]$Mode = 'gen3')
   if ($Mode -notin @('gen2','gen3')) { Bad ('未知 PCIe 模式: ' + $Mode); return $false }
-  $label = if ($Mode -eq 'gen2') { 'Gen2-only' } else { 'Gen3' }
-  $enableFlag = if ($Mode -eq 'gen2') { '-gen2-enable' } else { '-gen3-enable' }
-  $reqFlag = if ($Mode -eq 'gen2') { '-gen2-only' } else { '-gen3' }
-  $wantAction = if ($Mode -eq 'gen2') { '(?i)-gen2-only' } else { '(?i)-gen3(\s|$)' }
+  $label = if ($Mode -eq 'gen2') { 'Gen2 兼容模式' } else { 'Gen3 新机制' }
   if ($H.DiskStyle -eq 'MBR') {
     Bad ('系统盘是 MBR' + $H.DiskLabel + '：本方案要求 GPT + UEFI，不能只修 Windows 侧 PCIe（-Force 也不会绕过）→ 先用 维护工具\MBR转GPT.cmd 转 GPT')
     return $false
@@ -2426,77 +2486,59 @@ function Invoke-RepairPcie {
   }
   if (-not $H.Fw.Available) { Bad ('无法读取固件启动项，不能只修 PCIe: ' + $H.Fw.Error); return $false }
   if (-not $H.Fw.Main) {
-    Bad '没有 40HX Unlock 启动项：PCIe 策略必须先由 v3 EFI 解锁，请先运行 一键解锁40HX.bat 重新部署 v3.2.1'
+    Bad '没有 40HX Unlock 启动项：PCIe 解锁必须先由 v3 EFI 执行，请先运行 一键解锁40HX.bat 重新部署 v3.2.1'
     return $false
   }
   if ($DryRun) {
-    Info ('[DryRun] 将执行 40HXInstaller.exe ' + $enableFlag + ' -lang zh -efi ' + $script:EfiArg + '，再执行 ' + $reqFlag + ' -silent -efi ' + $script:EfiArg)
+    if ($Mode -eq 'gen2') { Info ('[DryRun] 将执行 40HXInstaller.exe -gen2-enable -lang zh -efi ' + $script:EfiArg + '（写 GEN2.CFG=1 + Gen2 登录任务），并安装 Gen2Win Rebind 重训任务') }
+    else { Info ('[DryRun] 将执行 -gen3-disable / -gen2-disable 清理旧 PCIe 策略（任务/0x5/GEN2.CFG），并移除 Gen2Win Rebind 重训任务；不写新任务') }
     return $true
   }
   if (-not (Install-StableTools)) { return $false }
   $inst = $script:StableInstaller
-  $r = Invoke-Vendor -Exe $inst -Arguments @($enableFlag, '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 600 -Tag ($label + '策略')
-  if ($r.StartFailed -and (Test-Path -LiteralPath $script:InstallerSrc)) {
-    Wr '稳定副本无法启动 → 改用包内 40HXInstaller.exe 重试'
-    $inst = $script:InstallerSrc
-    $r = Invoke-Vendor -Exe $inst -Arguments @($enableFlag, '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 600 -Tag ($label + '策略(源包)')
-  }
-  if ($r.Code -ne 0) {
-    Bad ('启用 ' + $label + ' 策略失败（exit=' + $r.Code + '）')
-    if ($Mode -eq 'gen2') {
-      $off = Invoke-Vendor -Exe $inst -Arguments @('-gen3-disable', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 300 -Tag '撤销Gen3策略'
-      if ($off.Code -eq 0) { Wr '已移除 Gen3 任务和 RMPcieLinkSpeed=0x5，避免下次登录强上 Gen3' }
-      else { Wr ('撤销 Gen3 策略也失败（exit=' + $off.Code + '）；请运行 维护工具\切换PCIe模式为GEN2.cmd 重试') }
-    }
-    return $false
-  }
-  $st = Get-VendorStatus
-  $taskNow = $st.TaskRegistered
-  if ($null -eq $taskNow) { try { $taskNow = [bool](Get-ScheduledTask -TaskName $script:TaskName -ErrorAction SilentlyContinue) } catch { } }
-  $regNow = $st.Reg
-  if (-not $regNow) { $regNow = (Get-RegState).RMPcie }
-  $taskActNow = ''
-  try {
-    $taskObj = Get-ScheduledTask -TaskName $script:TaskName -ErrorAction SilentlyContinue
-    if ($taskObj) { $taskActNow = ((@($taskObj.Actions) | ForEach-Object { [string]$_.Execute + ' ' + [string]$_.Arguments }) -join ' ') }
-  } catch { }
-  if (-not $taskNow) { Bad ('PCIe ' + $label + ' 登录任务仍未注册'); Undo-Gen3PolicyForGen2 $inst $Mode '任务未注册'; return $false }
-  if ($taskActNow -notmatch $wantAction) { Bad ('PCIe 登录任务动作不是 ' + $label + ': ' + $taskActNow); Undo-Gen3PolicyForGen2 $inst $Mode '任务动作不一致'; return $false }
   if ($Mode -eq 'gen2') {
-    if ($regNow -match '(?i)0x5') { Bad ('RMPcieLinkSpeed 当前为 ' + $regNow + '（Gen2-only 必须清除 0x5）'); Undo-Gen3PolicyForGen2 $inst $Mode '0x5 仍存在'; return $false }
-    Ok ('PCIe Gen2-only 登录任务已就绪（RMPcieLinkSpeed 已清除/非 0x5，当前 ' + $regNow + '）')
-  } else {
-    if ($regNow -notmatch '(?i)0x5') { Bad ('RMPcieLinkSpeed 当前为 ' + $regNow + '（Gen3 期望 0x5）'); return $false }
-    Ok 'RMPcieLinkSpeed=0x5 + PCIe Gen3 登录任务已就绪'
-  }
-  if ($Mode -eq 'gen2') {
-    if (-not (Invoke-Gen2CompatScript 'Install')) { Bad 'Gen2 兼容重训任务安装失败'; return $false }
-    Ok 'Gen2 兼容重训任务已安装（登录后约 30 秒运行）'
-  } else {
-    if (-not (Invoke-Gen2CompatScript 'Remove')) { Bad '移除旧 Gen2 兼容重训任务失败'; return $false }
-    Ok '旧 Gen2 兼容重训任务已移除'
-  }
-  $r2 = Invoke-Vendor -Exe $inst -Arguments @($reqFlag, '-silent', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 300 -Tag ('立即' + $label)
-  if ($r2.Code -eq 0) {
-    if ($Mode -eq 'gen2') { Ok '本次开机已请求 Gen2（只请求到 Gen2，不请求 Gen3）' }
-    else { Ok '本次开机已请求 Gen3' }
-  } else {
-    if ($Mode -eq 'gen2') { Wr ('本次开机暂时没请求到 Gen2（exit=' + $r2.Code + '）；下次冷启动/登录后任务会重试；不要改用 -gen3 重试') }
-    else { Wr ('本次开机暂时没切到 Gen3（exit=' + $r2.Code + '）；下次冷启动/登录后任务会重试') }
-    $nvRc = Invoke-NvapiPcieTrain -Mode $Mode
-    if ($nvRc -eq 0) {
-      Ok ('安装器请求未成功，已由 NVAPI 先进入 P8 补训：' + $label + ' 请求成功（不改策略/任务）')
-    } elseif ($nvRc -eq 5) {
-      Ok ('安装器请求未成功，但链路已是 ' + $label + '（NVAPI 只读确认，无需补训；不改策略/任务）')
-    } elseif ($nvRc -eq 3) {
-      Wr 'PCIe 请求已暂停：先彻底断电，再按 排查指引.md 清除暂停记录后重试；本次未再发速率请求'
-    } elseif ($nvRc -eq 4) {
-      Wr '另一个 PCIe 训练/操作正在运行，本次未重复请求；等它结束后看状态检查结果'
+    if (-not (Set-Gen2CompatPolicy)) { return $false }
+    if ($script:Gen2InstallerUsed) { $inst = $script:Gen2InstallerUsed }
+    $r2 = Invoke-Vendor -Exe $inst -Arguments @('-gen2-only', '-silent', '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 300 -Tag '立即Gen2'
+    if ($r2.Code -eq 0) {
+      Ok '本次开机已请求 Gen2（只请求到 Gen2，不请求 Gen3）'
     } else {
-      Wr ('NVAPI P8 补训也未成功（exit=' + $nvRc + '）；保留上面的提示，登录任务仍会按原方式重试')
+      Wr ('本次开机暂时没请求到 Gen2（exit=' + $r2.Code + '）；下次冷启动/登录后任务会重试；不要改用 -gen3 重试')
+      $nvRc = Invoke-NvapiPcieTrain -Mode $Mode
+      if ($nvRc -eq 0) {
+        Ok '安装器请求未成功，已由 NVAPI 先进入 P8 补训：Gen2 请求成功（不改策略/任务）'
+      } elseif ($nvRc -eq 5) {
+        Ok '安装器请求未成功，但链路已是 Gen2（NVAPI 只读确认，无需补训；不改策略/任务）'
+      } elseif ($nvRc -eq 3) {
+        Wr 'PCIe 请求已暂停：先彻底断电，再按 排查指引.md 清除暂停记录后重试；本次未再发速率请求'
+      } elseif ($nvRc -eq 4) {
+        Wr '另一个 PCIe 训练/操作正在运行，本次未重复请求；等它结束后看状态检查结果'
+      } else {
+        Wr ('NVAPI P8 补训也未成功（exit=' + $nvRc + '）；保留上面的提示，登录任务仍会按原方式重试')
+      }
     }
+    Add-Ran '只修复 PCIe（Gen2 兼容模式）的 Windows 侧设置'
+    return $true
   }
-  Add-Ran ('只修复 PCIe（' + $label + '）的 Windows 侧设置')
+  $cleanups = @(
+    @('-gen3-disable', '清理旧Gen3策略'),
+    @('-gen2-disable', '清理Gen2兼容')
+  )
+  foreach ($cu in $cleanups) {
+    $flag = $cu[0]; $tag = $cu[1]
+    $c = Invoke-Vendor -Exe $inst -Arguments @($flag, '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 300 -Tag $tag
+    if ($c.StartFailed -and (Test-Path -LiteralPath $script:InstallerSrc)) {
+      $inst = $script:InstallerSrc
+      $c = Invoke-Vendor -Exe $inst -Arguments @($flag, '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 300 -Tag ($tag + '(源包)')
+    }
+    if ($c.Code -ne 0) { Bad ($tag + ' 失败（exit=' + $c.Code + '）'); return $false }
+  }
+  if (-not (Invoke-Gen2CompatScript 'Remove')) { Bad '移除 Gen2 兼容重训任务失败'; return $false }
+  Ok 'PCIe Gen3 新机制已就绪：无登录任务、无 RMPcieLinkSpeed=0x5、无 GEN2.CFG'
+  if (-not $H.DisplayOn -and -not $script:DisplayWanted) {
+    Wr '自动 Gen3 依赖随包零售 RTX 2070 显示 profile（当前未启用显示输出）：EFI 仍解锁 Gen3 能力；需要 Gen3 时请启用显示或登录后手动请求'
+  }
+  Add-Ran '只修复 PCIe（Gen3 新机制）的 Windows 侧设置'
   return $true
 }
 
@@ -2644,7 +2686,7 @@ function Save-UnlockState {
 }
 
 function Save-DeployState {
-  param([string]$R, [bool]$Rebar, [bool]$Want, [string]$Phase, $H, [string]$SwitchedAtBoot = '', [string]$PrevRoute = '', [string]$Profile = 'standard')
+  param([string]$R, [bool]$Rebar, [bool]$Want, [string]$Phase, $H, [string]$SwitchedAtBoot = '', [string]$PrevRoute = '', [string]$Profile = 'rtx2070', [bool]$Audio = $false)
   return (Save-UnlockState @{
     version = 1
     route = $R
@@ -2652,6 +2694,7 @@ function Save-DeployState {
     pcieMode = $script:PcieMode
     displayWanted = $Want
     displayProfile = $Profile
+    audio = $Audio
     phase = $Phase
     devId = [string]$H.DevId
     bootTime = [string]$H.BootTime
@@ -2822,7 +2865,7 @@ function Test-DeployPostCheck {
     $ok = $false
   }
   if ($leftAuto.Count -gt 0) { Bad ('安装后验证失败：旧自研任务/启动项仍未清干净（' + $leftAuto.Count + ' 项）'); $ok = $false }
-  if ($ok) { Ok '安装后验证通过：ESP EFI、DEVID/ReBAR 与启动顺序均符合预期；PCIe 策略/登录任务留到驱动就绪后的收尾阶段' }
+  if ($ok) { Ok '安装后验证通过：ESP EFI、DEVID/ReBAR 与启动顺序均符合预期；音频/显示/PCIe 兼容模式留到驱动就绪后的收尾阶段' }
   return $ok
 }
 
@@ -2835,6 +2878,23 @@ function Convert-RouteChoiceToPick {
     if ($rebar) { return '2' } else { return '5' }
   }
   return ''
+}
+
+function Get-DisplayProfileLabel {
+  param([string]$Profile)
+  if ($Profile -eq 'dpplus') { return '旧版 V19 J1 DP++（被动转接头）' }
+  if ($Profile -eq 'standard') { return '旧版 V19（回退）' }
+  if ($Profile -eq 'rtx2070') { return '随包零售 RTX 2070 profile' }
+  return '旧版 V19（state 未记录）'
+}
+
+function Get-ExplicitDisplayProfile {
+  # 显式 -Choice 部署路径不做显示器探测；同路线且启用显示时沿用旧 state 的 DP++ profile。
+  param([string]$Route, [string]$DisplayArg, $State)
+  if ($DisplayArg -ne 'yes') { return 'rtx2070' }
+  if ($State -and [string]$State.route -eq $Route -and [string]$State.displayProfile -in @('standard','dpplus','rtx2070')) { return [string]$State.displayProfile }
+  if ($State -and [string]$State.route -eq $Route -and $State.displayWanted -eq $true) { return 'standard' }
+  return 'rtx2070'
 }
 
 function Get-MonitorAdapterPnpId {
@@ -2936,18 +2996,19 @@ function Get-HostDisplayLink {
 }
 
 function Get-J1DisplayProfile {
-  # 返回 'standard' 或 'dpplus'。只有当前主板链路不是 DP 时才问用户一次。
+  # 返回 'rtx2070'（默认零售 profile，原生支持 J1 DP++）或 'dpplus'（旧版 V19 J1 DP++ 回退）。
+  # 只有当前主板链路不是 DP 时才问用户一次。
   # 原理：DP++ 被动转接头让 DP 口以 HDMI 信号工作，Windows 通常把它报告为 HDMI/DVI，
-  # 因此“报告 DP”可按标准 V19 处理；但驱动也可能误报，保留切换脚本纠正。
+  # 因此“报告 DP”可按随包零售 RTX 2070 profile 处理；但驱动也可能误报，保留切换脚本纠正。
   param($Link)
   $scopeText = if ($Link -and [string]$Link.Source -eq 'non-40hx') { '（仅统计非 40HX 显示器）' }
     elseif ($Link -and [string]$Link.Source -eq 'partial') { '（有显示器无法识别所属显示卡，按全部活动链路初判）' }
     else { '' }
   if ($Link -and $Link.Note) { Say ('  ' + $Link.Note) 'Gray' }
   if ($Link -and $Link.IsDpOnly) {
-    Say ('  检测到当前显示链路为 ' + $Link.Label + $scopeText + '：按标准 V19 处理（DP 直连 / 有源转换器）') 'Gray'
-    Say '  如果之后 40HX 接显示器无画面，运行 维护工具\切换DP接口有源或无源模式.cmd 切到 J1 DP++。' 'Gray'
-    return 'standard'
+    Say ('  检测到当前显示链路为 ' + $Link.Label + $scopeText + '：按随包零售 RTX 2070 profile 处理（DP 直连 / 有源转换器 / J5）') 'Gray'
+    Say '  如果之后 40HX 接显示器无画面，运行 维护工具\切换DP接口有源或无源模式.cmd 切到旧版 J1 DP++ 或重新写入零售 profile。' 'Gray'
+    return 'rtx2070'
   }
   $why = if ($Link -and $Link.Detected) {
     $hasDp = (@($Link.Types | Where-Object { $_ -eq 'DP' }).Count -gt 0)
@@ -2956,19 +3017,19 @@ function Get-J1DisplayProfile {
   Ln ''
   Say ($why + '。物理上可能是显示卡/主板的 HDMI 直连，也可能是 DP 口经无源 DP→HDMI 转接头；Windows 分不清，需确认一次：') 'White'
   if ($scopeText) { Ln ('  ' + $scopeText) 'Gray' }
-  Ln '  之后把显示器接到 40HX 的 J1 时，用哪种接法？' 'White'
-  Ln '    1 = 无源/被动式 DP→HDMI 转接头或线（无芯片；通常无 USB 供电）→ J1 DP++' 'Gray'
-  Ln '    2 = DP 直连 / 有源（带芯片）转换器 / J5 / 不确定 → 标准 V19（默认）' 'Gray'
+  Ln '  之后把显示器接到 40HX 的 J1 时，用哪种显示 profile？' 'White'
+  Ln '    1 = 旧版 V19 J1 DP++（仅回退/兼容；不自动 Gen3）' 'Gray'
+  Ln '    2 = 随包零售 RTX 2070 profile（推荐；原生 J1 DP++ / J5 / 自动 Gen3；默认）' 'Gray'
   for ($try = 1; $try -le 3; $try++) {
-    $ans = Read-Host '  输入 1 或 2（直接回车 = 2 标准 V19）'
-    if ([string]::IsNullOrWhiteSpace($ans)) { return 'standard' }
+    $ans = Read-Host '  输入 1 或 2（直接回车 = 2 随包零售 RTX 2070 profile）'
+    if ([string]::IsNullOrWhiteSpace($ans)) { return 'rtx2070' }
     $a = $ans.Trim()
     if ($a -eq '1') { return 'dpplus' }
-    if ($a -eq '2') { return 'standard' }
+    if ($a -eq '2') { return 'rtx2070' }
     Wr ('只认 1 或 2（收到: ' + $ans + '）')
   }
-  Info '连续 3 次未选择：按标准 V19 处理；如之后无画面可用 维护工具\切换DP接口有源或无源模式.cmd 切换'
-  return 'standard'
+  Info '连续 3 次未选择：按随包零售 RTX 2070 profile 处理；如之后无画面可用 维护工具\切换DP接口有源或无源模式.cmd 切换'
+  return 'rtx2070'
 }
 
 function Test-UnlockTuiAvailable {
@@ -3143,7 +3204,7 @@ function Get-UnlockTuiDetectionLines {
   $lines = @()
   if ($Link -and $Link.IsDpOnly) {
     $lines += ('检测：当前显示链路为 DP' + $scope)
-    $lines += '自动按标准 V19；J1 无源转接头项无需勾选。'
+    $lines += '自动按随包零售 RTX 2070 profile；J1 无源转接头项无需勾选。'
     return $lines
   }
   if ($Link -and $Link.Detected) {
@@ -3156,7 +3217,7 @@ function Get-UnlockTuiDetectionLines {
     $lines += '检测：没读到当前活动显示器接口。'
   }
   if ($DisplaySelected) {
-    $lines += '如 J1 用无源 DP→HDMI 转接头，请勾选下一项；否则保持标准 V19。'
+    $lines += '默认使用随包零售 RTX 2070 profile（已原生支持 J1 无源 DP→HDMI）；下一项仅在需要旧版 V19 J1 DP++ 回退时勾选。'
   } else {
     $lines += '勾选“显示输出”后可选择 J1 接法。'
   }
@@ -3166,11 +3227,11 @@ function Get-UnlockTuiDetectionLines {
 function Get-UnlockTuiSummary {
   param($State, $Link)
   $isDp = [bool]($Link -and $Link.IsDpOnly)
-  $pcie = if ($State.Gen3) { 'Gen3（快）' } else { 'Gen2（更稳）' }
+  $pcie = if ($State.Gen3) { 'Gen3（新机制）' } else { 'Gen2 兼容（特殊模式）' }
   $rebar = if ($State.Rebar) { '开启' } else { '关闭' }
   $display = '关闭'
   if ($State.Display) {
-    if ($isDp -or -not $State.DpPlus) { $display = '开启（标准 V19）' } else { $display = '开启（J1 DP++/被动转接头）' }
+    if ($isDp -or -not $State.DpPlus) { $display = '开启（随包零售 RTX 2070 profile）' } else { $display = '开启（旧版 V19 J1 DP++/被动转接头）' }
   }
   return ('已选：' + $pcie + ' · 显存窗口（ReBAR）' + $rebar + ' · 显示输出' + $display)
 }
@@ -3195,14 +3256,19 @@ function Show-UnlockOptionsTuiScreen {
     $colors[$Focus] = 'Cyan'
   }
   if (-not $canDp) { $colors[3] = 'DarkGray' }
-  $lines += @{ Text = ('  ' + $marks[0] + ' [' + $(if ($State.Gen3) { 'x' } else { ' ' }) + '] PCIe 高速 Gen3（不勾 = Gen2-only，更稳）'); Color = $colors[0] }
+  $lines += @{ Text = ('  ' + $marks[0] + ' [' + $(if ($State.Gen3) { 'x' } else { ' ' }) + '] PCIe 高速 Gen3（新机制；自动升速需启用显示输出）'); Color = $colors[0] }
   $lines += @{ Text = ('  ' + $marks[1] + ' [' + $(if ($State.Rebar) { 'x' } else { ' ' }) + '] 显存窗口 ReBAR 8 GiB'); Color = $colors[1] }
   $lines += @{ Text = ('  ' + $marks[2] + ' [' + $(if ($State.Display) { 'x' } else { ' ' }) + '] 显示输出 DP / DVI（收尾时启用；会关闭 GSP）'); Color = $colors[2] }
   foreach ($line in @(Get-UnlockTuiDetectionLines -Link $Link -DisplaySelected ([bool]$State.Display))) {
     $lines += @{ Text = ('    ' + [string]$line); Color = 'DarkGray' }
   }
   $dpMark = if ($canDp -and $Focus -eq 3) { '>' } else { ' ' }
-  $lines += @{ Text = ('  ' + $dpMark + ' [' + $(if ($canDp -and $State.DpPlus) { 'x' } else { ' ' }) + '] J1 用无源 DP→HDMI 转接头（J1 DP++；不勾 = 标准 V19）'); Color = $colors[3] }
+  $lines += @{ Text = ('  ' + $dpMark + ' [' + $(if ($canDp -and $State.DpPlus) { 'x' } else { ' ' }) + '] 旧版 V19 J1 DP++（仅回退；默认零售 profile 已原生支持无源转接头）'); Color = $colors[3] }
+  if (-not $State.Gen3) {
+    $lines += @{ Text = '    不勾选 = Gen2 兼容特殊模式（开机预埋 + Windows 重训；较慢）。'; Color = 'DarkGray' }
+  } elseif (-not $State.Display) {
+    $lines += @{ Text = '    提示：新版自动 Gen3 依赖显示输出（随包零售 RTX 2070 profile）；不勾显示时 EFI 仍解锁能力，登录后可手动请求 Gen3。'; Color = 'Yellow' }
+  }
   $lines += @{ Text = ''; Color = 'Gray' }
   $lines += @{ Text = ('  ' + (Get-UnlockTuiSummary -State $State -Link $Link)); Color = 'White' }
   $lines += @{ Text = ''; Color = 'Gray' }
@@ -3218,7 +3284,7 @@ function Show-UnlockConfirmTuiScreen {
     @{ Text = '第 2/2 步 · 确认开始'; Color = 'White' },
     @{ Text = ''; Color = 'Gray' },
     @{ Text = ('  ' + $Summary); Color = 'White' },
-    @{ Text = '  确认后将写入 EFI/DEVID/ReBAR 基础配置；随后按提示冷启动、装驱动，再次运行入口完成收尾（PCIe 策略/显示）。'; Color = 'DarkGray' },
+    @{ Text = '  确认后将写入 EFI/DEVID/ReBAR 基础配置；随后按提示冷启动、装驱动，再次运行入口完成收尾（音频/显示/PCIe 兼容模式）。'; Color = 'DarkGray' },
     @{ Text = ''; Color = 'Gray' },
     @{ Text = ('  ' + $(if ($Focus -eq 0) { '>' } else { ' ' }) + ' 开始解锁'); Color = $(if ($Focus -eq 0) { 'Cyan' } else { 'White' }) },
     @{ Text = ('  ' + $(if ($Focus -eq 1) { '>' } else { ' ' }) + ' 返回上一步'); Color = $(if ($Focus -eq 1) { 'Cyan' } else { 'White' }) },
@@ -3280,7 +3346,7 @@ function Read-UnlockChoiceTui {
             'Escape' { break confirmLoop }
             'Enter' {
               if ($confirmFocus -eq 0) {
-                $displayProfile = 'standard'
+                $displayProfile = 'rtx2070'
                 if ($state.Display -and -not $isDp -and $state.DpPlus) { $displayProfile = 'dpplus' }
                 return @{ Gen3 = [bool]$state.Gen3; Rebar = [bool]$state.Rebar; Display = [bool]$state.Display; Profile = $displayProfile }
               }
@@ -3288,7 +3354,7 @@ function Read-UnlockChoiceTui {
             }
             'Spacebar' {
               if ($confirmFocus -eq 0) {
-                $displayProfile = 'standard'
+                $displayProfile = 'rtx2070'
                 if ($state.Display -and -not $isDp -and $state.DpPlus) { $displayProfile = 'dpplus' }
                 return @{ Gen3 = [bool]$state.Gen3; Rebar = [bool]$state.Rebar; Display = [bool]$state.Display; Profile = $displayProfile }
               }
@@ -3326,16 +3392,39 @@ function Invoke-DisplayEnable {
   if ($DryRun) {
     $a += '-DryRun'
   } elseif ($Yes) {
-    $rom = Join-Path $script:Here '显示覆盖-V19.rom'
-    if (Test-Path -LiteralPath $rom -PathType Leaf) { $a += @('-VbiosPath', $rom) }
+    if ($script:DisplayProfile -in @('standard','dpplus')) {
+      $rom = Join-Path $script:Here '显示覆盖-V19.rom'
+      if (Test-Path -LiteralPath $rom -PathType Leaf) { $a += @('-VbiosPath', $rom) }
+    }
     $a += '-NoPrompt'
   }
-  if ($script:DisplayProfile -eq 'dpplus') { $a += @('-Profile', 'dpplus') }
+  $a += @('-Profile', [string]$script:DisplayProfile)
   Info ('调用显示输出收尾: ' + $ds)
   & $psExe @a
   $code = [int]$LASTEXITCODE
   if ($code -ne 0) { Bad ('显示输出收尾失败（exit=' + $code + '）；修正后再次运行本入口会自动重试收尾'); return $false }
-  Ok '显示输出收尾完成（V19 + DISPLAY.CFG + 关闭 GSP）'
+  Ok ('显示输出收尾完成（' + (Get-DisplayProfileLabel $script:DisplayProfile) + ' + DISPLAY.CFG + 关闭 GSP）')
+  return $true
+}
+
+function Invoke-AudioApply {
+  $flag = if ($script:AudioWanted) { '-audio' } else { '-noaudio' }
+  if ($DryRun) {
+    Info ('[DryRun] 将执行 40HXInstaller.exe ' + $flag + ' -lang zh -efi ' + $script:EfiArg + '（写入/清除 AUDIO.CFG 音频输出策略）')
+    return $true
+  }
+  $inst = $script:InstallerSrc
+  if (-not (Test-Path -LiteralPath $inst -PathType Leaf)) { $inst = $script:StableInstaller }
+  $r = Invoke-Vendor -Exe $inst -Arguments @($flag, '-lang', 'zh', '-efi', $script:EfiArg) -TimeoutSec 300 -Tag '音频输出'
+  if ($r.Code -ne 0) {
+    Bad ('音频输出设置失败（exit=' + $r.Code + '）；修正后再次运行本入口会自动重试')
+    return $false
+  }
+  if ($script:AudioWanted) {
+    Ok '音频输出已启用（AUDIO.CFG=1；下次通过 40HX Unlock 启动后生效，HDMI/DP 出声还需要显示输出开启）'
+  } else {
+    Ok '音频输出未启用（AUDIO.CFG=0）'
+  }
   return $true
 }
 
@@ -3344,12 +3433,15 @@ function Invoke-RouteFinish {
   Ln ''
   Ln ('== 自动收尾：' + (Get-RouteLabel $R) + ' ==') 'Cyan'
   Ln ''
-  $pcieLabel = if ($script:PcieMode -eq 'gen2') { 'Gen2-only' } else { 'Gen3' }
-  Ln ('---- 收尾 1/2：PCIe ' + $pcieLabel + ' 修复 ----') 'Cyan'
+  $pcieLabel = if ($script:PcieMode -eq 'gen2') { 'Gen2 兼容模式' } else { 'Gen3 新机制' }
+  Ln ('---- 收尾 1/3：PCIe ' + $pcieLabel + ' ----') 'Cyan'
   if (-not (Invoke-RepairPcie $H $script:PcieMode)) { return $false }
+  Ln ''
+  Ln '---- 收尾 2/3：音频输出 ----' 'Cyan'
+  if (-not (Invoke-AudioApply)) { return $false }
   $want = ($script:UnlockState -and [string]$script:UnlockState.route -eq $R -and $script:UnlockState.displayWanted -eq $true)
   Ln ''
-  Ln '---- 收尾 2/2：显示输出 ----' 'Cyan'
+  Ln '---- 收尾 3/3：显示输出 ----' 'Cyan'
   if ($want) {
     $script:DisplayWanted = $true
     return (Invoke-DisplayEnable $H)
@@ -3365,12 +3457,12 @@ function Show-RouteStatus {
   Ln ''
   Ln ('当前路线：' + (Get-RouteLabel $R)) 'Cyan'
   if ($Phase -ne 'done' -and $State -and $State.displayWanted -eq $true) {
-    Ln ('显示输出：启用' + $(if ([string]$State.displayProfile -eq 'dpplus') { '（J1 DP++/被动转接头）' } else { '（标准 V19）' })) 'Gray'
+    Ln ('显示输出：启用（' + (Get-DisplayProfileLabel ([string]$State.displayProfile)) + '）') 'Gray'
   }
   if ($Phase -eq 'wait-coldboot') {
     if ($State -and [string]$State.phase -eq 'finish-done') {
       Ln '收尾已完成，但还没冷启动生效：请【完全关机】再开机（不是重启），然后再次运行本入口。'
-      Ln '下一次启动后 PCIe 策略/显示等更改生效；再运行会进入只读确认。'
+      Ln '下一次启动后音频/显示/PCIe 兼容模式等更改生效；再运行会进入只读确认。'
     } else {
       Ln '部署已完成，但还没冷启动生效：请【完全关机】再开机（不是重启），然后再次运行本入口。'
       if ($R -eq 'official') { Ln '冷启动后 40HX 会变成 1F06/1F07；安装官方 NVIDIA 驱动后再次运行本入口。' }
@@ -3387,7 +3479,7 @@ function Show-RouteStatus {
     }
   } elseif ($Phase -eq 'done') {
     Ln '本入口已完成过收尾（状态文件记录）；本次只读确认，不再改 EFI/驱动/显示。'
-    $stateProfile = if ($State -and [string]$State.displayProfile -eq 'dpplus') { '（J1 DP++）' } else { '' }
+    $stateProfile = if ($State -and $State.displayWanted -eq $true) { '（' + (Get-DisplayProfileLabel ([string]$State.displayProfile)) + '）' } else { '' }
     Ln ('显示选择: ' + $(if ($State -and $State.displayWanted -eq $true) { '启用' + $stateProfile } else { '未启用' }) + '；DISPLAY.CFG: ' + $(if ($H.DisplayOn) { '已启用' } else { '未启用' }))
     Ln '需要重做显示：运行 维护工具\重新启用或补做显示输出.cmd（会关闭 GSP）；关闭显示：维护工具\关闭显示输出.cmd；只修 PCIe：维护工具\恢复GEN2或GEN3.cmd。'
     Ln '要改变 ReBAR 设置或重新部署：先运行 维护工具\一键卸载.cmd，完全关机后再运行 一键解锁40HX.bat。'
@@ -3440,8 +3532,8 @@ function Show-UnlockDeployResult {
   $tasks = @()
   $warn = $false
   $tasks += @{ Status = 'ok'; Text = '写引导 + 算力 + 光追 + 开核' }
-  $pcie = if ($script:PcieMode -eq 'gen2') { 'Gen2-only（更稳）' } else { 'Gen3（快）' }
-  $tasks += @{ Status = 'info'; Text = ('PCIe 策略：' + $pcie + '（装好驱动后收尾时配置）') }
+  $pcie = if ($script:PcieMode -eq 'gen2') { 'Gen2 兼容特殊模式' } else { 'Gen3 新机制（自动升速依赖随包零售 RTX 2070 显示 profile）' }
+  $tasks += @{ Status = 'info'; Text = ('PCIe：' + $pcie + '（收尾时配置）') }
   if ($RebarSelected) { $tasks += @{ Status = 'ok'; Text = '显存窗口 ReBAR 8 GiB' } }
   if ($Route -eq 'official') {
     $tasks += @{ Status = 'ok'; Text = '官方驱动 DEVID 换 ID' }
@@ -3465,8 +3557,8 @@ function Show-UnlockDeployResult {
     $warn = $true
     $tasks += @{ Status = 'warn'; Text = 'ReBAR 已按 FORCE 继续'; Detail = ('前提未完全确认：' + [string]$script:ReBarForceReason) }
   }
-  $displayLabel = if ($script:DisplayProfile -eq 'dpplus') { 'J1 DP++/被动转接头' } else { '标准 V19' }
-  $finishNote = '（收尾时配置 PCIe 策略' + $(if ($script:DisplayWanted) { ' + 启用显示：' + $displayLabel } else { '' }) + '）'
+  $displayLabel = Get-DisplayProfileLabel $script:DisplayProfile
+  $finishNote = '（收尾时应用音频默认开启/PCIe 兼容模式' + $(if ($script:DisplayWanted) { ' + 启用显示：' + $displayLabel } else { '' }) + '）'
   $actions = @()
   $actions += '完全关机再开机（不是重启；最好断电 10 秒）'
   if ($Route -eq 'official') {
@@ -3489,10 +3581,11 @@ function Show-UnlockDeployResult {
 function Show-UnlockFinishResult {
   param([string]$Route)
   $tasks = @()
-  $pcie = if ($script:PcieMode -eq 'gen2') { 'Gen2-only（更稳）' } else { 'Gen3（快）' }
-  $tasks += @{ Status = 'ok'; Text = ('PCIe 修复：' + $pcie) }
+  $pcie = if ($script:PcieMode -eq 'gen2') { 'Gen2 兼容特殊模式' } else { 'Gen3 新机制' }
+  $tasks += @{ Status = 'ok'; Text = ('PCIe 处理：' + $pcie) }
+  $tasks += @{ Status = 'ok'; Text = ('音频输出：' + $(if ($script:AudioWanted) { '开启（默认）' } else { '关闭' })) }
   if ($script:DisplayWanted) {
-    $displayLabel = if ($script:DisplayProfile -eq 'dpplus') { 'J1 DP++/被动转接头' } else { '标准 V19' }
+    $displayLabel = Get-DisplayProfileLabel $script:DisplayProfile
     $tasks += @{ Status = 'ok'; Text = ('显示输出启用：' + $displayLabel + '（GSP 已关闭）') }
   }
   $tasks += @{ Status = 'ok'; Text = '收尾状态已保存' }
@@ -3525,14 +3618,14 @@ function Show-RouteNextSteps {
       }
       Ln '  3. 官方驱动装好（状态码 0、设备名正常）后，再次双击本入口。'
     }
-    Ln '  再次运行本入口会自动收尾（PCIe 策略 + 按首次选择启用显示）；不需要另外找收尾脚本。'
-    $dpNote = if ($script:DisplayProfile -eq 'dpplus') { '；J1 DP++/被动转接头' } else { '' }
+    Ln '  再次运行本入口会自动收尾（音频默认开 + 按首次选择启用显示 + PCIe 兼容模式）；不需要另外找收尾脚本。'
+    $dpNote = if ($script:DisplayProfile -eq 'rtx2070') { '' } else { '；' + (Get-DisplayProfileLabel $script:DisplayProfile) }
     Ln ('  首次显示输出选择：' + $(if ($script:DisplayWanted) { '启用（收尾时生效；启用时会关闭 GSP）' + $dpNote } else { '不启用' }))
     Ln '  回滚/卸载：维护工具\一键卸载.cmd；只修 PCIe：维护工具\恢复GEN2或GEN3.cmd'
   } elseif ($Stage -eq 'finish') {
     Ln '  1. 必须【完全关机】再开机（不是重启）；登录后等待约 15 秒。'
     Ln '  2. 双击 解锁状态检查.bat 确认结果。'
-    if ($script:DisplayWanted) { Ln ('  3. 显示输出已启用' + $(if ($script:DisplayProfile -eq 'dpplus') { '（J1 DP++/被动转接头）' } else { '（标准 V19）' }) + '（会关闭 GSP）；需要关闭运行 维护工具\关闭显示输出.cmd。') }
+    if ($script:DisplayWanted) { Ln ('  3. 显示输出已启用（' + (Get-DisplayProfileLabel $script:DisplayProfile) + '，会关闭 GSP）；需要关闭运行 维护工具\关闭显示输出.cmd。') }
     else { Ln '  3. 显示输出未启用；以后需要 DP/DVI 输出时运行 维护工具\重新启用或补做显示输出.cmd。' }
     Ln '  ReBAR 只在首次部署时写入，本次收尾不改 ReBAR。'
   }
@@ -3547,7 +3640,7 @@ function Write-RouteNextFile {
     if ($Stage -eq 'deploy') {
       $lines += ('CMP 40HX 首次部署完成 —— ' + (Get-RouteLabel $R) + '（' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + '）')
       $lines += ''
-      $lines += '★ 必须【完全关机】再开机（不是重启）：算力解锁和 DEVID 在开机 EFI 阶段生效；PCIe 策略与显示在收尾后生效。'
+      $lines += '★ 必须【完全关机】再开机（不是重启）：算力解锁和 DEVID 在开机 EFI 阶段生效；音频/显示/PCIe 兼容模式在收尾后生效。'
       $lines += '做法：开始菜单→关机，最好拔电 10 秒再开机。'
       $lines += ''
       if ($R -eq 'official') {
@@ -3557,12 +3650,12 @@ function Write-RouteNextFile {
           if ($script:DriverRemovalPending) { $lines += '   （驱动卸载已提交，可能需下次开机完成；若开机后仍能看到 40HX 的驱动，请用 DDU 兜底）' }
           elseif (-not $script:DriverRemovalNoop) { $lines += '   （部署末尾已自动卸载本机 NVIDIA 显示驱动，不重启；不需要 DDU）' }
         }
-        $lines += '2. 官方驱动装好（状态码 0、设备名正常）后，再次双击本入口：会自动收尾（PCIe 策略 + 按首次选择启用显示）。'
+        $lines += '2. 官方驱动装好（状态码 0、设备名正常）后，再次双击本入口：会自动收尾（音频默认开 + 按首次选择启用显示 + PCIe 兼容模式）。'
       } else {
         $lines += '1. 冷启动后安装/确认 1F0B 魔改驱动。'
-        $lines += '2. 进入 Windows 等待约 15 秒后，再次双击本入口：会自动收尾（PCIe 策略 + 按首次选择启用显示）。'
+        $lines += '2. 进入 Windows 等待约 15 秒后，再次双击本入口：会自动收尾（音频默认开 + 按首次选择启用显示 + PCIe 兼容模式）。'
       }
-      $dpNoteFile = if ($script:DisplayProfile -eq 'dpplus') { '；J1 DP++/被动转接头' } else { '' }
+      $dpNoteFile = if ($script:DisplayProfile -eq 'rtx2070') { '' } else { '；' + (Get-DisplayProfileLabel $script:DisplayProfile) }
       $lines += ('3. 首次显示输出选择：' + $(if ($script:DisplayWanted) { '启用（收尾时写入，启用时会关闭 GSP）' + $dpNoteFile } else { '不启用' }))
       $lines += '4. 回滚/卸载：维护工具\一键卸载.cmd；只修 PCIe：维护工具\恢复GEN2或GEN3.cmd'
     } else {
@@ -3570,7 +3663,7 @@ function Write-RouteNextFile {
       $lines += ''
       $lines += '★ 必须【完全关机】再开机（不是重启）；登录后等待约 15 秒。'
       $lines += '然后双击 解锁状态检查.bat 确认结果。'
-      $finishProfile = if ($script:DisplayProfile -eq 'dpplus') { '；J1 DP++/被动转接头' } else { '；标准 V19' }
+      $finishProfile = '；' + (Get-DisplayProfileLabel $script:DisplayProfile)
       $lines += ('显示输出：' + $(if ($script:DisplayWanted) { '已启用（会关闭 GSP）' + $finishProfile + '；关闭显示用 维护工具\关闭显示输出.cmd' } else { '未启用；需要时运行 维护工具\重新启用或补做显示输出.cmd' }))
       $lines += 'ReBAR 只在首次部署时写入，本次收尾未改 ReBAR。'
     }
@@ -3734,11 +3827,15 @@ if ($Route -ne 'auto') {
       if (-not $DryRun) { Info '收尾前已清理旧自研任务/启动项' }
     }
     $script:DisplayWanted = $false
-    $script:DisplayProfile = 'standard'
+    $script:DisplayProfile = 'rtx2070'
     if ($script:UnlockState -and [string]$script:UnlockState.route -eq $Route -and $script:UnlockState.displayWanted -eq $true) {
       $script:DisplayWanted = $true
-      if ([string]$script:UnlockState.displayProfile -eq 'dpplus') { $script:DisplayProfile = 'dpplus' }
+      if ([string]$script:UnlockState.displayProfile -in @('standard','dpplus','rtx2070')) { $script:DisplayProfile = [string]$script:UnlockState.displayProfile }
+      elseif ([string]::IsNullOrWhiteSpace([string]$script:UnlockState.displayProfile)) { $script:DisplayProfile = 'standard' }
     }
+    $script:AudioWanted = $true
+    if ($script:UnlockState -and [string]$script:UnlockState.route -eq $Route -and $script:UnlockState.audio -eq $false) { $script:AudioWanted = $false }
+    if ($Audio -eq 'yes') { $script:AudioWanted = $true } elseif ($Audio -eq 'no') { $script:AudioWanted = $false }
     if (-not (Invoke-RouteFinish $H $Route)) {
       Set-Rc 1 'finish-failed'
       exit 1
@@ -3752,6 +3849,7 @@ if ($Route -ne 'auto') {
         displayWanted = [bool]$script:DisplayWanted
         displayEnabled = [bool]$script:DisplayWanted
         displayProfile = [string]$script:DisplayProfile
+        audio = [bool]$script:AudioWanted
         phase = 'finish-done'
         devId = $H.DevId
         bootTime = [string]$H.BootTime
@@ -3786,7 +3884,7 @@ if ($Route -ne 'auto') {
   }
 
   if ($Choice -notin @('1','2','3','4','menu')) {
-    Bad ('本入口的高级参数只接受 -Choice 1-4（1 = Gen3+ReBAR，2 = Gen3，3 = Gen2-only+ReBAR，4 = Gen2-only），收到: ' + $Choice)
+    Bad ('本入口的高级参数只接受 -Choice 1-4（1 = Gen3 新机制+ReBAR，2 = Gen3 新机制，3 = Gen2 兼容+ReBAR，4 = Gen2 兼容），收到: ' + $Choice)
     Set-Rc 2 'bad-choice'
     exit 2
   }
@@ -3836,15 +3934,15 @@ if ($Route -ne 'auto') {
         $script:DisplayWanted = $selDisplay
         $displayPreset = $true
         if ($selDisplay) {
-          $script:DisplayProfile = if ([string]$tuiResult.Profile -eq 'dpplus') { 'dpplus' } else { 'standard' }
+          $script:DisplayProfile = if ([string]$tuiResult.Profile -eq 'dpplus') { 'dpplus' } else { 'rtx2070' }
           $tuiScope = if ($tuiLink -and [string]$tuiLink.Source -eq 'non-40hx') { '（仅统计非 40HX 显示器）' }
             elseif ($tuiLink -and [string]$tuiLink.Source -eq 'partial') { '（部分显示器无法识别所属显示卡）' }
             else { '' }
           if ($tuiLink -and $tuiLink.Note) { Info $tuiLink.Note }
           if ($tuiLink -and -not $tuiLink.Detected -and $tuiLink.Error) { Info ('显示接口检测失败：' + [string]$tuiLink.Error) }
-          Info ('显示链路初判：' + $(if ($tuiLink -and $tuiLink.Detected) { [string]$tuiLink.Label } else { '未检测到' }) + $tuiScope + ' → J1 显示 profile：' + $(if ($script:DisplayProfile -eq 'dpplus') { 'J1 DP++（被动式 DP→HDMI 转接头）' } else { '标准 V19（DP 直连 / 有源转换器 / J5）' }))
+          Info ('显示链路初判：' + $(if ($tuiLink -and $tuiLink.Detected) { [string]$tuiLink.Label } else { '未检测到' }) + $tuiScope + ' → 显示 profile：' + (Get-DisplayProfileLabel $script:DisplayProfile))
         } else {
-          $script:DisplayProfile = 'standard'
+          $script:DisplayProfile = 'rtx2070'
         }
         $tuiConfirmed = $true
       } else {
@@ -3881,26 +3979,31 @@ if ($Route -ne 'auto') {
       if ($selDisplay -and $Display -ne 'no') {
         $hostLink = Get-HostDisplayLink
         $script:DisplayProfile = Get-J1DisplayProfile $hostLink
-        Info ('J1 显示 profile：' + $(if ($script:DisplayProfile -eq 'dpplus') { 'J1 DP++（被动式 DP→HDMI 转接头）' } else { '标准 V19（DP 直连 / 有源转换器 / J5）' }))
+        Info ('显示 profile：' + (Get-DisplayProfileLabel $script:DisplayProfile))
       }
       }
     }
   } else {
     $routeChoiceNo = $Choice
+    $script:DisplayProfile = Get-ExplicitDisplayProfile $Route $Display $script:UnlockState
   }
   $script:PcieMode = if ($routeChoiceNo -in @('3','4')) { 'gen2' } else { 'gen3' }
+  if ($Audio -eq 'no') { $script:AudioWanted = $false }
+  elseif ($Audio -eq 'yes') { $script:AudioWanted = $true }
+  else { $script:AudioWanted = -not ($script:UnlockState -and $script:UnlockState.audio -eq $false) }
   $pick = Convert-RouteChoiceToPick $Route $routeChoiceNo
   if (-not $pick) { Bad ('无法识别选项: ' + $routeChoiceNo); Set-Rc 2 'bad-choice'; exit 2 }
   $Choice = $pick
   if (-not $tuiConfirmed) {
     Ln ''
     Ln ('第 2/2 步 · 确认开始（' + $routeTitle + '）') 'White'
-    $selSummary = '已选：' + $(if ($script:PcieMode -eq 'gen2') { 'Gen2（更稳）' } else { 'Gen3（快）' }) + ' · 显存窗口（ReBAR）' + $(if (Test-RebarOption $Choice) { '开启' } else { '关闭' })
+    $selSummary = '已选：' + $(if ($script:PcieMode -eq 'gen2') { 'Gen2 兼容（特殊模式）' } else { 'Gen3（新机制）' }) + ' · 显存窗口（ReBAR）' + $(if (Test-RebarOption $Choice) { '开启' } else { '关闭' })
+    $selSummary += ' · 音频输出' + $(if ($script:AudioWanted) { '开启（默认）' } else { '关闭' })
     if ($displayPreset) {
       $shownDisplay = $script:DisplayWanted
       if ($Display -eq 'yes') { $shownDisplay = $true }
       elseif ($Display -eq 'no') { $shownDisplay = $false }
-      $profileNote = if ($script:DisplayProfile -eq 'dpplus') { '（J1 DP++/被动转接头）' } else { '（标准 V19）' }
+      $profileNote = '（' + (Get-DisplayProfileLabel $script:DisplayProfile) + '）'
       $selSummary += ' · 显示输出' + $(if ($shownDisplay) { '开启' + $profileNote } else { '关闭' })
     }
     Ln $selSummary 'Gray'
@@ -4076,6 +4179,10 @@ if ($script:ActiveRoute -ne 'auto') {
   }
 }
 
+if ($script:ActiveRoute -ne 'auto' -and $script:PcieMode -eq 'gen3' -and -not $script:DisplayWanted) {
+  Wr '提示：新版 PCIe 自动 Gen3 依赖显示输出（随包零售 RTX 2070 profile）；当前未勾选显示输出 → EFI 仍解锁 Gen3 能力，但自动升速不会生效，登录后可手动请求 Gen3'
+}
+
 if ($script:ActiveRoute -ne 'auto') {
   # 放在所有路线/显示确认之后：用户在前面任何一步取消都不会先禁用第三方项。
   $hardBlock = ($H.DiskStyle -eq 'MBR') -or (-not $H.InstallerOk) -or (-not $H.CustomEfiOk)
@@ -4110,7 +4217,7 @@ if ($Force) {
 
 # 先落盘 phase=deploying 再调用安装器：安装中途失败时，下次运行会重新部署而不是被当成已部署直接收尾。
 if ($script:ActiveRoute -ne 'auto' -and -not $DryRun -and (Test-InstallOption $Choice)) {
-  $preSaved = Save-DeployState $script:ActiveRoute (Test-RebarOption $Choice) ([bool]$script:DisplayWanted) 'deploying' $H ([string]$script:SwitchedAtBootForSave) ([string]$script:PrevRouteForSave) ([string]$script:DisplayProfile)
+  $preSaved = Save-DeployState $script:ActiveRoute (Test-RebarOption $Choice) ([bool]$script:DisplayWanted) 'deploying' $H ([string]$script:SwitchedAtBootForSave) ([string]$script:PrevRouteForSave) ([string]$script:DisplayProfile) ([bool]$script:AudioWanted)
   if (-not $preSaved) {
     Bad '无法写入部署状态（state\unlock-state.json）；为避免下次误判已部署，本次不执行安装。请确认包目录可写后重试。'
     Set-Rc 1 'state-write-failed'
@@ -4126,7 +4233,7 @@ Ln ''
 if ($script:ActiveRoute -ne 'auto') {
   Ln ('== 开始执行：' + (Get-RouteLabel $script:ActiveRoute) + '，ReBAR ' + $(if (Test-RebarOption $Choice) { '开启' } else { '关闭' }) + ' ==') 'Cyan'
 } else {
-  Ln ('== 开始执行：' + $(if ($script:PcieMode -eq 'gen2') { 'Gen2（更稳）' } else { 'Gen3（快）' }) + '，显存窗口（ReBAR）' + $(if (Test-RebarOption $Choice) { '开启' } else { '关闭' }) + ' ==') 'Cyan'
+  Ln ('== 开始执行：' + $(if ($script:PcieMode -eq 'gen2') { 'Gen2 兼容（特殊模式）' } else { 'Gen3（新机制）' }) + '，显存窗口（ReBAR）' + $(if (Test-RebarOption $Choice) { '开启' } else { '关闭' }) + ' ==') 'Cyan'
 }
 $fail = $false
 if (Test-InstallOption $Choice) {
@@ -4139,7 +4246,7 @@ if (Test-InstallOption $Choice) {
         Set-Rc 1 'verify-failed'
         exit 1
       }
-      $saved = Save-DeployState $script:ActiveRoute (Test-RebarOption $Choice) ([bool]$script:DisplayWanted) 'deployed' $H ([string]$script:SwitchedAtBootForSave) ([string]$script:PrevRouteForSave) ([string]$script:DisplayProfile)
+      $saved = Save-DeployState $script:ActiveRoute (Test-RebarOption $Choice) ([bool]$script:DisplayWanted) 'deployed' $H ([string]$script:SwitchedAtBootForSave) ([string]$script:PrevRouteForSave) ([string]$script:DisplayProfile) ([bool]$script:AudioWanted)
       if (-not $saved) {
         Bad '安装已完成，但部署状态写入失败；本次按失败退出，下一次运行会重新部署（不会跳过检查直接收尾）。请确认包目录可写后重试。'
         Set-Rc 1 'state-write-failed'
@@ -4169,7 +4276,7 @@ if (Test-InstallOption $Choice) {
     exit 0
   }
   elseif (-not $DryRun) {
-    $installText = '算力 + PCIe ' + $(if ($script:PcieMode -eq 'gen2') { 'Gen2-only' } else { 'Gen3' }) + $(if (Test-RebarOption $Choice) { ' + ReBAR 8 GiB' } else { '（不启用 ReBAR）' }) + $(if (Test-DevidOption $Choice) { ' + 官方驱动 DEVID 换 ID（待装官方驱动）' } else { ' + 原生 1F0B' })
+    $installText = '算力 + PCIe ' + $(if ($script:PcieMode -eq 'gen2') { 'Gen2 兼容特殊模式' } else { 'Gen3 新机制' }) + $(if (Test-RebarOption $Choice) { ' + ReBAR 8 GiB' } else { '（不启用 ReBAR）' }) + $(if (Test-DevidOption $Choice) { ' + 官方驱动 DEVID 换 ID（待装官方驱动）' } else { ' + 原生 1F0B' })
     Write-NextStepsFile $Choice $installText $H
   }
 } elseif ($Choice -eq '3') {
@@ -4178,7 +4285,7 @@ if (Test-InstallOption $Choice) {
   if ($repairMode -eq 'unknown') { Bad '读不到当前 PCIe 模式：请先重新部署或运行 维护工具\切换PCIe模式为GEN2.cmd'; $fail = $true }
   elseif (-not (Invoke-RepairPcie $H $repairMode)) { $fail = $true }
   elseif (-not $DryRun) {
-    Write-NextStepsFile '3' ('只修复 PCIe（' + $(if ($repairMode -eq 'gen2') { 'Gen2-only' } else { 'Gen3' }) + '）Windows 设置（算力/ReBAR 未改）') $H
+    Write-NextStepsFile '3' ('只处理 PCIe（' + $(if ($repairMode -eq 'gen2') { 'Gen2 兼容特殊模式' } else { 'Gen3 新机制' }) + '）Windows 设置（算力/ReBAR 未改）') $H
   }
 }
 

@@ -11,8 +11,8 @@ import (
 
 func TestDPPlusImagePairs(t *testing.T) {
 	pairs := map[string]string{
-		v19SHA256:        "8664544fdca8c0f7212a1a8a8cbef1bbb3e93b5a46b99ae410ea3ca595e6e4d9",
-		v19Issue51SHA256: "468425115652b02dbedd3ffeee053b74351da4e2fd4f9ec3e709f058946e2ad7",
+		v19SHA256:        "aee65592da858180d19ccbdfe5b6ab2672aaa7ae2090b5ed2ee0effa1ecce786",
+		v19Issue51SHA256: "17c460a8de793f6363b4fdf3f66688384f94cfea84555e3bc8c80596b7d32a3d",
 	}
 	for base, plus := range pairs {
 		if got, ok := baseV19(plus); got != base || !ok || knownV19(plus) {

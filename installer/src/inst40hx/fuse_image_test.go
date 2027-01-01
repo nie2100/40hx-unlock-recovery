@@ -18,7 +18,7 @@ func TestEmbeddedRustEfiSupportsFuseStage(t *testing.T) {
 		t.Fatal("ZERO and ambiguous image markers must be rejected")
 	}
 	if !gen2PolicySupported(data) {
-		t.Fatal("embedded EFI must support Gen2.CFG compatibility policy")
+		t.Fatal("embedded EFI must support GEN2.CFG compatibility policy")
 	}
 	if fuseStageSupported([]byte("not an EFI image")) {
 		t.Fatal("arbitrary bytes must not pass fuseStageSupported")

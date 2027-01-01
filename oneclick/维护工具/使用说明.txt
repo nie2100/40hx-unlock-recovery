@@ -5,12 +5,13 @@
 所有工具都会自己申请管理员权限；每个工具做完后，按屏幕提示决定是否要完全关机再开机。
 
 一键卸载.cmd                  卸载当前解锁。换路线、重装或回退前使用；卸载后完全关机再开机。
-恢复GEN2或GEN3.cmd            只修当前 PCIe 模式（Gen3 或 Gen2-only），不切换模式。
-切换PCIe模式为GEN2.cmd        Gen3 蓝屏/掉卡时降到 Gen2-only；写 GEN2.CFG 并安装旧 Gen2 重训任务（WinRing0/inpout）。
-切换PCIe模式为GEN3.cmd        从 Gen2-only 切回 Gen3；移除 GEN2.CFG/旧重训任务；需输入 GEN3 确认。
-重新启用或补做显示输出.cmd    重新启用/补做显示输出（V19；会关闭 GSP）。
+升级解锁脚本.cmd              换新包覆盖升级并保留旧设置（同路线；不卸载 NVIDIA 驱动/EFI/服务）。开始前显示器接核显或备用输出（不要接 40HX），收尾后再接回；运行后输入 UPGRADE 确认；旧 state 找不到会自动识别当前系统已部署的设置（无需旧包）；保留路线、ReBAR、Gen3/Gen2、显示输出（含 DP++）、音频；完成后完全关机再开机，再运行 一键解锁40HX.bat 收尾。换路线仍需一键卸载。
+恢复GEN2或GEN3.cmd            按当前 PCIe 模式清理/修复（Gen3 新机制或 Gen2 兼容特殊模式），不切换模式。
+切换PCIe模式为GEN2.cmd        Gen3 蓝屏/掉卡时切到 Gen2 兼容特殊模式；写 GEN2.CFG、Gen2 登录任务并安装旧 Gen2 重训任务（WinRing0/inpout）。
+切换PCIe模式为GEN3.cmd        切回 Gen3 新机制；清理 GEN2.CFG/登录任务/旧 0x5 策略并移除旧重训任务，不写新任务；需输入 GEN3 确认。自动 Gen3 需显示输出（随包零售 RTX 2070 profile）。
+重新启用或补做显示输出.cmd    重新启用/补做显示输出（默认随包零售 RTX 2070 profile；旧版 V19 回退；会关闭 GSP）。
 关闭显示输出.cmd              关闭显示输出（会恢复 GSP/HDCP）。
-切换DP接口有源或无源模式.cmd  J1 接无源 DP→HDMI 转接头时，在标准 V19 与 J1 DP++ 之间切换（会关闭 GSP）。
+切换DP接口有源或无源模式.cmd  选 1 随包零售 RTX 2070 profile（默认，原生支持 J1 无源 DP→HDMI）、2 旧版 V19 J1 DP++（回退）、3 旧版 V19（回退）；会关闭 GSP。
 收集EFI日志.cmd               出问题时收集 ESP/EFI 日志，发给作者排查。
 MBR转GPT.cmd                  系统盘是 MBR 时转 GPT；先备份并暂停 BitLocker，转换后进 BIOS 关 CSM。
-生成显示VBIOS.cmd             用原版 40HX VBIOS 生成 V19；一般不用手动运行。
+生成显示VBIOS.cmd             用原版 40HX VBIOS 生成旧版 V19 回退镜像；默认显示使用随包零售 Option ROM，不需要运行。

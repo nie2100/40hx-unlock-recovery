@@ -15,15 +15,23 @@ import (
 )
 
 const (
-	Backup           = "CMP40HXDisplayBackupV1"
-	Policy           = "DISPLAY.CFG"
-	Enabled          = "CMP40HX_DISPLAY_V1=1\n"
-	Disabled         = "CMP40HX_DISPLAY_V1=0\n"
-	V19Size          = 327168
-	v19SHA256        = "dfe7ed94af32ba160c79ca43cbbfd66d9cb77dbb5741d1772b27299b0f838e84"
-	v19Issue51SHA256 = "b295b4acd7bfca82d3da5f86e55f896d4733e609009b1d0aa371d856c5355aec"
-	stockID          = "PCI\\VEN_10DE&DEV_1F0B"
-	boardID          = stockID + "&SUBSYS_88041043"
+	Backup            = "CMP40HXDisplayBackupV1"
+	Policy            = "DISPLAY.CFG"
+	Enabled           = "CMP40HX_DISPLAY_V1=1\n"
+	Disabled          = "CMP40HX_DISPLAY_V1=0\n"
+	V19Size           = 327168
+	RTX2070Size       = 328192
+	MaxVbiosSize      = RTX2070Size
+	v19SHA256         = "81b9af9d0d860b66f79e5df75854c1108fdf2ee7aac9b23f48e3feadc4146871"
+	v19Issue51SHA256  = "50e310d56d1f249a03dba95efca9d975a204f565e93be4a88ac7c0c221fcbd16"
+	// Legacy V19 images (before the LPWR_PCIE automatic-Gen3 edit) are kept
+	// only so existing display backups can still be inspected and restored.
+	v19LegacySHA256        = "dfe7ed94af32ba160c79ca43cbbfd66d9cb77dbb5741d1772b27299b0f838e84"
+	v19LegacyIssue51SHA256 = "b295b4acd7bfca82d3da5f86e55f896d4733e609009b1d0aa371d856c5355aec"
+	rtx2070FullSHA256 = "ad8495fd3b7589627e8a16d4308381ef3f9b045314cf6e2007db419ec1e24e3b"
+	rtx2070SHA256     = "a8285770f7596da6aa0aa517580e2ed4a563fa44024852f6d24dbe468741ca8a"
+	stockID           = "PCI\\VEN_10DE&DEV_1F0B"
+	boardID           = stockID + "&SUBSYS_88041043"
 )
 
 func IsStock(id string) bool {
@@ -48,12 +56,31 @@ func imageDigest(image []byte) string {
 	return fmt.Sprintf("%x", sha256.Sum256(image))
 }
 
+func rtx2070ImageDigest(image []byte) string {
+	if len(image) != RTX2070Size {
+		return ""
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(image))
+}
+
 func knownV19(digest string) bool {
-	return digest == v19SHA256 || digest == v19Issue51SHA256
+	return digest == v19SHA256 || digest == v19Issue51SHA256 ||
+		digest == v19LegacySHA256 || digest == v19LegacyIssue51SHA256
+}
+
+// Legacy DP++ pairs are accepted for restore/rollback only.
+var legacyDPPlusByV19 = map[string]string{
+	v19LegacySHA256:        "8664544fdca8c0f7212a1a8a8cbef1bbb3e93b5a46b99ae410ea3ca595e6e4d9",
+	v19LegacyIssue51SHA256: "468425115652b02dbedd3ffeee053b74351da4e2fd4f9ec3e709f058946e2ad7",
 }
 
 func ValidImage(image []byte) bool {
-	return knownV19(imageDigest(image))
+	digest := imageDigest(image)
+	return digest == v19SHA256 || digest == v19Issue51SHA256
+}
+
+func ValidRTX2070Image(image []byte) bool {
+	return rtx2070ImageDigest(image) == rtx2070SHA256
 }
 
 // The backup identifies the base V19, including when the standalone DP++
@@ -63,6 +90,11 @@ func baseV19(digest string) (base string, plus bool) {
 		return digest, false
 	}
 	for v19, dpPlus := range dpPlusByV19 {
+		if digest == dpPlus {
+			return v19, true
+		}
+	}
+	for v19, dpPlus := range legacyDPPlusByV19 {
 		if digest == dpPlus {
 			return v19, true
 		}
@@ -79,23 +111,39 @@ var (
 
 // The software image and the driver's GSP policy are independent.
 const (
-	V19       Mode = 0
-	V19GSP    Mode = 1
-	DPPlus    Mode = 2
-	DPPlusGSP      = DPPlus | V19GSP
+	V19              Mode = 0
+	V19GSP           Mode = 1
+	DPPlus           Mode = 2
+	DPPlusGSP             = DPPlus | V19GSP
+	RTX2070Minimal   Mode = 4
+	RTX2070GSP            = RTX2070Minimal | V19GSP
+	RTX2070VBIOSOnly      = RTX2070Minimal | 8
+	RTX2070DisplayKeys    = RTX2070Minimal | 16
 )
 
 func (m Mode) IsDPPlus() bool   { return m&DPPlus != 0 }
+func (m Mode) IsRTX2070() bool  { return m&RTX2070Minimal != 0 }
 func (m Mode) GSPEnabled() bool { return m&V19GSP != 0 }
 
 func (d Device) validateImage(image []byte, mode Mode) (string, error) {
 	if d.Policy() == "" {
 		return "", errors.New("unsupported display device")
 	}
-	if mode > DPPlusGSP {
+	switch mode {
+	case V19, V19GSP, DPPlus, DPPlusGSP, RTX2070Minimal, RTX2070GSP, RTX2070VBIOSOnly, RTX2070DisplayKeys:
+	default:
 		return "", errors.New("unsupported display profile")
 	}
+	if mode.IsRTX2070() {
+		if !ValidRTX2070Image(image) {
+			return "", errors.New("expected the verified 328192-byte ASUS RTX 2070 EVO V2 Option ROM")
+		}
+		return rtx2070SHA256, nil
+	}
 	base, plus := baseV19(imageDigest(image))
+	if base != v19SHA256 && base != v19Issue51SHA256 {
+		return "", errors.New("legacy V19 image must be regenerated with the LPWR_PCIE automatic-Gen3 edit")
+	}
 	if mode.IsDPPlus() && !plus {
 		return "", errors.New("J1 DP++ requires a verified DP++ image")
 	}
@@ -143,6 +191,28 @@ func settings(gsp bool) map[string][]byte {
 	return values
 }
 
+func (m Mode) registrySettings() map[string][]byte {
+	if m == RTX2070VBIOSOnly {
+		return nil
+	}
+	if m == RTX2070DisplayKeys {
+		return profile
+	}
+	if !m.IsRTX2070() {
+		return settings(m.GSPEnabled())
+	}
+	if m.GSPEnabled() {
+		return map[string][]byte{
+			"EnableGpuFirmware": dword(1),
+			"RmDisableGspLoad":  nil,
+		}
+	}
+	return map[string][]byte{
+		"EnableGpuFirmware": dword(0),
+		"RmDisableGspLoad":  dword(1),
+	}
+}
+
 func writeVerified(store Store, name string, data []byte) error {
 	if err := store.Write(name, data); err != nil {
 		return fmt.Errorf("write %s: %w", name, err)
@@ -179,7 +249,7 @@ func (d Device) Install(store Store, image []byte, mode Mode, setPolicy func(boo
 	if _, err := d.validateImage(image, mode); err != nil {
 		return err
 	}
-	return d.applyProfile(store, image, mode.GSPEnabled(), setPolicy)
+	return d.applyMode(store, image, mode, setPolicy)
 }
 
 // SwitchDPPlus changes one registry value under the display lock. Retain the
@@ -189,9 +259,15 @@ func (d Device) SwitchDPPlus(store Store, image []byte, mode Mode) error {
 	if err != nil {
 		return err
 	}
+	if mode.IsRTX2070() {
+		return ErrRestoreRequired
+	}
 	current, saved, err := d.inspectRegistry(store)
 	if err != nil {
 		return err
+	}
+	if current.IsRTX2070() {
+		return ErrRestoreRequired
 	}
 	if mode.GSPEnabled() != current.GSPEnabled() || (!current.IsDPPlus() && !mode.IsDPPlus()) {
 		return ErrRestoreRequired
@@ -214,11 +290,26 @@ func (d Device) apply(store Store, image []byte, setPolicy func(bool) error) err
 }
 
 func (d Device) applyProfile(store Store, image []byte, gsp bool, setPolicy func(bool) error) error {
-	if gsp && d != RTX2060S && d != RTX2070 {
+	mode := V19
+	if gsp {
+		mode = V19GSP
+	}
+	return d.applyMode(store, image, mode, setPolicy)
+}
+
+func (m Mode) conflicts() []string {
+	if m == RTX2070VBIOSOnly {
+		return []string{"RmDisableDisplay", "EdidLock"}
+	}
+	return []string{"RmDisableGsp", "RmDisableDisplay", "EdidLock"}
+}
+
+func (d Device) applyMode(store Store, image []byte, mode Mode, setPolicy func(bool) error) error {
+	if !mode.IsRTX2070() && mode.GSPEnabled() && d != RTX2060S && d != RTX2070 {
 		return errors.New("GSP on requires an active 1F06 or 1F07 display profile")
 	}
-	installed := settings(gsp)
-	for _, name := range []string{Backup, "vbios", "RmDisableGsp", "RmDisableDisplay", "EdidLock"} {
+	installed := mode.registrySettings()
+	for _, name := range append([]string{Backup, "vbios"}, mode.conflicts()...) {
 		value, err := store.Read(name)
 		if err != nil {
 			return fmt.Errorf("check %s: %w", name, err)
@@ -227,19 +318,30 @@ func (d Device) applyProfile(store Store, image []byte, gsp bool, setPolicy func
 			return fmt.Errorf("refusing to overwrite existing %s", name)
 		}
 	}
-	previous := make(map[string][]byte, len(profile))
-	for name := range profile {
+	previous := make(map[string][]byte, len(installed))
+	for name := range installed {
 		old, err := store.Read(name)
 		if err != nil {
 			return fmt.Errorf("read %s: %w", name, err)
 		}
 		previous[name] = old
 	}
-	// Legacy backups omit the digest for the reference V19.
-	if digest, _ := baseV19(imageDigest(image)); digest != "" && digest != v19SHA256 {
+	// Use a distinct profile marker so a truncated GSP backup cannot pass
+	// as a VBIOS-only installation. Earlier RTX 2070 backups own both DWORDs.
+	if mode.IsRTX2070() {
+		switch mode {
+		case RTX2070VBIOSOnly:
+			previous["$profile"] = []byte("rtx2070-vbios-only")
+		case RTX2070DisplayKeys:
+			previous["$profile"] = []byte("rtx2070-display-keys")
+		default:
+			previous["$profile"] = []byte("rtx2070")
+		}
+		previous["$vbios"] = []byte(rtx2070SHA256)
+	} else if digest, _ := baseV19(imageDigest(image)); digest != "" && digest != v19SHA256 {
 		previous["$vbios"] = []byte(digest)
 	}
-	if gsp {
+	if mode.GSPEnabled() {
 		previous["$gsp"] = dword(1)
 	}
 	if d != Stock {
@@ -267,15 +369,29 @@ func (d Device) applyProfile(store Store, image []byte, gsp bool, setPolicy func
 }
 
 type displayBackup struct {
-	previous map[string][]byte
-	device   Device
-	digest   string
-	gsp      bool
+	previous   map[string][]byte
+	device     Device
+	digest     string
+	mode       Mode
+	anyPrimary bool
 }
 
 func (record *displayBackup) matchesImage(digest string) bool {
+	if record.mode.IsRTX2070() {
+		return digest != "" && digest == record.digest
+	}
 	base, _ := baseV19(digest)
+	if record.anyPrimary {
+		return base == v19SHA256 || base == v19LegacySHA256
+	}
 	return base != "" && base == record.digest
+}
+
+func (record *displayBackup) matchesImageBytes(image []byte) bool {
+	if record.mode.IsRTX2070() {
+		return record.matchesImage(rtx2070ImageDigest(image))
+	}
+	return record.matchesImage(imageDigest(image))
 }
 
 func readBackup(store Store) (*displayBackup, error) {
@@ -288,12 +404,36 @@ func readBackup(store Store) (*displayBackup, error) {
 		return nil, fmt.Errorf("invalid display backup: %w", err)
 	}
 	record := &displayBackup{previous: previous, device: Stock, digest: v19SHA256}
+	if value, ok := previous["$profile"]; ok {
+		switch string(value) {
+		case "rtx2070":
+			record.mode = RTX2070Minimal
+		case "rtx2070-vbios-only":
+			record.mode = RTX2070VBIOSOnly
+		case "rtx2070-display-keys":
+			record.mode = RTX2070DisplayKeys
+		default:
+			return nil, errors.New("invalid display backup profile")
+		}
+		delete(previous, "$profile")
+	}
 	if value, ok := previous["$vbios"]; ok {
 		record.digest = string(value)
-		if !knownV19(record.digest) {
+		if record.mode.IsRTX2070() {
+			if record.digest != rtx2070SHA256 {
+				return nil, errors.New("invalid display backup image digest")
+			}
+		} else if !knownV19(record.digest) {
 			return nil, errors.New("invalid display backup image digest")
 		}
 		delete(previous, "$vbios")
+	} else if record.mode.IsRTX2070() {
+		return nil, errors.New("missing display backup image digest")
+	} else {
+		// Older backups omitted $vbios for the primary V19 family. Keep the
+		// digest ambiguous between the legacy and LPWR-edited primary V19, but
+		// never accept the other stock family (issue #51).
+		record.anyPrimary = true
 	}
 	if value, ok := previous["$device"]; ok {
 		record.device = Device(value)
@@ -303,16 +443,17 @@ func readBackup(store Store) (*displayBackup, error) {
 		delete(previous, "$device")
 	}
 	if value, ok := previous["$gsp"]; ok {
-		if record.device == Stock || !bytes.Equal(value, dword(1)) {
+		if record.mode == RTX2070VBIOSOnly || record.mode == RTX2070DisplayKeys || (!record.mode.IsRTX2070() && record.device == Stock) || !bytes.Equal(value, dword(1)) {
 			return nil, errors.New("invalid display backup GSP policy")
 		}
-		record.gsp = true
+		record.mode |= V19GSP
 		delete(previous, "$gsp")
 	}
-	if len(previous) != len(profile) {
+	expected := record.mode.registrySettings()
+	if len(previous) != len(expected) {
 		return nil, errors.New("invalid display backup fields")
 	}
-	for name := range profile {
+	for name := range expected {
 		value, ok := previous[name]
 		if !ok || (value != nil && len(value) != 4) {
 			return nil, fmt.Errorf("invalid display backup for %s", name)
@@ -345,10 +486,10 @@ func (d Device) Restore(store Store) error {
 	if err != nil {
 		return err
 	}
-	if image != nil && !record.matchesImage(imageDigest(image)) {
+	if image != nil && !record.matchesImageBytes(image) {
 		return errors.New("vbios changed since installation, preserving the image and backup")
 	}
-	return restore(store, record.previous, image, settings(record.gsp))
+	return restore(store, record.previous, image, record.mode.registrySettings())
 }
 
 func restore(store Store, previous map[string][]byte, image []byte, applied map[string][]byte) error {

@@ -10,14 +10,14 @@
 | 上游 | https://github.com/Cyridd/cmpunlocker （MIT；`FORK_CHANGES.md` 说明该 Windows/UEFI 树源自 PZH1gdmu/CMP40HX-Unlock，并加入 Rust FULL EFI、Gen3 fuse shadow、RT/TTU、+2 SM、DEVID 等改动） |
 | 许可 | **MIT**（Cyridd/cmpunlocker 及上游 PZH1gdmu/CMP40HX-Unlock 的 MIT 声明；本包保留其 `README.md`（已加本包裁剪说明）、`FORK_CHANGES.md`、`SHA256SUMS.txt` 及 v3.2.1 发布附带文件） |
 | 本包使用方式 | **运行** `40HXInstaller.exe`（上游 main 源码 + CLI-only 精简重建 + 本地 Gen2 兼容逻辑）安装/升级 EFI、PCIe/DEVID 策略与登录任务；卸载用 `40HXInstaller.exe -uninstall`；自检用本包 `解锁状态检查.bat`。`40HXInstaller.exe` 基于上游 main 源码（v3.2.1 之后）在本地重建（说明见下）；`files\40HXUNLK.EFI` 为在上游 **v3.2.1 EFI 源码**上增加 Gen2 兼容预埋后的本仓库构建件；`40HXCheck.exe` / `40HXUninstaller.exe` 已从本包移除。安装/修复时显式传 `-efi payload\gen3\files\40HXUNLK.EFI`。 |
-| Gen2 兼容 EFI | `payload\gen3\files\40HXUNLK.EFI`（sha256 `f770a9653c3b45bc15f0283724badb27177b2ba75682167c81bb8feb19732b35`，543,232 B）：基于上游 v3.2.1 EFI 源码，保留统一 Fuse 阶段（Gen3 + RT/TTU + +2 SM + DEVID）、ReBAR、`FUSE_SHADOWS`/`FUSE_DISPLAY`，并新增 `GEN2.CFG` 分支；Gen2 分支不写 Gen3 策略、保留原始 Gen3 disable fuse，写入旧生产 Gen2 预埋值（XVE_OVR=6、LINK_CONFIG_0=0x80085800、PRIV_MISC_1=0x20342d00、CYA_0=0x068731B3、双端 TLS=2）；另修复上游端口父桥发现（放宽 subordinate 总线范围、严格发现失败时回退到唯一父桥），并在 `port_tls=false` 或严格父桥发现报错时输出 `CMPUNLOCKER-FUSE: PORT_DIAG` 诊断行；父桥播种修复待 Gen3 反馈机器实机验证。 |
-| 包内文件与冻结 sha256 | `40HXInstaller.exe` `3355df099154ed33f2ba0a684b09c0edeca1b4bc20cff13b14503e7e4339cfbb`；`files\40HXUNLK.EFI` `f770a9653c3b45bc15f0283724badb27177b2ba75682167c81bb8feb19732b35`；显示参考脚本 `display\*` 与其余文件见 `payload\gen3\SHA256SUMS.txt` |
-| 本地修复 | `40HXInstaller.exe` 不是上游原样发布文件：本仓库按上游 main 源码（提交 `39810652cc7bb1649be3d9a7db71ad6152051089`；含 `7d56b3361` 的 J1 DP++/可选 GSP 与 `0c58050db` 的 ACP=936 任务解析）在本地重建，并改为 CLI-only（nogui）构建；本地另加 `-defer-pcie`（首次部署不写 PCIe 策略/登录任务，由一键包在驱动就绪后的收尾阶段配置）；上游 v3.2.1 原版安装器 sha256 `ce027cf04153b1026930a8f3a6b84af4845220919a1d4210e725c2cb2904bdf9`，本包重建 sha256 `3355df099154ed33f2ba0a684b09c0edeca1b4bc20cff13b14503e7e4339cfbb`。初版本地中文用户名解析补丁已被上游 `0c58050db` 吸收（[Cyridd/cmpunlocker#64](https://github.com/Cyridd/cmpunlocker/issues/64)）。源码/构建脚本见仓库 `installer/`（Go 1.26.5）；`files\40HXUNLK.EFI` 已在 v3.2.1 EFI 源码上加入 Gen2 兼容预埋，不是上游原样。 |
+| Gen2 兼容 EFI | `payload\gen3\files\40HXUNLK.EFI`（sha256 `89165a832916118e43758329003d4b18975b46ed537c983f7bb74a278e88779b`，585,728 B）：基于上游 main（`5318e787`）EFI 源码（含 HDA 音频 `AUDIO.CFG`），保留统一 Fuse 阶段（Gen3 + RT/TTU + +2 SM + DEVID）、ReBAR、`FUSE_SHADOWS`/`FUSE_DISPLAY`，并新增 `GEN2.CFG` 分支；Gen2 分支不写 Gen3 策略、保留原始 Gen3 disable fuse，写入旧生产 Gen2 预埋值（XVE_OVR=6、LINK_CONFIG_0=0x80085800、PRIV_MISC_1=0x20342d00、CYA_0=0x068731B3、双端 TLS=2）；另修复上游端口父桥发现（放宽 subordinate 总线范围、严格发现失败时回退到唯一父桥），并在 `port_tls=false` 或严格父桥发现报错时输出 `CMPUNLOCKER-FUSE: PORT_DIAG` 诊断行；父桥播种修复待 Gen3 反馈机器实机验证。 |
+| 包内文件与冻结 sha256 | `40HXInstaller.exe` `8e0e03e80c04b2b6657672e181ac6ac74fd1f5da3b46c3dfc991c0f385289b90`；`files\40HXUNLK.EFI` `89165a832916118e43758329003d4b18975b46ed537c983f7bb74a278e88779b`；`files\RTX2070-222744.optrom` `a8285770f7596da6aa0aa517580e2ed4a563fa44024852f6d24dbe468741ca8a`（328,192 B，零售 ROM 见 0d 节）；显示参考脚本 `display\*` 与其余文件见 `payload\gen3\SHA256SUMS.txt` |
+| 本地修复 | `40HXInstaller.exe` 不是上游原样发布文件：本仓库按上游 main 源码（提交 `5318e787156b2e2404bbddfcc698de1bba5e6f4e`；含 HDA 音频、新 PCIe 模式、RTX 2070 VBIOS profile）在本地重建，并改为 CLI-only（nogui）构建；本地保留 Gen2 兼容特殊模式（`GEN2.CFG` + `-gen2-enable/-gen2-disable`），并新增 `RTX2070DisplayKeys` 显示模式（写随包零售 Option ROM + 16 个显示 RM 键，旧 `RTX2070VBIOSOnly` 保持兼容）；上游 v3.2.1 原版安装器 sha256 `ce027cf04153b1026930a8f3a6b84af4845220919a1d4210e725c2cb2904bdf9`，本包重建 sha256 `8e0e03e80c04b2b6657672e181ac6ac74fd1f5da3b46c3dfc991c0f385289b90`。初版本地中文用户名解析补丁已被上游 `0c58050db` 吸收（[Cyridd/cmpunlocker#64](https://github.com/Cyridd/cmpunlocker/issues/64)）。源码/构建脚本见仓库 `installer/`（Go 1.26.5）；`files\40HXUNLK.EFI` 基于上游 main EFI 源码加入 Gen2 兼容预埋（含 HDA 音频），不是上游原样。 |
 | 与旧 Gen2 的关系 | 2026-12-22 起主入口调用 v3 方案。Gen2-only 兼容模式会通过 `GEN2.CFG` 使用基于 v3.2.1 的 Gen2 预埋，并安装旧 Windows 重训任务（WinRing0/inpout）；Gen3 模式不加载这些驱动。旧 OnlyEFI 和旧 ReBAR 固件仍只保存在仓库归档，当前安装/回滚不替换成旧 OnlyEFI。 |
-| PCIe 原理 | v3 Rust FULL EFI 在开机 Fuse 阶段处理 RT、SM、DEVID、ReBAR 与可选的显示输出；Gen3 模式清三个 Gen3 disable fuse shadow，Windows 侧写 `RMPcieLinkSpeed=0x5` 并由登录任务通过 `nvlddmkm` RM 请求 Gen3。Gen2-only 兼容模式保留 Gen3 disable fuse 原值，EFI 写 Gen2 策略/TLS，登录后 `Gen2Win Rebind` 任务用旧 WinRing0/inpout 重训工具恢复策略并重训；Gen2 模式会加载第三方内核驱动。 |
+| PCIe 原理 | v3 Rust FULL EFI 在开机 Fuse 阶段处理 RT、SM、DEVID、ReBAR、可选显示输出与 HDA 音频。新版默认 Gen3 模式由 EFI 每次启动解锁 Gen3 能力，Windows 侧不写 `RMPcieLinkSpeed=0x5`、不建登录任务；自动升速依赖随包零售 RTX 2070 显示 profile 的 `LPWR_PCIE` 表 `byte8`（零售 222744 原生 `0xF8`；旧版 V19 补丁为 `0xFB→0xF8`，仅回退；P8 Gen1/P5 Gen2/P3/P0 Gen3）。Gen2 兼容特殊模式保留 Gen3 disable fuse 原值，EFI 写 Gen2 策略/TLS，登录后 `Gen2Win Rebind` 任务用旧 WinRing0/inpout 重训工具恢复策略并重训（会加载第三方内核驱动）。 |
 | ReBAR | v3.2.1 EFI 内置 ReBAR/8 GiB BAR1 策略，通过 `\EFI\40HX\REBAR.CFG` 开关；ps1 的 `-Choice 1/3` 用 `-rebar` 启用，`-Choice 2/4` 用 `-norebar`；旧链/手动合并部署和旧链回滚支持均已移除 |
 | 官方驱动 + DEVID | v3.2.1 按有效 SM 数写 DEVID：36 SM→`1F07`（RTX 2070），34 SM→`1F06`（RTX 2060 SUPER）；#47 修复换 ID 后的 Gen3/端口发现问题。上游验证官方 621.01，本机历史版本验证 621.14 + 1F07；2026-12-26 用 v3.2.0 #51 + 官方 621.47 + 1F07 复验 Gen3/显示/算力通过（本轮沿用 1F07，未重走完整 1F0B→1F07 换 ID）；2026-12-27 客户实机在 v3.2.1 上单独请求 Gen3 会 0x40 掉驱动（已增加 Gen2-only 选项/降级脚本） |
-| 显示输出（opt-in） | 上游 v3.2.1 的显示输出由 `DISPLAY.CFG` 与 `-display-enable`/`-display-enable-swap` 启用，会关闭 GSP；`display\*.py` 为上游参考脚本（MIT），随包附带。本包**不内置成品 VBIOS**；`scripts\显示补丁迁移.ps1` 优先通过系统 NVIDIA NvAPI 读取当前运行 VBIOS（或使用用户提供的原版），交给 `scripts\生成显示VBIOS.ps1` 生成 V19（见 0b 节），再调用上游安装器写 `DISPLAY.CFG`/显示类键并关闭 GSP。J1 DP（含热插拔）与 J5 DVI 输出已在 2026-12-26 用 v3.2.0 #51 复验（热插拔/J5 为现场确认）；客户实测 J5 物理 DVI 口实际输出 HDMI 2.0b 信号，直插 DVI 显示器无图属预期，J1 是原生 DP；上游 main 新增 J1 DP++（`-display-enable-dpplus`/`-display-enable-dpplus-gsp`）与可选 GSP，本包一键流程仍只用标准 V19（`-display-enable`/`-display-enable-swap`，GSP 关闭），`display\*.py` 参考脚本已同步到上游 main（含 `generate_v19.py`） |
+| 显示输出（opt-in） | 上游 v3.2.1 的显示输出由 `DISPLAY.CFG` 与 `-display-enable`/`-display-enable-swap` 启用，会关闭 GSP；`display\*.py` 为上游参考脚本（MIT），随包附带。本包默认使用随包零售 ASUS RTX 2070 EVO V2 Option ROM（222744，328,192 B，SHA256 `a8285770…`；见 0d 节）+ 16 个显示 RM 键（安装器 `RTX2070DisplayKeys` 模式），`scripts\显示补丁迁移.ps1 -Profile rtx2070` 不再生成 V19；旧版 V19（`standard`/`dpplus`）保留回退，回退时才通过 NvAPI/原版 VBIOS 交给 `scripts\生成显示VBIOS.ps1`（见 0b 节）生成 V19。Windows 官方驱动 1F07 + 621.47 实测零售 profile 自动 Gen3（P8 空闲即 Gen3；P0 CUDA H2D 12.45 / D2H 13.11 GB/s）、J5 4K60 出图（Windows tech=4 DVI）、NVIDIA HDA 有声；J1 DP（含热插拔）与 J5 DVI 输出已在 2026-12-26 用 v3.2.0 #51 复验（热插拔/J5 为现场确认）；客户实测 J5 物理 DVI 口实际输出 HDMI 2.0b 信号，直插 DVI 显示器无图属预期，J1 是原生 DP；上游 main 新增 J1 DP++（`-display-enable-dpplus`/`-display-enable-dpplus-gsp`）与可选 GSP，零售 Option ROM 原生含 J1 DP++ TMDS，本包一键流程默认写零售 profile（`-display-enable`/`-display-enable-swap`，GSP 关闭），旧版 V19/DP++ 仍可回退；`display\*.py` 参考脚本已同步到上游 main（含 `generate_v19.py`） |
 
 > 因此“本包完全不调用厂商安装器”只适用于旧 Gen2 主线；本包入口会调用本包内由上游 main 源码重建的安装器。PCIe 解锁依赖 v3 EFI，无法继续用旧 OnlyEFI 实现。
 
@@ -28,8 +28,17 @@
 | 上游 | https://github.com/cat3399/cmp40hx-display-unlock/blob/main/poc/vbios/patch_vbios.py |
 | 许可 | **MIT**；Copyright (c) 2026 cat3399 and contributors；许可全文在 `payload\vbios\LICENSE`（同时保留在 `LICENSE` 的上游 MIT 段） |
 | 本包文件 | `scripts\生成显示VBIOS.ps1`（PowerShell 移植，Copyright (c) 2026 nie2100，MIT）；`维护工具\生成显示VBIOS.cmd` 是入口包装 |
-| 用法 | 输入原版 ASUS CMP 40HX VBIOS：327168 字节镜像，或 1047040 字节整颗闪存备份（自动取 0x28600 起 327168 字节）；可由收尾通过 NvAPI 自动读取，也可由用户提供；支持上游 #51 的两个 ASUS 原版变体，默认生成 V19（v3.2.1 显示只接受上游已知的 V19；v17/v16 仍可生成但仅作历史/其他用途）。显示启用由上游安装器完成 |
-| 边界 | 不内置原版或成品 VBIOS，不刷写 SPI；生成的 ROM 留在用户本机，不随包分发。输入和输出都做哈希/结构校验。 |
+| 用法 | 输入原版 ASUS CMP 40HX VBIOS：327168 字节镜像，或 1047040 字节整颗闪存备份（自动取 0x28600 起 327168 字节）；只在明确回退旧版 V19（`-Profile standard`/`dpplus`）时由收尾通过 NvAPI 自动读取，也可由用户提供；支持上游 #51 的两个 ASUS 原版变体，默认生成 V19（v3.2.1 显示只接受上游已知的 V19；v17/v16 仍可生成但仅作历史/其他用途）。默认显示 profile 使用随包零售 Option ROM（见 0d 节），不经过本生成器 |
+| 边界 | 该生成器不内置 V19 成品，不刷写 SPI；生成结果留用户本机。输入和输出都做哈希/结构校验。随包零售 Option ROM 的来源与边界见 0d 节 |
+
+## 0d. 随包零售 ASUS RTX 2070 EVO V2 Option ROM（222744）
+
+| 项 | 内容 |
+|---|---|
+| 来源 | ASUS `DUAL-RTX2070-O8G-EVO-V2-D2IS` 零售 VBIOS，TechPowerUp VGA BIOS #222744（`10de:1f07`，VBIOS `90.06.5A.00.37`）；用户决定随包分发，避免客户另行下载 |
+| 许可 | 不在 MIT 范围；版权归 ASUS 及相关权利人。本包仅将其作为软件 VBIOS 覆盖随包分发（安装器写类键 `vbios`，不写显卡 SPI）；使用者自行承担风险 |
+| 包内文件 | `payload\gen3\files\RTX2070-222744.optrom`（328,192 字节，SHA256 `a8285770f7596da6aa0aa517580e2ed4a563fa44024852f6d24dbe468741ca8a`；从完整 `222744.rom` 的 `0x28600`/`0xA1600` 两份 Option ROM 提取并核验一致） |
+| 用途 | 默认显示 profile：安装器 `RTX2070DisplayKeys` 模式写零售 Option ROM + 16 个显示 RM 键、关闭 GSP、写 `DISPLAY.CFG`；`显示补丁迁移.ps1` 默认 `-Profile rtx2070` 校验该哈希后交给安装器。旧 `RTX2070VBIOSOnly`、旧版 V19/DP++ 备份保持兼容 |
 
 ## 0c. Gen2 兼容重训（旧 Windows 侧重训与驱动）
 
@@ -140,6 +149,6 @@
 | `WinRing0x64.sys` / `inpoutx64.sys` / `inpoutx64.dll` | 各自原作者 | 自带数字签名，按 base64 文本原样分发 |
 | `ThrottleStop.sys`（历史记录） | 原作者 | 曾按 base64 文本分发；2026-10-12 起退役，不再随包分发 |
 
-> **NvAPI**：`显示补丁迁移.ps1` 会调用系统已安装 NVIDIA 驱动提供的 `nvapi64.dll`，只读获取当前运行的 VBIOS 映像（用于生成/迁移 V19）。本包不随包分发 NVIDIA 的 `nvapi64.dll`、`nvflash64.exe` 或其他专有工具。
+> **NvAPI**：仅在明确回退旧版 V19（`显示补丁迁移.ps1 -Profile standard`/`dpplus`）时可能调用系统已安装 NVIDIA 驱动提供的 `nvapi64.dll`，只读获取当前运行的 VBIOS 映像（用于生成/迁移 V19）；默认零售 profile 不读取当前 VBIOS。本包不随包分发 NVIDIA 的 `nvapi64.dll`、`nvflash64.exe` 或其他专有工具。
 
 > 若你是上游作者／权利人或认为本文件记录有误，请提 issue：核实后我们立即修正、或按要求移除相应内容。

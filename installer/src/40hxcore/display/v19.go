@@ -3,6 +3,7 @@ package display
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -13,6 +14,52 @@ import (
 type romEdit struct {
 	offset               int
 	before, after, label string
+}
+
+var rtx2070Segments = [...]struct{ start, end int }{
+	{0x00000, 0x0F400},
+	{0x0F400, 0x20200},
+}
+
+// PrepareRTX2070 extracts and verifies the unmodified 328,192-byte Option ROM
+// from the retail ASUS DUAL-RTX2070-O8G-EVO-V2-D2IS dump (222744.rom) or an
+// already-extracted Option ROM. Never modifies any bytes.
+func PrepareRTX2070(data []byte) ([]byte, error) {
+	var rom []byte
+	switch len(data) {
+	case FullDumpSize:
+		if fmt.Sprintf("%x", sha256.Sum256(data)) != rtx2070FullSHA256 {
+			return nil, errors.New("unsupported full ROM for RTX 2070 EVO V2")
+		}
+		rom = data[0x28600 : 0x28600+RTX2070Size]
+		if !bytes.Equal(rom, data[0xa1600:0xa1600+RTX2070Size]) {
+			return nil, errors.New("the two RTX 2070 Option ROM copies differ")
+		}
+	case RTX2070Size:
+		rom = data
+	default:
+		return nil, fmt.Errorf("expected %d or %d bytes for RTX 2070 EVO V2 ROM", RTX2070Size, FullDumpSize)
+	}
+	if string(rom[:2]) != "\x55\xaa" {
+		return nil, errors.New("invalid RTX 2070 Option ROM signature")
+	}
+	pcir := int(binary.LittleEndian.Uint16(rom[0x18:]))
+	if pcir+8 > len(rom) || string(rom[pcir:pcir+8]) != "PCIR\xde\x10\x07\x1f" {
+		return nil, errors.New("expected PCI 10de:1f07 in RTX 2070 Option ROM")
+	}
+	for i, seg := range rtx2070Segments {
+		var sum byte
+		for _, b := range rom[seg.start:seg.end] {
+			sum += b
+		}
+		if sum != 0 {
+			return nil, fmt.Errorf("RTX 2070 Option ROM segment %d checksum failed", i)
+		}
+	}
+	if rtx2070ImageDigest(rom) != rtx2070SHA256 {
+		return nil, errors.New("unexpected RTX 2070 Option ROM SHA-256")
+	}
+	return bytes.Clone(rom), nil
 }
 
 func stockROM(data []byte) ([]byte, error) {
@@ -33,8 +80,18 @@ func stockROM(data []byte) ([]byte, error) {
 // PrepareV19 accepts an existing V19 or a known original ASUS dump. Never
 // modify the input or write an intermediate image to disk.
 func PrepareV19(data []byte) ([]byte, error) {
-	if ValidImage(data) {
+	switch imageDigest(data) {
+	case v19SHA256, v19Issue51SHA256:
 		return data, nil
+	case v19LegacySHA256, v19LegacyIssue51SHA256:
+		upgraded, err := upgradeLegacyV19(data)
+		if err != nil {
+			return nil, err
+		}
+		if !ValidImage(upgraded) {
+			return nil, errors.New("unexpected upgraded V19 SHA-256")
+		}
+		return upgraded, nil
 	}
 	stock, err := stockROM(data)
 	if err != nil {
@@ -73,8 +130,22 @@ func editV19(image []byte) error {
 // PrepareDPPlus only accepts a known DP++ image or input accepted by PrepareV19.
 // A normal V19 installation never opts in based on the file contents.
 func PrepareDPPlus(data []byte) ([]byte, error) {
-	if _, plus := baseV19(imageDigest(data)); plus {
-		return data, nil
+	if base, plus := baseV19(imageDigest(data)); plus {
+		if imageDigest(data) == dpPlusByV19[base] {
+			return data, nil
+		}
+		upgraded, err := upgradeLegacyV19(data)
+		if err != nil {
+			return nil, err
+		}
+		newBase := v19SHA256
+		if base == v19LegacyIssue51SHA256 {
+			newBase = v19Issue51SHA256
+		}
+		if imageDigest(upgraded) != dpPlusByV19[newBase] {
+			return nil, errors.New("unexpected upgraded J1 DP++ SHA-256")
+		}
+		return upgraded, nil
 	}
 	v19, err := PrepareV19(data)
 	if err != nil {
@@ -89,6 +160,33 @@ func PrepareDPPlus(data []byte) ([]byte, error) {
 		return nil, errors.New("unexpected J1 DP++ SHA-256 for this V19 image")
 	}
 	return image, nil
+}
+
+// upgradeLegacyV19 adds the LPWR_PCIE automatic-Gen3 edit to a legacy V19 or
+// DP++ image and fixes the affected ROM segment checksum. The caller verifies
+// the resulting digest.
+func upgradeLegacyV19(image []byte) ([]byte, error) {
+	if len(image) != V19Size {
+		return nil, errors.New("legacy V19 image has an unexpected size")
+	}
+	raw := bytes.Clone(image)
+	for i := 0; i < 5; i++ {
+		off := 0x2DC50 + i*12 + 8
+		if raw[off] != 0xFB {
+			return nil, errors.New("legacy V19 LPWR_PCIE entry mismatch")
+		}
+		raw[off] = 0xF8
+	}
+	seg := v19Segments[3]
+	if seg.start > 0x2DC50 || seg.end <= 0x2DC50+5*12 {
+		return nil, errors.New("LPWR_PCIE table is outside the expected V19 segment")
+	}
+	var sum byte
+	for _, b := range raw[seg.start : seg.end-1] {
+		sum += b
+	}
+	raw[seg.end-1] = -sum
+	return raw, nil
 }
 
 func applyEdits(image []byte, edits []romEdit, firstOnly bool) error {
