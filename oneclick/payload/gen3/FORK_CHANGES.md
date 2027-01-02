@@ -102,6 +102,10 @@ The notice asking for manual boot-order setup uses an information icon.
     the original dump. It accepts two stock ROM digests and the corresponding
     V19 images. The default profile disables GSP. An active `1F06` or `1F07`
     swap can request GSP on. The rollback record covers both policies.
+15. The local build also accepts the legacy V20 J1 DP++ profile
+    (`-display-enable-v20` / `-display-enable-v20-gsp`): V19 plus the
+    DCB[4] TMDS dual-mode path and connector 0 `dp=2`. V20 images are
+    recognized by reverting those edits to a known V19 digest.
 
 ## Returning to a boot manager (grub / Limine / rEFInd)
 

@@ -10,8 +10,8 @@ CLI-only（`-tags nogui`，控制台子系统）构建，无图形界面/对话�
 - 取用范围：`windows/tools/40hxcore` 与 `windows/tools/inst40hx`
 - 上游许可：MIT，原文见 `LICENSE`
 - 本目录当前构建结果 SHA-256：
-  `8e0e03e80c04b2b6657672e181ac6ac74fd1f5da3b46c3dfc991c0f385289b90`
-- 本目录当前构建结果大小：5,250,560 字节
+  `05fbad710982b0d22c809aa2b02384b1d64cc1362ec6e8bd4f96a68adeb84bdb`
+- 本目录当前构建结果大小：5,260,288 字节
 - 构建工具链：Go 1.26.5
 
 ## 本地差异（CLI-only 裁剪 + 一键包扩展）
@@ -34,10 +34,10 @@ CLI-only（`-tags nogui`，控制台子系统）构建，无图形界面/对话�
   本地不再保留这些旧 Gen3 持久模式，`-gen3/-gen2-only/-gen3-status/-gen3-disable`
   维持上游语义（一次性请求/只读/清理旧策略）。安装动作不再写 PCIe 策略，因此本地
   `-defer-pcie` 已删除。
-- 显示输出沿用上游最新 CLI（`-display-enable`/`-display-enable-swap`/`-display-enable-dpplus` 等）；
+- 显示输出沿用上游最新 CLI（`-display-enable`/`-display-enable-swap`/`-display-enable-dpplus` 等），并新增本地旧版 V20 J1 DP++ 动作：`-display-enable-v20`/`-display-enable-v20-gsp`（V20 = V19 + DCB[4] TMDS 双模 + Conn[0].dp=2；镜像按结构还原为已知 V19 哈希校验，旧基 V20 自动补 LPWR_PCIE 0xF8）；
   本地 V19/DP++ 哈希更新为带 `LPWR_PCIE` 表 `byte8` `0xFB→0xF8` 的构建
-  （V19 `81b9af9d…`/`50e310d5…`，DP++ `aee65592…`/`17c460a8…`），使驱动按功耗状态
-  自动 Gen1/Gen2/Gen3（旧版 V19 仅作回退）。
+  （V19 `81b9af9d…`/`50e310d5…`，DP++ `aee65592…`/`17c460a8…`；旧版 V19 仅作回退）。
+  Windows 621.47 实测该 0xF8 不足以让旧版 V19/V20 自动升速；自动 Gen3 仅随包零售 222744 profile 实测成立。
 - **新增默认零售显示模式**：`src/40hxcore/display/profile.go` 增加
   `RTX2070DisplayKeys = RTX2070Minimal | 16`，`registrySettings()` 返回 V19 同款 16 个
   显示 RM 键 + `DevicesConnected=nil`（`profile`），备份 `$profile=rtx2070-display-keys`，

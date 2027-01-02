@@ -1,6 +1,6 @@
 # CMP 40HX 技术资料与完整说明
 
-> **2027-01-01 更新（重要）**：音频输出默认开启（`AUDIO.CFG=1`），不再在勾选菜单里勾选；`-Audio no` 可关闭。显示输出默认改为**随包零售 ASUS RTX 2070 EVO V2 Option ROM（222744，`files\RTX2070-222744.optrom`，328,192 字节，SHA256 `a8285770…`）+ 显示 RM 键**；安装器新增 `RTX2070DisplayKeys` 模式（写 16 个显示 RM 键、`EnableGpuFirmware=0`/`RmDisableGspLoad=1`、删除 `DevicesConnected`，旧 `RTX2070VBIOSOnly` 仅兼容旧备份）。Windows 官方驱动 1F07 + 621.47 实测 P8 空闲即 Gen3（P0 CUDA H2D 12.45 / D2H 13.11 GB/s）、J5 4K60 出图、NVIDIA HDA 有声；1F0B 魔改驱动路线也可用同一零售 profile（安装器 `-display-enable` 放行，Windows 尚未实测，保留 V19 回退）。旧版 V19（`standard`/`dpplus`）仍可用 `显示补丁迁移.ps1 -Profile standard|dpplus` 回退，旧 state 的 `displayProfile=standard` 仍按 V19 识别；新部署/新 state 写 `rtx2070`。PCIe 改用上游新机制：Gen3 由 EFI 每次启动解锁，Windows 侧**不再写 `RMPcieLinkSpeed=0x5`、不再创建 Gen3 登录任务、不再有 `-gen3-enable`（`-gen2-enable` 仅用于 Gen2 兼容特殊模式）**；自动升速依赖随包零售 RTX 2070 显示 profile（未启用显示输出时只能登录后手动请求 Gen3）。**Gen2 兼容特殊模式保留**（`GEN2.CFG` + Gen2 登录任务 `-gen2-only` + `Gen2Win Rebind` 重训任务，由 `-gen2-enable/-gen2-disable` 管理）。EFI 与安装器均为本仓库自建（EFI sha256 `89165a83…`，安装器 sha256 `8e0e03e8…`）。
+> **2027-01-01 更新（重要）**：音频输出默认开启（`AUDIO.CFG=1`），不再在勾选菜单里勾选；`-Audio no` 可关闭。显示输出默认改为**随包零售 ASUS RTX 2070 EVO V2 Option ROM（222744，`files\RTX2070-222744.optrom`，328,192 字节，SHA256 `a8285770…`）+ 显示 RM 键**；安装器新增 `RTX2070DisplayKeys` 模式（写 16 个显示 RM 键、`EnableGpuFirmware=0`/`RmDisableGspLoad=1`、删除 `DevicesConnected`，旧 `RTX2070VBIOSOnly` 仅兼容旧备份）。Windows 官方驱动 1F07 + 621.47 实测 P8 空闲即 Gen3（P0 CUDA H2D 12.45 / D2H 13.11 GB/s）、J5 4K60 出图、NVIDIA HDA 有声；1F0B 魔改驱动路线也可用同一零售 profile（安装器 `-display-enable` 放行，Windows 尚未实测，保留 V19 回退）。旧版 V19（`standard`/`dpplus`）仍可用 `显示补丁迁移.ps1 -Profile standard|dpplus` 回退，旧 state 的 `displayProfile=standard` 仍按 V19 识别；新部署/新 state 写 `rtx2070`。**2027-01-02** 新增旧版 V20 J1 DP++ 显示 profile（`-Profile v20` / 切换DP接口菜单第 4 项：V19 + DCB[4] TMDS 双模 + Conn[0].dp=2，同样不自动 Gen3；默认仍为零售 222744）。PCIe 改用上游新机制：Gen3 由 EFI 每次启动解锁，Windows 侧**不再写 `RMPcieLinkSpeed=0x5`、不再创建 Gen3 登录任务、不再有 `-gen3-enable`（`-gen2-enable` 仅用于 Gen2 兼容特殊模式）**；自动升速依赖随包零售 RTX 2070 显示 profile（未启用显示输出时只能登录后手动请求 Gen3）。**Gen2 兼容特殊模式保留**（`GEN2.CFG` + Gen2 登录任务 `-gen2-only` + `Gen2Win Rebind` 重训任务，由 `-gen2-enable/-gen2-disable` 管理）。EFI 与安装器均为本仓库自建（EFI sha256 `89165a83…`，安装器 sha256 `05fbad71…`）。
 
 
 > 这是完整技术资料，供查阅、排障和开发使用。首次使用请看 [`README.md`](README.md)，安装步骤看 [`oneclick/使用说明.txt`](oneclick/使用说明.txt)。
@@ -150,9 +150,9 @@ oneclick/                       ★ 一键包（装机器只用这里）
       切换PCIe模式为GEN2.cmd        切到 Gen2 兼容特殊模式：写 GEN2.CFG + 登录任务改 -gen2-only + 安装 Gen2 兼容重训任务（Gen3 蓝屏/掉卡后）
       切换PCIe模式为GEN3.cmd        切回 Gen3 新机制：清理 GEN2.CFG/旧登录任务/0x5 与旧重训任务，不写新任务（需输入 GEN3 确认）
       重新启用或补做显示输出.cmd    单独启用/重做显示输出（默认随包零售 RTX 2070 profile；旧版 V19 回退；会关闭 GSP）
-      切换DP接口有源或无源模式.cmd  随包零售 RTX 2070 profile / 旧版 V19 J1 DP++ / 旧版 V19 互切（会关闭 GSP）
+      切换DP接口有源或无源模式.cmd  随包零售 RTX 2070 profile / 旧版 V19 J1 DP++ / 旧版 V19 / 旧版 V20 J1 DP++ 互切（会关闭 GSP）
       关闭显示输出.cmd              关闭显示输出（-display-disable；恢复 GSP/HDCP）
-      生成显示VBIOS.cmd             用原版 40HX VBIOS 生成旧版 V19 回退（也支持 v17/v16；默认显示用随包零售 Option ROM）
+      生成显示VBIOS.cmd             用原版 40HX VBIOS 生成旧版 V19/V20 回退（也支持 v17/v16；默认显示用随包零售 Option ROM）
       收集EFI日志.cmd               收 ESP 的 EFI 日志、driver.txt、display-status.txt（只读）
       MBR转GPT.cmd                  MBR 系统盘转 GPT（mbr2gpt 官方工具的安全包装）
       使用说明.txt                  维护工具用法
@@ -165,7 +165,7 @@ oneclick/                       ★ 一键包（装机器只用这里）
       Gen2兼容任务.ps1       安装/移除旧 Gen2 Windows 重训任务与驱动副本
       解锁状态检查.ps1        只读状态检查实现（含 NVAPI 输出能力检测）
       显示补丁迁移.ps1        显示输出启用/恢复实现（调用上游安装器）
-      切换被动转接头.ps1     随包零售 profile / 旧版 V19 J1 DP++ / 旧版 V19 切换实现（调用 显示补丁迁移.ps1 -Profile）
+      切换被动转接头.ps1     随包零售 profile / 旧版 V19 J1 DP++ / 旧版 V19 / 旧版 V20 J1 DP++ 切换实现（调用 显示补丁迁移.ps1 -Profile）
       生成显示VBIOS.ps1       PowerShell 移植的 VBIOS 生成实现
       收集EFI日志.ps1         收 ESP 日志实现
       MBR转GPT.ps1            MBR→GPT 转换实现
@@ -187,7 +187,7 @@ INVENTORY.txt / LICENSE / THIRD_PARTY.md
 ## 原理
 
 - **算力**：ESP 的 `\EFI\40HX\40HXUNLK.EFI` 每次开机由固件执行（未签名，Secure Boot 必须关），把 `SS0/SS1` 写回 `0x88888888 / 0x8` 并清理相关熔丝影子，然后 chainload `\EFI\Microsoft\Boot\bootmgfw.efi` 进 Windows。
-- **PCIe Gen3 新机制 / Gen2 兼容特殊模式**：Gen3 路径由 EFI 置 Gen3 XVE/XP 策略，Windows 侧不写 `RMPcieLinkSpeed=0x5`、不建登录任务；自动升速依赖随包零售 RTX 2070 显示 profile 的 `LPWR_PCIE` 表 `byte8`（零售 222744 原生 `0xF8`；旧版 V19 补丁为 `0xFB→0xF8`，仅回退；P8 Gen1/P5 Gen2/P3/P0 Gen3）。Gen2 兼容路径在 EFI 里写 `GEN2.CFG`，保留原始 Gen3 disable fuse 并写入旧生产序列的 Gen2 策略/双端 TLS=2；Windows 侧旧 `Gen2Win Rebind` 任务（WinRing0/inpout）在驱动就绪后恢复两个策略寄存器并重训。Gen3 手动请求在部分卡/平台会 `SET_PCIE_SPEED(3)` 返回 `0x40` 并掉驱动/蓝屏，遇到时用 `维护工具\切换PCIe模式为GEN2.cmd`。
+- **PCIe Gen3 新机制 / Gen2 兼容特殊模式**：Gen3 路径由 EFI 置 Gen3 XVE/XP 策略，Windows 侧不写 `RMPcieLinkSpeed=0x5`、不建登录任务；自动升速依赖随包零售 RTX 2070 显示 profile 的 `LPWR_PCIE` 表 `byte8`（零售 222744 原生 `0xF8`；P8 Gen1/P5 Gen2/P3/P0 Gen3）。旧版 V19/V20 的 `0xFB→0xF8` 补丁在 Windows 621.47 下实测不足以触发自动升速（P8 空闲仍 Gen1、max Gen2），仅作回退。Gen2 兼容路径在 EFI 里写 `GEN2.CFG`，保留原始 Gen3 disable fuse 并写入旧生产序列的 Gen2 策略/双端 TLS=2；Windows 侧旧 `Gen2Win Rebind` 任务（WinRing0/inpout）在驱动就绪后恢复两个策略寄存器并重训。Gen3 手动请求在部分卡/平台会 `SET_PCIE_SPEED(3)` 返回 `0x40` 并掉驱动/蓝屏，遇到时用 `维护工具\切换PCIe模式为GEN2.cmd`。
 - **RT core / +2 SM**：v3.2.1 EFI 置 `OPT_SM_TTU_EN(0x21168)=1`（RT core 数量随有效 SM 数），清 7 个 `OPT_SM_SPEED_SELECT_*` 影子，并只清 GPC0..2 中 `DEFECTIVE=0 && DISABLE_CP=0` 的 TPC 禁用位（健康芯片 34→36 SM；缺陷 TPC 保持禁用）。未写 `FUSE_WDATA`、未发 `CMD_WRITE`。
 - **官方驱动 + DEVID**：EFI 按有效 SM 数把 `FUSE_OPT_PCIE_DEVIDA/B` 写成 0x1F07（36 SM → RTX 2070）或 0x1F06（34 SM → RTX 2060 SUPER）；`DEVID.CFG=1` 才启用。换 ID 后旧 1F0B 驱动不再绑定，官方 NVIDIA 驱动直接接管；40HX 仍为 `1F0B` 时首次部署末尾脚本会自动卸载旧 NVIDIA 显示驱动（不重启），冷启动后直接装官方驱动，DDU 仅作兜底。上游 v3.2.0 起已修复换 ID 后的端口发现（#47）。
 - **显示输出**：v3.2.0 起 opt-in：EFI 读 `\EFI\40HX\DISPLAY.CFG`，才使用 7-gate/显示 profile 并执行 `FUSE_DISPLAY`；默认 4-gate、不启用显示。显示需要显示 profile 和关闭 GSP；默认 profile 为随包零售 ASUS RTX 2070 EVO V2 Option ROM（222744，`files\RTX2070-222744.optrom`，328,192 字节，SHA256 `a8285770…`）+ 16 个显示 RM 键（`RTX2070DisplayKeys` 安装器模式）。本包收尾在首次选择启用后，用 `显示补丁迁移.ps1`（默认 `-Profile rtx2070`）先 `-display-disable` 清除旧 profile，再调用上游 `-display-enable`/`-display-enable-swap`，写入零售 Option ROM + 显示 RM 键和 `DISPLAY.CFG`；旧版 V19（`standard`/`dpplus`）保留回退；回滚用 `维护工具\关闭显示输出.cmd`。1F0B 魔改驱动路线也可用同一零售 profile（安装器放行），但 Windows 尚未实测。

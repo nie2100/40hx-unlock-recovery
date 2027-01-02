@@ -43,12 +43,17 @@ func (d Device) inspectRegistry(store Store) (Mode, string, error) {
 	mode := record.mode
 	digest := record.digest
 	if !mode.IsRTX2070() {
-		base, plus := baseV19(imageDigest(image))
-		if plus {
-			mode |= DPPlus
-		}
-		if base != "" {
+		if base, ok := v20BaseDigest(image); ok {
+			mode |= V20
 			digest = base
+		} else {
+			base, plus := baseV19(imageDigest(image))
+			if plus {
+				mode |= DPPlus
+			}
+			if base != "" {
+				digest = base
+			}
 		}
 	}
 	return mode, digest, nil

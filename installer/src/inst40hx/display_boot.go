@@ -33,6 +33,8 @@ const (
 	displayGSP       = "-display-enable-swap-gsp"
 	displayDPPlus    = "-display-enable-dpplus"
 	displayDPPlusGSP = "-display-enable-dpplus-gsp"
+	displayV20       = "-display-enable-v20"
+	displayV20GSP    = "-display-enable-v20-gsp"
 	displayOff       = "-display-disable"
 	displayStatus    = "-display-status"
 )
@@ -97,6 +99,14 @@ func readDisplayProfile(path, action string) ([]byte, error) {
 		fmt.Printf("[Display] Verified V19 DP++ in memory, SHA-256=%x\n", sha256.Sum256(v19))
 		return v19, nil
 	}
+	if action == displayV20 || action == displayV20GSP {
+		v20, err := display.PrepareV20(image)
+		if err != nil {
+			return nil, fmt.Errorf("%s %w", tr("Invalid ASUS dump or V19/V20 image.", "Неверный дамп ASUS или образ V19/V20.", "ASUS 转储或 V19/V20 映像无效。"), err)
+		}
+		fmt.Printf("[Display] Verified V20 DP++ in memory, SHA-256=%x\n", sha256.Sum256(v20))
+		return v20, nil
+	}
 	if rtx, err := display.PrepareRTX2070(image); err == nil {
 		fmt.Printf("[Display] Verified retail RTX 2070 EVO V2 Option ROM in memory, SHA-256=%x\n", sha256.Sum256(rtx))
 		return rtx, nil
@@ -148,6 +158,13 @@ func displayMode(action string, device display.Device) (display.Mode, error) {
 		return display.DPPlusGSP, nil
 	case action == displayDPPlus && device.Policy() != "":
 		return display.DPPlus, nil
+	case action == displayV20GSP:
+		if !swap || device.Policy() == "" {
+			return 0, errors.New(tr("J1 DP++ V20 with GSP requires an active 1F06 or 1F07.", "Для J1 DP++ V20 с GSP нужен активный 1F06 или 1F07.", "J1 DP++ V20 开启 GSP 需要已启用的 1F06 或 1F07。"))
+		}
+		return display.V20GSP, nil
+	case action == displayV20 && device.Policy() != "":
+		return display.V20, nil
 	case action == displayGSP && swap && device.Policy() != "":
 		return display.V19GSP, nil
 	case device.Policy() != "" && (action == displayAuto || action == displayStock && !swap || action == displaySwap && swap):
@@ -206,6 +223,8 @@ func displayOption(action string, image []byte) (string, error) {
 				regName = tr("RTX 2070 VBIOS (minimal)", "VBIOS RTX 2070 (минимальный)", "RTX 2070 VBIOS（精简）")
 			} else if mode.IsDPPlus() {
 				regName += " / J1 DP++"
+			} else if mode.IsV20() {
+				regName += " / J1 DP++ (V20)"
 			}
 			if mode == display.RTX2070VBIOSOnly {
 				regName += tr(" (GSP unmanaged)", " (без управления GSP)", "（不管理 GSP）")
@@ -294,6 +313,16 @@ func displayOption(action string, image []byte) (string, error) {
 		return fmt.Sprintf(tr("J1 DP++ enabled for DEV_%s with GSP off. Shut down, connect the passive DP to HDMI adapter and boot through 40HX Unlock.",
 			"J1 DP++ включён для DEV_%s, GSP отключён. Выключите ПК, подключите пассивный переходник DP → HDMI и загрузитесь через 40HX Unlock.",
 			"已为 DEV_%s 启用 J1 DP++ 并关闭 GSP。请关机，连接被动式 DP 转 HDMI 适配器，然后通过 40HX Unlock 启动。"), target.Device), nil
+	}
+	if mode == display.V20GSP {
+		return fmt.Sprintf(tr("J1 DP++ V20 enabled for DEV_%s with GSP requested. Shut down, connect the passive DP to HDMI adapter and boot through 40HX Unlock. Check the picture and running GSP firmware.",
+			"Для DEV_%s включён J1 DP++ V20 с запросом на запуск GSP. Выключите ПК, подключите пассивный переходник DP → HDMI и загрузитесь через 40HX Unlock. Проверьте изображение и запуск GSP.",
+			"已为 DEV_%s 启用 J1 DP++ V20 并请求开启 GSP。请关机，连接被动式 DP 转 HDMI 适配器，然后通过 40HX Unlock 启动。请检查显示输出和 GSP 固件运行状态。"), target.Device), nil
+	}
+	if mode == display.V20 {
+		return fmt.Sprintf(tr("J1 DP++ V20 enabled for DEV_%s with GSP off. Shut down, connect the passive DP to HDMI adapter and boot through 40HX Unlock.",
+			"J1 DP++ V20 включён для DEV_%s, GSP отключён. Выключите ПК, подключите пассивный переходник DP → HDMI и загрузитесь через 40HX Unlock.",
+			"已为 DEV_%s 启用 J1 DP++ V20 并关闭 GSP。请关机，连接被动式 DP 转 HDMI 适配器，然后通过 40HX Unlock 启动。"), target.Device), nil
 	}
 	if mode == display.V19GSP {
 		return fmt.Sprintf(tr("V19 for DEV_%s requests GSP on. Cold-boot through 40HX Unlock and check the display and running GSP firmware.", "V19 для DEV_%s настроен с GSP. Выключите компьютер, загрузитесь через 40HX Unlock и проверьте изображение и запуск GSP.", "已为 DEV_%s 设置 V19 并请求启用 GSP。请关机后通过 40HX Unlock 启动，检查显示输出和 GSP 固件。"), target.Device), nil

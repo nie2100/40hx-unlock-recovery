@@ -3,6 +3,7 @@
 # 显示补丁迁移.ps1 —— 显示输出解锁（随包零售 222744 Option ROM / 旧版 V19 回退）
 #   · -Profile rtx2070（默认）= 随包零售 RTX 2070 EVO V2 Option ROM + 16 个显示 RM 键（原生 J1 DP++ / J5 / 自动 Gen3）
 #   · -Profile standard = 旧版 V19（回退用）；-Profile dpplus = 旧版 V19 的 J1 被动式 DP→HDMI 转接头支持
+#   · -Profile v20 = 旧版 V20（V19 + J1 DP++ 双模；同样面向被动式 DP→HDMI 转接头）
 #   · 用于 1F0B 或 DEVID 换 ID（1F06/1F07）后启用显示输出；上游 v3.2.1 的显示门控是 opt-in，需要 DISPLAY.CFG
 #   · 只接受 ASUS 40HX 设备（SUBSYS_88041043 或 HardwareID 含 CC_0302），不会误改真正的 RTX 2070/2060 SUPER
 #   · 默认使用包内 payload\gen3\files\RTX2070-222744.optrom（校验 SHA256 a8285770…）；只有选旧版 V19 回退时才通过 NvAPI 读取当前 VBIOS 生成 V19
@@ -13,7 +14,7 @@
 # =============================================================================
 param(
   [string]$VbiosPath = '',
-  [ValidateSet('rtx2070','standard','dpplus')][string]$Profile = 'rtx2070',
+  [ValidateSet('rtx2070','standard','dpplus','v20')][string]$Profile = 'rtx2070',
   [switch]$DryRun,
   [switch]$Restore,
   [switch]$NoPrompt
@@ -34,6 +35,36 @@ function ActionBand([string]$m) { Write-Host $m -ForegroundColor Black -Backgrou
 function Get-Sha256Hex([byte[]]$b) {
   $h = [Security.Cryptography.SHA256]::Create()
   try { return [BitConverter]::ToString($h.ComputeHash($b)).Replace('-', '').ToLowerInvariant() } finally { $h.Dispose() }
+}
+
+function Get-V20RevertedV19Bytes([byte[]]$b) {
+  # V20 = V19 + DCB[4] TMDS 双模通路 + Conn[0].dp=2；校验五段 checksum 后还原两处并重算 ROM[0]。
+  if ($null -eq $b -or $b.Length -ne 327168) { return $null }
+  $dcb = @(0x62, 0x0F, 0x80, 0x02, 0x20, 0x00, 0x02, 0x00)
+  for ($i = 0; $i -lt 8; $i++) { if ($b[0x53EF + $i] -ne $dcb[$i]) { return $null } }
+  $conn = @(0x46, 0x80, 0x02, 0x00)
+  for ($i = 0; $i -lt 4; $i++) { if ($b[0x55CA + $i] -ne $conn[$i]) { return $null } }
+  $segments = @(0x00000, 0x0F400, 0x20400, 0x2BA00, 0x4E200, 0x4FE00)
+  for ($n = 0; $n -lt 5; $n++) {
+    $sum = 0
+    for ($i = $segments[$n]; $i -lt $segments[$n + 1]; $i++) { $sum = ($sum + $b[$i]) -band 0xFF }
+    if ($sum -ne 0) { return $null }
+  }
+  $copy = New-Object byte[] $b.Length
+  [Array]::Copy($b, 0, $copy, 0, $b.Length)
+  $copy[0x53EF] = 0x0F
+  for ($i = 1; $i -lt 8; $i++) { $copy[0x53EF + $i] = 0 }
+  $copy[0x55CA] = 0x46; $copy[0x55CB] = 0; $copy[0x55CC] = 0x02; $copy[0x55CD] = 0
+  $s = 0
+  for ($i = 0; $i -lt 0xF3FF; $i++) { $s = ($s + $copy[$i]) -band 0xFF }
+  $copy[0xF3FF] = [byte]((256 - $s) -band 0xFF)
+  return ,$copy
+}
+
+function Get-V20BaseV19Sha256([byte[]]$b) {
+  $reverted = Get-V20RevertedV19Bytes $b
+  if ($null -eq $reverted -or $reverted -isnot [byte[]]) { return '' }
+  return Get-Sha256Hex $reverted
 }
 
 function Get-DisplayClassState {
@@ -59,7 +90,7 @@ function Get-DisplayClassState {
 function Assert-PackageInstaller {
   if (-not (Test-Path -LiteralPath $script:Installer -PathType Leaf)) { Fail ('找不到 ' + $script:Installer + '；请重新解压完整包') }
   $sha = Get-Sha256Hex ([IO.File]::ReadAllBytes($script:Installer))
-  if ($sha -ne '8e0e03e80c04b2b6657672e181ac6ac74fd1f5da3b46c3dfc991c0f385289b90') { Fail ('包内 40HXInstaller.exe 哈希不符: ' + $sha + '；请重新解压完整包') }
+  if ($sha -ne '05fbad710982b0d22c809aa2b02384b1d64cc1362ec6e8bd4f96a68adeb84bdb') { Fail ('包内 40HXInstaller.exe 哈希不符: ' + $sha + '；请重新解压完整包') }
 }
 
 function Read-CurrentVbiosNvapi {
@@ -164,6 +195,7 @@ try {
     exit 0
   }
   $profileLabel = if ($Profile -eq 'dpplus') { 'J1 DP++（被动式 DP→HDMI 转接头，旧版 V19）' }
+    elseif ($Profile -eq 'v20') { 'J1 DP++ 双模（被动式 DP→HDMI 转接头，旧版 V20）' }
     elseif ($Profile -eq 'standard') { '旧版 V19（回退用）' }
     else { '随包零售 RTX 2070 EVO V2 Option ROM（+ 16 个显示 RM 键）' }
   Say ('目标显示 profile：' + $profileLabel) 'Cyan'
@@ -184,6 +216,10 @@ try {
     'aee65592da858180d19ccbdfe5b6ab2672aaa7ae2090b5ed2ee0effa1ecce786',
     '8664544fdca8c0f7212a1a8a8cbef1bbb3e93b5a46b99ae410ea3ca595e6e4d9',
     '468425115652b02dbedd3ffeee053b74351da4e2fd4f9ec3e709f058946e2ad7'
+  )
+  $knownV20 = @(
+    'e5ea00ae4c98519351d68094a85a9ec761b520956e87d00245390305e5bfdaee',
+    'cae469c87ca5bad2e657a721927ef7241d66f522960dc170e1840ef018620879'
   )
 
   if ($Profile -eq 'rtx2070') {
@@ -206,13 +242,18 @@ try {
       Fail ('不是已验证的零售 RTX 2070 EVO V2 ROM（SHA256=' + $vbiosSha + '）；随包文件应为 328192 字节、SHA256 a8285770…')
     }
   } else {
+    $explicitVbios = -not [string]::IsNullOrWhiteSpace($VbiosPath)
     if ([string]::IsNullOrWhiteSpace($VbiosPath) -and -not $DryRun) {
       $nvapiBytes = Read-CurrentVbiosNvapi
       if ($null -ne $nvapiBytes -and $nvapiBytes.Length -gt 0) {
-        $autoPath = Join-Path $script:Here ('运行中VBIOS备份-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.rom')
-        [IO.File]::WriteAllBytes($autoPath, $nvapiBytes)
-        $VbiosPath = $autoPath
-        Say ('未提供 VBIOS；已通过 NvAPI 读取当前运行 VBIOS（' + $nvapiBytes.Length + ' 字节）: ' + $autoPath) 'Green'
+        if ($nvapiBytes.Length -eq 328192 -and ($knownRetail -contains (Get-Sha256Hex $nvapiBytes))) {
+          Say '当前显示 profile 是随包零售 RTX 2070（NvAPI 读回 328192 字节零售 Option ROM）；切换到旧版 profile 需要原版 40HX VBIOS 或包内 显示覆盖-V19.rom。' 'Yellow'
+        } else {
+          $autoPath = Join-Path $script:Here ('运行中VBIOS备份-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.rom')
+          [IO.File]::WriteAllBytes($autoPath, $nvapiBytes)
+          $VbiosPath = $autoPath
+          Say ('未提供 VBIOS；已通过 NvAPI 读取当前运行 VBIOS（' + $nvapiBytes.Length + ' 字节）: ' + $autoPath) 'Green'
+        }
       }
     }
 
@@ -227,9 +268,9 @@ try {
           if ([string]::IsNullOrWhiteSpace($answer)) { $VbiosPath = $generated } else { $VbiosPath = $answer }
         }
       } elseif ($NoPrompt) {
-        Fail ('NvAPI 自动读取当前 VBIOS 失败，且包根目录没有 显示覆盖-V19.rom；非交互模式不询问 VBIOS。请交互运行 维护工具\重新启用或补做显示输出.cmd，或先把原版 40HX VBIOS / 已生成的 V19 放到包根目录')
+        Fail ('当前没有可用的旧版 VBIOS 来源（NvAPI 读回的是零售 Option ROM 或读取失败），且包根目录没有 显示覆盖-V19.rom；非交互模式不询问 VBIOS。请交互运行 维护工具\切换DP接口有源或无源模式.cmd（会提示放入原版 40HX VBIOS），或先把原版 40HX VBIOS / 已生成的 V19 放到包根目录')
       } else {
-        ActionBand '>> NvAPI 自动读取未成功；请把原版 40HX VBIOS（1MB 整颗备份或 327KB 镜像）或已有 V19 拖进本窗口后回车'
+        ActionBand '>> NvAPI 没读到可用的旧版镜像；请把原版 40HX VBIOS（1MB 整颗备份或 327KB 镜像）或已有 V19 拖进本窗口后回车'
         $VbiosPath = Read-Host '  >'
       }
     }
@@ -243,24 +284,38 @@ try {
       $tryGenerate = $true
     } elseif ($bytes.Length -eq 327168) {
       $inSha = Get-Sha256Hex $bytes
-      if ($knownDpPlus -contains $inSha) {
-        if ($Profile -ne 'dpplus') {
-          # 当前显示在 DP++ 模式时，NvAPI 读到的是 DP++ 镜像；切回标准 V19 需要标准 V19 作输入。
-          $storedV19 = Join-Path $script:Here '显示覆盖-V19.rom'
-          if (Test-Path -LiteralPath $storedV19 -PathType Leaf) {
-            $storedBytes = [IO.File]::ReadAllBytes($storedV19)
-            if ($storedBytes.Length -eq 327168 -and ($knownV19 -contains (Get-Sha256Hex $storedBytes))) {
-              $vbiosFull = (Resolve-Path -LiteralPath $storedV19).Path
-              $bytes = $storedBytes
-              Say ('当前显示在 J1 DP++ 模式；切回标准 V19 使用包内 显示覆盖-V19.rom') 'Gray'
-            } else {
-              Fail '当前显示在 J1 DP++ 模式；包内 显示覆盖-V19.rom 不是已知标准 V19，请提供原版 40HX VBIOS 或标准 V19（-VbiosPath）'
-            }
+      $isV20 = ($knownV20 -contains $inSha) -or ($knownV19 -contains (Get-V20BaseV19Sha256 $bytes))
+      $needStoredV19 = (-not $explicitVbios) -and ((($knownDpPlus -contains $inSha) -and ($Profile -ne 'dpplus')) -or ($isV20 -and ($Profile -ne 'v20')))
+      if ($needStoredV19) {
+        # 当前显示在 DP++/V20 模式时，NvAPI 读到的是改造后的镜像；切到其它 profile 需要标准 V19 作输入。
+        $storedV19 = Join-Path $script:Here '显示覆盖-V19.rom'
+        if (Test-Path -LiteralPath $storedV19 -PathType Leaf) {
+          $storedBytes = [IO.File]::ReadAllBytes($storedV19)
+          if ($storedBytes.Length -eq 327168 -and ($knownV19 -contains (Get-Sha256Hex $storedBytes))) {
+            $vbiosFull = (Resolve-Path -LiteralPath $storedV19).Path
+            $bytes = $storedBytes
+            Say ('当前显示在 J1 DP++/V20 模式；切换使用包内 显示覆盖-V19.rom') 'Gray'
           } else {
-            Fail '当前显示在 J1 DP++ 模式；切回标准 V19 需要原版 40HX VBIOS 或标准 V19（包根 显示覆盖-V19.rom 不存在）。请把原版 VBIOS 放进包根目录或用 -VbiosPath 指定'
+            Fail '当前显示在 J1 DP++/V20 模式；包内 显示覆盖-V19.rom 不是已知标准 V19，请提供原版 40HX VBIOS 或标准 V19（-VbiosPath）'
+          }
+        } else {
+          $reverted = $null
+          if ($isV20) {
+            $cand = Get-V20RevertedV19Bytes $bytes
+            if ($null -ne $cand -and $cand -is [byte[]] -and ($knownV19 -contains (Get-Sha256Hex $cand))) { $reverted = $cand }
+          }
+          if ($null -ne $reverted) {
+            if (-not $DryRun) {
+              [IO.File]::WriteAllBytes($storedV19, $reverted)
+              Say ('已从当前 V20 还原出标准 V19 并保存: ' + $storedV19) 'Gray'
+            }
+            $vbiosFull = $storedV19
+            $bytes = $reverted
+          } else {
+            Fail '当前显示在 J1 DP++/V20 模式且包内没有 显示覆盖-V19.rom；请提供原版 40HX VBIOS 或标准 V19（-VbiosPath）'
           }
         }
-      } elseif ($knownV19 -notcontains $inSha) {
+      } elseif ($knownV19 -notcontains $inSha -and -not $isV20 -and $knownDpPlus -notcontains $inSha) {
         $tryGenerate = $true
       }
     }
@@ -286,14 +341,16 @@ try {
       Fail 'DryRun 不生成 V19；请提供已生成的 V19，或不带 -DryRun 运行以自动生成'
     }
 
-    if ($bytes.Length -ne 327168) { Fail ('VBIOS 大小不对：' + $bytes.Length + ' 字节；支持原版 1047040 字节整颗备份自动生成，或 327168 字节 V19') }
+    if ($bytes.Length -ne 327168) { Fail ('VBIOS 大小不对：' + $bytes.Length + ' 字节；支持原版 1047040 字节整颗备份自动生成，或 327168 字节 V19；328192 字节零售 Option ROM 不能作为旧版 profile 输入') }
     if ($bytes[0] -ne 0x55 -or $bytes[1] -ne 0xAA) { Fail 'VBIOS 不是 55 AA 开头的有效 ROM' }
     $vbiosSha = Get-Sha256Hex $bytes
     Say ('VBIOS: ' + $vbiosFull) 'Gray'
     Say ('大小: ' + $bytes.Length + ' 字节，SHA256: ' + $vbiosSha) 'Gray'
-    $acceptedSha = ($knownV19 -contains $vbiosSha) -or (($Profile -eq 'dpplus') -and ($knownDpPlus -contains $vbiosSha))
+    $acceptedSha = ($knownV19 -contains $vbiosSha) -or
+      (($Profile -eq 'dpplus') -and ($knownDpPlus -contains $vbiosSha)) -or
+      (($Profile -eq 'v20') -and (($knownV20 -contains $vbiosSha) -or ($knownV19 -contains (Get-V20BaseV19Sha256 $bytes))))
     if (-not $acceptedSha) {
-      Fail ('这个 327KB ROM 不是上游 v3.2.1 接受的 V19/DP++ 映像（SHA256=' + $vbiosSha + '）；请用原版 VBIOS 生成 V19')
+      Fail ('这个 327KB ROM 不是当前 profile 接受的 V19/V20/DP++ 映像（SHA256=' + $vbiosSha + '）；请用原版 VBIOS 生成 V19')
     }
     if (($knownV19 -contains $vbiosSha) -and -not $DryRun) {
       $storedV19 = Join-Path $script:Here '显示覆盖-V19.rom'
@@ -301,6 +358,15 @@ try {
         [IO.File]::WriteAllBytes($storedV19, $bytes)
         Say ('已保存标准 V19 供切换使用: ' + $storedV19) 'Gray'
       } catch { Say ('[提示] 无法保存标准 V19 备份: ' + $_.Exception.Message) 'Yellow' }
+    } elseif (-not $DryRun) {
+      $revertedV19 = Get-V20RevertedV19Bytes $bytes
+      if ($null -ne $revertedV19 -and $revertedV19 -is [byte[]] -and ($knownV19 -contains (Get-Sha256Hex $revertedV19))) {
+        $storedV19 = Join-Path $script:Here '显示覆盖-V19.rom'
+        try {
+          [IO.File]::WriteAllBytes($storedV19, $revertedV19)
+          Say ('已保存 V20 还原出的标准 V19 供切换使用: ' + $storedV19) 'Gray'
+        } catch { Say ('[提示] 无法保存标准 V19 备份: ' + $_.Exception.Message) 'Yellow' }
+      }
     }
   }
 
@@ -332,6 +398,7 @@ try {
   $target = $targets[0]
   if ($target.InstanceId -match 'DEV_([0-9A-Fa-f]{4})') { $devId = $Matches[1].ToUpperInvariant() } else { $devId = '' }
   if ($Profile -eq 'dpplus') { $action = '-display-enable-dpplus' }
+  elseif ($Profile -eq 'v20') { $action = '-display-enable-v20' }
   elseif ($devId -eq '1F0B') { $action = '-display-enable' }
   elseif ($devId -in @('1F06','1F07')) { $action = '-display-enable-swap' }
   else { Fail ('不支持的设备 ID: ' + $devId) }
@@ -387,12 +454,12 @@ try {
   if ($Profile -eq 'rtx2070') {
     Say ('[OK] 已启用 40HX 显示输出：' + $profileLabel + '（DISPLAY.CFG 已写入；零售 Option ROM + 16 个显示 RM 键已写入当前驱动类键；GSP 已关闭）') 'Green'
   } else {
-    Say ('[OK] 已启用 40HX 显示输出：' + $profileLabel + '（DISPLAY.CFG 已写入；V19/16 个 RM 键已写入当前驱动类键；GSP 已关闭）') 'Green'
+    Say ('[OK] 已启用 40HX 显示输出：' + $profileLabel + '（DISPLAY.CFG 已写入；V19/V20/16 个 RM 键已写入当前驱动类键；GSP 已关闭）') 'Green'
   }
   Say '必须【完全关机】再开机（不是“重启”）；登录后等约 15 秒，双击 解锁状态检查.bat 或运行 40HXInstaller.exe -display-status 检查。' 'Yellow'
   Say 'J1 DP 出图/热插拔与 J5 输出已在实测验证正常；J5 物理 DVI 但实际输出 HDMI 2.0b，直插 DVI 显示器无图属预期；DVI 显示器用 J1 DP→DVI 主动式或 DP→VGA，J5 用 DVI→HDMI 无源转接头。' 'Yellow'
   Say '回滚：运行 维护工具\关闭显示输出.cmd（等价于 40HXInstaller.exe -display-disable）。' 'Gray'
-  Say '需要切回旧版 V19（回退）或旧版 J1 DP++：运行 维护工具\切换DP接口有源或无源模式.cmd（或本脚本 -Profile standard/dpplus）。' 'Gray'
+  Say '需要切回旧版 V19（回退）、旧版 J1 DP++ 或旧版 V20：运行 维护工具\切换DP接口有源或无源模式.cmd（或本脚本 -Profile standard/dpplus/v20）。' 'Gray'
   Say ('本次日志: ' + $script:Log) 'Gray'
   exit 0
 } catch {

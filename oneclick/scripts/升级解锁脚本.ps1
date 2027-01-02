@@ -105,7 +105,7 @@ function ConvertTo-UpgradeSettings {
   $profile = 'standard'
   if ($names -contains 'displayProfile' -and -not [string]::IsNullOrWhiteSpace([string]$State.displayProfile)) {
     $pv = [string]$State.displayProfile
-    if ($pv -in @('rtx2070', 'standard', 'dpplus')) { $profile = $pv }
+    if ($pv -in @('rtx2070', 'standard', 'dpplus', 'v20')) { $profile = $pv }
     else { [void]$errors.Add('displayProfile 无效: ' + $pv) }
   } else { [void]$notes.Add('旧 state 没有 displayProfile，按旧版 V19（standard）处理') }
   $phase = ''
@@ -153,6 +153,7 @@ function Get-UpgradeDisplayLabel {
   param($Settings)
   if (-not $Settings.DisplayWanted) { return '未启用' }
   if ([string]$Settings.DisplayProfile -eq 'dpplus') { return '启用（旧版 V19 J1 DP++ / 被动转接头）' }
+  if ([string]$Settings.DisplayProfile -eq 'v20') { return '启用（旧版 V20 J1 DP++ / 被动转接头）' }
   if ([string]$Settings.DisplayProfile -eq 'rtx2070') { return '启用（随包零售 RTX 2070 profile）' }
   return '启用（旧版 V19 / 回退）'
 }
@@ -167,7 +168,7 @@ function Get-UpgradePhaseLabel {
 
 function Get-UpgradeSettingsShort {
   param($Settings)
-  $disp = if ($Settings.DisplayWanted) { '开（' + $(if ([string]$Settings.DisplayProfile -eq 'dpplus') { '旧版 DP++' } elseif ([string]$Settings.DisplayProfile -eq 'rtx2070') { '零售 RTX 2070' } else { '旧版 V19' }) + '）' } else { '关' }
+  $disp = if ($Settings.DisplayWanted) { '开（' + $(if ([string]$Settings.DisplayProfile -eq 'dpplus') { '旧版 DP++' } elseif ([string]$Settings.DisplayProfile -eq 'v20') { '旧版 V20' } elseif ([string]$Settings.DisplayProfile -eq 'rtx2070') { '零售 RTX 2070' } else { '旧版 V19' }) + '）' } else { '关' }
   return ((Get-UpgradeRouteLabel $Settings.Route) + ' / ' + (Get-UpgradePcieLabel $Settings.PcieMode) + ' / ReBAR ' + $(if ($Settings.Rebar) { '开' } else { '关' }) + ' / 显示 ' + $disp + ' / 音频 ' + $(if ($Settings.Audio) { '开' } else { '关' }))
 }
 
@@ -516,11 +517,36 @@ function Get-UpgradeEspState {
   return $res
 }
 
+function Get-V20BaseV19Sha256([byte[]]$b) {
+  # V20 = V19 + DCB[4] TMDS 双模通路 + Conn[0].dp=2；还原这两处后计算 V19 哈希。
+  if ($null -eq $b -or $b.Length -ne 327168) { return '' }
+  $dcb = @(0x62, 0x0F, 0x80, 0x02, 0x20, 0x00, 0x02, 0x00)
+  for ($i = 0; $i -lt 8; $i++) { if ($b[0x53EF + $i] -ne $dcb[$i]) { return '' } }
+  $conn = @(0x46, 0x80, 0x02, 0x00)
+  for ($i = 0; $i -lt 4; $i++) { if ($b[0x55CA + $i] -ne $conn[$i]) { return '' } }
+  $segments = @(0x00000, 0x0F400, 0x20400, 0x2BA00, 0x4E200, 0x4FE00)
+  for ($n = 0; $n -lt 5; $n++) {
+    $sum = 0
+    for ($i = $segments[$n]; $i -lt $segments[$n + 1]; $i++) { $sum = ($sum + $b[$i]) -band 0xFF }
+    if ($sum -ne 0) { return '' }
+  }
+  $copy = New-Object byte[] $b.Length
+  [Array]::Copy($b, 0, $copy, 0, $b.Length)
+  $copy[0x53EF] = 0x0F
+  for ($i = 1; $i -lt 8; $i++) { $copy[0x53EF + $i] = 0 }
+  $copy[0x55CA] = 0x46; $copy[0x55CB] = 0; $copy[0x55CC] = 0x02; $copy[0x55CD] = 0
+  $s = 0
+  for ($i = 0; $i -lt 0xF3FF; $i++) { $s = ($s + $copy[$i]) -band 0xFF }
+  $copy[0xF3FF] = [byte]((256 - $s) -band 0xFF)
+  return ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($copy)) -replace '-', '').ToLowerInvariant()
+}
+
 function Get-UpgradeDisplayProfileFromRegistry {
   $res = @{ Ok = $false; Profile = 'standard'; Known = $false; Hash = ''; Reason = ''; Error = '' }
   $knownRetail = @()
   $knownV19 = @()
   $knownDpPlus = @()
+  $knownV20 = @()
   try {
     if (Test-Path -LiteralPath $script:DisplayMigrationScript -PathType Leaf) {
       $txt = Get-Content -LiteralPath $script:DisplayMigrationScript -Raw -Encoding UTF8 -ErrorAction Stop
@@ -530,6 +556,8 @@ function Get-UpgradeDisplayProfileFromRegistry {
       if ($m.Success) { $knownV19 = @([regex]::Matches($m.Groups[1].Value, '[0-9a-fA-F]{64}') | ForEach-Object { $_.Value.ToLowerInvariant() }) }
       $m = [regex]::Match($txt, '(?s)\$knownDpPlus\s*=\s*@\((.*?)\)')
       if ($m.Success) { $knownDpPlus = @([regex]::Matches($m.Groups[1].Value, '[0-9a-fA-F]{64}') | ForEach-Object { $_.Value.ToLowerInvariant() }) }
+      $m = [regex]::Match($txt, '(?s)\$knownV20\s*=\s*@\((.*?)\)')
+      if ($m.Success) { $knownV20 = @([regex]::Matches($m.Groups[1].Value, '[0-9a-fA-F]{64}') | ForEach-Object { $_.Value.ToLowerInvariant() }) }
     }
   } catch { }
   $rel = 'SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}'
@@ -550,7 +578,8 @@ function Get-UpgradeDisplayProfileFromRegistry {
         if ($null -ne $vb -and ($vb -is [byte[]])) {
           $sha = [Security.Cryptography.SHA256]::Create().ComputeHash([byte[]]$vb)
           $hex = ([BitConverter]::ToString($sha) -replace '-', '').ToLowerInvariant()
-          $cands += [pscustomobject]@{ Slot = $name; HasBackup = ($null -ne $backup); Hash = $hex; Len = ([byte[]]$vb).Length }
+          $v20Base = Get-V20BaseV19Sha256 ([byte[]]$vb)
+          $cands += [pscustomobject]@{ Slot = $name; HasBackup = ($null -ne $backup); Hash = $hex; Len = ([byte[]]$vb).Length; V20Base = $v20Base }
         }
       } catch { }
       finally { if ($null -ne $slot) { $slot.Close() } }
@@ -560,23 +589,26 @@ function Get-UpgradeDisplayProfileFromRegistry {
     $pool = if ($preferred.Count -gt 0) { $preferred } else { $cands }
     $pick = $null
     foreach ($c in $pool) {
-      if (($knownRetail -contains $c.Hash) -or ($knownDpPlus -contains $c.Hash) -or ($knownV19 -contains $c.Hash)) { $pick = $c; break }
+      if (($knownRetail -contains $c.Hash) -or ($knownDpPlus -contains $c.Hash) -or ($knownV20 -contains $c.Hash) -or ($knownV19 -contains $c.Hash) -or ($c.V20Base -and ($knownV19 -contains $c.V20Base))) { $pick = $c; break }
     }
     if ($null -eq $pick) { $pick = $pool[0] }
     $res.Hash = [string]$pick.Hash
-    if ($knownRetail.Count -eq 0 -and $knownV19.Count -eq 0 -and $knownDpPlus.Count -eq 0) {
-      $res.Reason = '未能从 显示补丁迁移.ps1 读取已知零售/V19/DP++ 哈希，按旧版 V19 处理'
+    if ($knownRetail.Count -eq 0 -and $knownV19.Count -eq 0 -and $knownDpPlus.Count -eq 0 -and $knownV20.Count -eq 0) {
+      $res.Reason = '未能从 显示补丁迁移.ps1 读取已知零售/V19/V20/DP++ 哈希，按旧版 V19 处理'
     } elseif ($knownRetail -contains $pick.Hash) {
       $res.Profile = 'rtx2070'
       $res.Known = $true
     } elseif ($knownDpPlus -contains $pick.Hash) {
       $res.Profile = 'dpplus'
       $res.Known = $true
+    } elseif (($knownV20 -contains $pick.Hash) -or ($pick.V20Base -and ($knownV19 -contains $pick.V20Base))) {
+      $res.Profile = 'v20'
+      $res.Known = $true
     } elseif ($knownV19 -contains $pick.Hash) {
       $res.Profile = 'standard'
       $res.Known = $true
     } else {
-      $res.Reason = '当前显示 VBIOS 哈希不在已知零售/V19/DP++ 列表，按旧版 V19 处理'
+      $res.Reason = '当前显示 VBIOS 哈希不在已知零售/V19/V20/DP++ 列表，按旧版 V19 处理'
     }
     $res.Ok = $true
   } catch { $res.Error = $_.Exception.Message }
@@ -905,11 +937,12 @@ function Invoke-Upgrade {
     return 2
   }
   $st = $val.Settings
-  if ($st.DisplayWanted -and [string]$st.DisplayProfile -eq 'standard') {
+  if ($st.DisplayWanted -and [string]$st.DisplayProfile -in @('standard', 'v20')) {
     $liveProf = Get-UpgradeDisplayProfileFromRegistry
     if ($liveProf.Ok -and $liveProf.Known -and [string]$liveProf.Profile -eq 'rtx2070') {
+      $oldProfile = [string]$st.DisplayProfile
       $st.DisplayProfile = 'rtx2070'
-      WarnMsg '旧 state 的 displayProfile=standard 指旧版 V19；当前类键检测到随包零售 RTX 2070 Option ROM，升级按 rtx2070 保留。'
+      WarnMsg ('旧 state 的 displayProfile=' + $oldProfile + ' 指旧版 profile；当前类键检测到随包零售 RTX 2070 Option ROM，升级按 rtx2070 保留。')
     }
   }
   foreach ($n in @($val.Notes)) { WarnMsg ([string]$n) }
@@ -953,6 +986,26 @@ function Invoke-Upgrade {
     Say ''
     Say '已取消，什么都没改。' 'Yellow'
     return 0
+  }
+
+  if (-not $usingAuto -and -not [string]::IsNullOrWhiteSpace([string]$sel.Path)) {
+    $oldRoot = Split-Path -Parent (Split-Path -Parent ([string]$sel.Path))
+    $oldV19 = Join-Path $oldRoot '显示覆盖-V19.rom'
+    $newV19 = Join-Path $script:Here '显示覆盖-V19.rom'
+    if ((Test-Path -LiteralPath $oldV19 -PathType Leaf) -and -not (Test-Path -LiteralPath $newV19 -PathType Leaf)) {
+      try {
+        $v19Bytes = [IO.File]::ReadAllBytes($oldV19)
+        $knownV19Up = @()
+        $txtUp = Get-Content -LiteralPath $script:DisplayMigrationScript -Raw -Encoding UTF8 -ErrorAction Stop
+        $mUp = [regex]::Match($txtUp, '(?s)\$knownV19\s*=\s*@\((.*?)\)')
+        if ($mUp.Success) { $knownV19Up = @([regex]::Matches($mUp.Groups[1].Value, '[0-9a-fA-F]{64}') | ForEach-Object { $_.Value.ToLowerInvariant() }) }
+        $v19Hash = ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($v19Bytes)) -replace '-', '').ToLowerInvariant()
+        if ($v19Bytes.Length -eq 327168 -and ($knownV19Up -contains $v19Hash)) {
+          Copy-Item -LiteralPath $oldV19 -Destination $newV19 -Force -ErrorAction Stop
+          InfoMsg ('已从旧包迁移 显示覆盖-V19.rom（' + $v19Hash.Substring(0, 12) + '…）')
+        }
+      } catch { WarnMsg ('迁移旧包 显示覆盖-V19.rom 失败：' + $_.Exception.Message) }
+    }
   }
 
   $priorExisted = Test-Path -LiteralPath $script:StateFile -PathType Leaf

@@ -162,6 +162,102 @@ func PrepareDPPlus(data []byte) ([]byte, error) {
 	return image, nil
 }
 
+func v20Signature(image []byte) bool {
+	if len(image) != V19Size {
+		return false
+	}
+	for _, edit := range v20Edits {
+		if !bytes.HasPrefix(image[edit.offset:], []byte(edit.after)) {
+			return false
+		}
+	}
+	return true
+}
+
+func v19ChecksumsValid(image []byte) bool {
+	if len(image) != V19Size {
+		return false
+	}
+	for _, segment := range v19Segments {
+		var sum byte
+		for _, b := range image[segment.start:segment.end] {
+			sum += b
+		}
+		if sum != 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func revertV20(image []byte) ([]byte, error) {
+	if !v20Signature(image) {
+		return nil, errors.New("not a V20 image")
+	}
+	raw := bytes.Clone(image)
+	for _, edit := range v20Edits {
+		copy(raw[edit.offset:], []byte(edit.before))
+	}
+	if err := applyEdits(raw, nil, true); err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
+// v20BaseDigest returns the V19 base digest of a checksum-valid V20 image.
+func v20BaseDigest(image []byte) (string, bool) {
+	if !v20Signature(image) || !v19ChecksumsValid(image) {
+		return "", false
+	}
+	raw, err := revertV20(image)
+	if err != nil {
+		return "", false
+	}
+	digest := imageDigest(raw)
+	if !knownV19(digest) {
+		return "", false
+	}
+	return digest, true
+}
+
+// PrepareV20 only accepts a known V20 image or input accepted by PrepareV19.
+// Legacy V20 images are upgraded with the LPWR_PCIE automatic-Gen3 edit.
+func PrepareV20(data []byte) ([]byte, error) {
+	if base, ok := v20BaseDigest(data); ok {
+		if freshV19(base) {
+			return data, nil
+		}
+		legacy, err := revertV20(data)
+		if err != nil {
+			return nil, err
+		}
+		upgraded, err := upgradeLegacyV19(legacy)
+		if err != nil {
+			return nil, err
+		}
+		image := bytes.Clone(upgraded)
+		if err := applyEdits(image, v20Edits[:], true); err != nil {
+			return nil, err
+		}
+		if newBase, ok := v20BaseDigest(image); !ok || !freshV19(newBase) {
+			return nil, errors.New("unexpected upgraded V20 SHA-256")
+		}
+		return image, nil
+	}
+	v19, err := PrepareV19(data)
+	if err != nil {
+		return nil, err
+	}
+	image := bytes.Clone(v19)
+	if err := applyEdits(image, v20Edits[:], true); err != nil {
+		return nil, err
+	}
+	if base, ok := v20BaseDigest(image); !ok || base != imageDigest(v19) {
+		return nil, errors.New("unexpected V20 SHA-256 for this V19 image")
+	}
+	return image, nil
+}
+
 // upgradeLegacyV19 adds the LPWR_PCIE automatic-Gen3 edit to a legacy V19 or
 // DP++ image and fixes the affected ROM segment checksum. The caller verifies
 // the resulting digest.

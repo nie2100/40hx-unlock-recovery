@@ -49,6 +49,13 @@ DPPLUS_EDITS = (
     (0x59B7, "40", "20"),
 )
 
+# V20 is a second J1 DP++ implementation: it adds DCB[4] as a TMDS dual-mode
+# path on I2C 6 and marks connector 0 as dual-mode DisplayPort.
+V20_EDITS = (
+    (0x53EF, "0f00000000000000", "620f800220000200"),
+    (0x55CA, "46000200", "46800200"),
+)
+
 ROM_SEGMENTS = [
     ("ROM[0]", 0x00000, 0x0F400),
     ("ROM[1]", 0x0F400, 0x20400),
@@ -134,7 +141,23 @@ def dpplus_image(v19: bytes) -> bytearray:
     return raw
 
 
+def v20_image(v19: bytes) -> bytearray:
+    if len(v19) != EXPECTED_LEN or hashlib.sha256(v19).hexdigest() not in DPPLUS_BY_V19:
+        raise ValueError("V20 requires a known ASUS V19 image")
+    raw = bytearray(v19)
+    for offset, before, after in V20_EDITS:
+        patch_block(raw, offset, before, after, "V20 DP++")
+    _, start, end = ROM_SEGMENTS[0]
+    fix_sum8(raw, start, end)
+    for name, start, end in ROM_SEGMENTS:
+        if sum(raw[start:end]) & 0xff:
+            raise ValueError(f"Invalid {name} checksum after V20 edits")
+    return raw
+
+
 def patch_vbios(stock_bytes: bytes, profile: str = "v19") -> bytearray:
+    if profile == "v20":
+        return v20_image(patch_vbios(stock_bytes, "v19"))
     if profile == "dpplus":
         return dpplus_image(patch_vbios(stock_bytes))
     if profile not in ("v16", "v17", "v19"):
@@ -364,9 +387,9 @@ def main() -> int:
     ap.add_argument("-o", "--output", required=True, type=Path, help="Path to write patched software-override VBIOS")
     ap.add_argument(
         "--profile",
-        choices=("v19", "dpplus", "v17", "v16"),
+        choices=("v20", "v19", "dpplus", "v17", "v16"),
         default="v19",
-        help="Use v19 for native J1 DP or J5 HDMI (default), dpplus for passive J1 DP to HDMI",
+        help="Use v19 for native J1 DP or J5 HDMI (default), dpplus/v20 for passive J1 DP to HDMI",
     )
     ap.add_argument(
         "--pure-dvid",

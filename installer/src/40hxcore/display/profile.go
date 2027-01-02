@@ -63,7 +63,8 @@ func rtx2070ImageDigest(image []byte) string {
 	return fmt.Sprintf("%x", sha256.Sum256(image))
 }
 
-func knownV19(digest string) bool {
+// knownV19 is a variable so tests can exercise synthetic images.
+var knownV19 = func(digest string) bool {
 	return digest == v19SHA256 || digest == v19Issue51SHA256 ||
 		digest == v19LegacySHA256 || digest == v19LegacyIssue51SHA256
 }
@@ -81,6 +82,12 @@ func ValidImage(image []byte) bool {
 
 func ValidRTX2070Image(image []byte) bool {
 	return rtx2070ImageDigest(image) == rtx2070SHA256
+}
+
+// freshV19 reports whether a V19 digest carries the LPWR_PCIE edit. Tests
+// replace it to exercise synthetic images.
+var freshV19 = func(digest string) bool {
+	return digest == v19SHA256 || digest == v19Issue51SHA256
 }
 
 // The backup identifies the base V19, including when the standalone DP++
@@ -119,10 +126,13 @@ const (
 	RTX2070GSP            = RTX2070Minimal | V19GSP
 	RTX2070VBIOSOnly      = RTX2070Minimal | 8
 	RTX2070DisplayKeys    = RTX2070Minimal | 16
+	V20              Mode = 32
+	V20GSP                = V20 | V19GSP
 )
 
 func (m Mode) IsDPPlus() bool   { return m&DPPlus != 0 }
 func (m Mode) IsRTX2070() bool  { return m&RTX2070Minimal != 0 }
+func (m Mode) IsV20() bool      { return m&V20 != 0 }
 func (m Mode) GSPEnabled() bool { return m&V19GSP != 0 }
 
 func (d Device) validateImage(image []byte, mode Mode) (string, error) {
@@ -130,7 +140,7 @@ func (d Device) validateImage(image []byte, mode Mode) (string, error) {
 		return "", errors.New("unsupported display device")
 	}
 	switch mode {
-	case V19, V19GSP, DPPlus, DPPlusGSP, RTX2070Minimal, RTX2070GSP, RTX2070VBIOSOnly, RTX2070DisplayKeys:
+	case V19, V19GSP, DPPlus, DPPlusGSP, V20, V20GSP, RTX2070Minimal, RTX2070GSP, RTX2070VBIOSOnly, RTX2070DisplayKeys:
 	default:
 		return "", errors.New("unsupported display profile")
 	}
@@ -140,8 +150,21 @@ func (d Device) validateImage(image []byte, mode Mode) (string, error) {
 		}
 		return rtx2070SHA256, nil
 	}
+	if mode.IsV20() {
+		base, ok := v20BaseDigest(image)
+		if !ok {
+			return "", errors.New("J1 DP++ V20 requires a verified V20 image")
+		}
+		if !freshV19(base) {
+			return "", errors.New("legacy V20 image must be regenerated with the LPWR_PCIE automatic-Gen3 edit")
+		}
+		return base, nil
+	}
+	if _, ok := v20BaseDigest(image); ok {
+		return "", errors.New("unexpected V20 image for this display profile")
+	}
 	base, plus := baseV19(imageDigest(image))
-	if base != v19SHA256 && base != v19Issue51SHA256 {
+	if !freshV19(base) {
 		return "", errors.New("legacy V19 image must be regenerated with the LPWR_PCIE automatic-Gen3 edit")
 	}
 	if mode.IsDPPlus() && !plus {
@@ -269,7 +292,8 @@ func (d Device) SwitchDPPlus(store Store, image []byte, mode Mode) error {
 	if current.IsRTX2070() {
 		return ErrRestoreRequired
 	}
-	if mode.GSPEnabled() != current.GSPEnabled() || (!current.IsDPPlus() && !mode.IsDPPlus()) {
+	if mode.GSPEnabled() != current.GSPEnabled() ||
+		(!current.IsDPPlus() && !current.IsV20() && !mode.IsDPPlus() && !mode.IsV20()) {
 		return ErrRestoreRequired
 	}
 	if base != saved {
@@ -338,7 +362,7 @@ func (d Device) applyMode(store Store, image []byte, mode Mode, setPolicy func(b
 			previous["$profile"] = []byte("rtx2070")
 		}
 		previous["$vbios"] = []byte(rtx2070SHA256)
-	} else if digest, _ := baseV19(imageDigest(image)); digest != "" && digest != v19SHA256 {
+	} else if digest := v19BaseDigest(image); digest != "" && digest != v19SHA256 {
 		previous["$vbios"] = []byte(digest)
 	}
 	if mode.GSPEnabled() {
@@ -391,7 +415,26 @@ func (record *displayBackup) matchesImageBytes(image []byte) bool {
 	if record.mode.IsRTX2070() {
 		return record.matchesImage(rtx2070ImageDigest(image))
 	}
-	return record.matchesImage(imageDigest(image))
+	if base, ok := v20BaseDigest(image); ok {
+		return record.matchesBase(base)
+	}
+	base, _ := baseV19(imageDigest(image))
+	return record.matchesBase(base)
+}
+
+func (record *displayBackup) matchesBase(base string) bool {
+	if record.anyPrimary {
+		return base == v19SHA256 || base == v19LegacySHA256
+	}
+	return base != "" && base == record.digest
+}
+
+func v19BaseDigest(image []byte) string {
+	if base, ok := v20BaseDigest(image); ok {
+		return base
+	}
+	base, _ := baseV19(imageDigest(image))
+	return base
 }
 
 func readBackup(store Store) (*displayBackup, error) {

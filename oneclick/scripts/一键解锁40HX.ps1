@@ -15,7 +15,7 @@
 #     NVIDIA 显示驱动包（不重启，完全关机后生效）；客户不需要下载 DDU，冷启动后直接装官方驱动。原生路线不自动卸。
 #   · 自动收尾：Gen3 新机制只清理旧任务/0x5/GEN2.CFG（无新任务；自动升速依赖随包零售 RTX 2070 显示 profile）；
 #     Gen2 兼容特殊模式写 GEN2.CFG=1 + Gen2 登录任务 + Gen2Win Rebind 重训任务；若首次选了显示，收尾写入随包零售 RTX 2070 Option ROM + 16 个显示 RM 键 + DISPLAY.CFG + 关 GSP
-#     （原生 -display-enable / 官方 -display-enable-swap）；旧版 V19（standard/dpplus）保留用于回退与旧 state 兼容。显示输出以首次选择为准，收尾不再询问。
+#     （原生 -display-enable / 官方 -display-enable-swap）；旧版 V19/V20（standard/dpplus/v20）保留用于回退与旧 state 兼容。显示输出以首次选择为准，收尾不再询问。
 #   · 原生路线：检测 1F0B 魔改驱动就绪；官方路线：检测 1F06/1F07 官方驱动就绪（状态码 28 只提示装驱动）。
 #   · 已收尾再运行：只读确认，不再改 EFI/驱动/显示；修 PCIe 用 维护工具\恢复GEN2或GEN3.cmd。
 #     Gen3 新机制遇到蓝屏/掉卡可切 Gen2 兼容特殊模式：维护工具\切换PCIe模式为GEN2.cmd（在正常 Windows 里运行）。
@@ -92,7 +92,7 @@ $script:ReBarForceReason = ''
 $script:FwGuid = '{8be4df61-93ca-11d2-aa0d-00e098032b8c}'
 $script:FwTypeLoaded = $false
 $script:Expected = @{
-  Installer   = '8e0e03e80c04b2b6657672e181ac6ac74fd1f5da3b46c3dfc991c0f385289b90'
+  Installer   = '05fbad710982b0d22c809aa2b02384b1d64cc1362ec6e8bd4f96a68adeb84bdb'
   Efi         = '89165a832916118e43758329003d4b18975b46ed537c983f7bb74a278e88779b'
   CustomEfi   = '89165a832916118e43758329003d4b18975b46ed537c983f7bb74a278e88779b'
 }
@@ -2883,6 +2883,7 @@ function Convert-RouteChoiceToPick {
 function Get-DisplayProfileLabel {
   param([string]$Profile)
   if ($Profile -eq 'dpplus') { return '旧版 V19 J1 DP++（被动转接头）' }
+  if ($Profile -eq 'v20') { return '旧版 V20 J1 DP++（被动转接头）' }
   if ($Profile -eq 'standard') { return '旧版 V19（回退）' }
   if ($Profile -eq 'rtx2070') { return '随包零售 RTX 2070 profile' }
   return '旧版 V19（state 未记录）'
@@ -2892,7 +2893,7 @@ function Get-ExplicitDisplayProfile {
   # 显式 -Choice 部署路径不做显示器探测；同路线且启用显示时沿用旧 state 的 DP++ profile。
   param([string]$Route, [string]$DisplayArg, $State)
   if ($DisplayArg -ne 'yes') { return 'rtx2070' }
-  if ($State -and [string]$State.route -eq $Route -and [string]$State.displayProfile -in @('standard','dpplus','rtx2070')) { return [string]$State.displayProfile }
+  if ($State -and [string]$State.route -eq $Route -and [string]$State.displayProfile -in @('standard','dpplus','v20','rtx2070')) { return [string]$State.displayProfile }
   if ($State -and [string]$State.route -eq $Route -and $State.displayWanted -eq $true) { return 'standard' }
   return 'rtx2070'
 }
@@ -3392,7 +3393,7 @@ function Invoke-DisplayEnable {
   if ($DryRun) {
     $a += '-DryRun'
   } elseif ($Yes) {
-    if ($script:DisplayProfile -in @('standard','dpplus')) {
+    if ($script:DisplayProfile -in @('standard','dpplus','v20')) {
       $rom = Join-Path $script:Here '显示覆盖-V19.rom'
       if (Test-Path -LiteralPath $rom -PathType Leaf) { $a += @('-VbiosPath', $rom) }
     }
@@ -3830,7 +3831,7 @@ if ($Route -ne 'auto') {
     $script:DisplayProfile = 'rtx2070'
     if ($script:UnlockState -and [string]$script:UnlockState.route -eq $Route -and $script:UnlockState.displayWanted -eq $true) {
       $script:DisplayWanted = $true
-      if ([string]$script:UnlockState.displayProfile -in @('standard','dpplus','rtx2070')) { $script:DisplayProfile = [string]$script:UnlockState.displayProfile }
+      if ([string]$script:UnlockState.displayProfile -in @('standard','dpplus','v20','rtx2070')) { $script:DisplayProfile = [string]$script:UnlockState.displayProfile }
       elseif ([string]::IsNullOrWhiteSpace([string]$script:UnlockState.displayProfile)) { $script:DisplayProfile = 'standard' }
     }
     $script:AudioWanted = $true

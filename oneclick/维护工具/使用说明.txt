@@ -11,7 +11,7 @@
 切换PCIe模式为GEN3.cmd        切回 Gen3 新机制；清理 GEN2.CFG/登录任务/旧 0x5 策略并移除旧重训任务，不写新任务；需输入 GEN3 确认。自动 Gen3 需显示输出（随包零售 RTX 2070 profile）。
 重新启用或补做显示输出.cmd    重新启用/补做显示输出（默认随包零售 RTX 2070 profile；旧版 V19 回退；会关闭 GSP）。
 关闭显示输出.cmd              关闭显示输出（会恢复 GSP/HDCP）。
-切换DP接口有源或无源模式.cmd  选 1 随包零售 RTX 2070 profile（默认，原生支持 J1 无源 DP→HDMI）、2 旧版 V19 J1 DP++（回退）、3 旧版 V19（回退）；会关闭 GSP。
+切换DP接口有源或无源模式.cmd  选 1 随包零售 RTX 2070 profile（默认，原生支持 J1 无源 DP→HDMI）、2 旧版 V19 J1 DP++（回退）、3 旧版 V19（回退）、4 旧版 V20 J1 DP++（回退）；会关闭 GSP。
 收集EFI日志.cmd               出问题时收集 ESP/EFI 日志，发给作者排查。
 MBR转GPT.cmd                  系统盘是 MBR 时转 GPT；先备份并暂停 BitLocker，转换后进 BIOS 关 CSM。
-生成显示VBIOS.cmd             用原版 40HX VBIOS 生成旧版 V19 回退镜像；默认显示使用随包零售 Option ROM，不需要运行。
+生成显示VBIOS.cmd             用原版 40HX VBIOS 生成旧版 V19/V20 回退镜像；默认显示使用随包零售 Option ROM，不需要运行。

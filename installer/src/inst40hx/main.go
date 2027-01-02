@@ -121,7 +121,7 @@ func main() {
 		}
 		removeLegacyGen2Artifacts()
 		return
-	case displayStock, displayEnableGSP, displayNoGSP, displaySwap, displayGSP, displayDPPlus, displayDPPlusGSP, displayOff, displayStatus:
+	case displayStock, displayEnableGSP, displayNoGSP, displaySwap, displayGSP, displayDPPlus, displayDPPlusGSP, displayV20, displayV20GSP, displayOff, displayStatus:
 		var image []byte
 		var cleanupErr error
 		if imageIndex >= 0 {
@@ -352,6 +352,8 @@ func printHelp() {
 	fmt.Println("         40HXInstaller.exe -display-enable-swap-gsp <rom|v19> #", tr("legacy V19 with GSP on for active 1F06/1F07", "устаревший V19 с GSP для активного 1F06/1F07", "旧版 V19 开启 GSP（仅 1F06/1F07）"))
 	fmt.Println("         40HXInstaller.exe -display-enable-dpplus <rom|v19> #", tr("legacy V19 J1 DP++, 1F0B/1F06/1F07, GSP off", "устаревший V19 J1 DP++, 1F0B/1F06/1F07, GSP выкл.", "旧版 V19 J1 DP++，1F0B/1F06/1F07，关闭 GSP"))
 	fmt.Println("         40HXInstaller.exe -display-enable-dpplus-gsp <rom|v19> #", tr("legacy V19 J1 DP++, 1F06/1F07, GSP on", "устаревший V19 J1 DP++, 1F06/1F07, GSP вкл.", "旧版 V19 J1 DP++，1F06/1F07，开启 GSP"))
+	fmt.Println("         40HXInstaller.exe -display-enable-v20 <rom|v19|v20> #", tr("legacy V20 J1 DP++, 1F0B/1F06/1F07, GSP off", "устаревший V20 J1 DP++, 1F0B/1F06/1F07, GSP выкл.", "旧版 V20 J1 DP++，1F0B/1F06/1F07，关闭 GSP"))
+	fmt.Println("         40HXInstaller.exe -display-enable-v20-gsp <rom|v19|v20> #", tr("legacy V20 J1 DP++, 1F06/1F07, GSP on", "устаревший V20 J1 DP++, 1F06/1F07, GSP вкл.", "旧版 V20 J1 DP++，1F06/1F07，开启 GSP"))
 	fmt.Println("         40HXInstaller.exe -display-status                 #", tr("check EFI, driver and VBIOS override without a monitor", "проверить EFI, драйвер и VBIOS без монитора", "无需显示器即可检查 EFI、驱动和 VBIOS 覆盖"))
 	fmt.Println("         40HXInstaller.exe -display-disable                #", tr("restore display settings", "вернуть настройки видеовыходов", "还原显示设置"))
 	fmt.Println(tr("         40HXInstaller.exe -devid-swap  # enable auto DEVID swap (36 SM->RTX 2070, 34 SM->RTX 2060S)", "         40HXInstaller.exe -devid-swap  # включить авто-свап DEVID (36 SM->RTX 2070, 34 SM->RTX 2060S)", "        40HXInstaller.exe -devid-swap  # 启用自动 DEVID 切换 (36 SM->RTX 2070, 34 SM->RTX 2060S)"))

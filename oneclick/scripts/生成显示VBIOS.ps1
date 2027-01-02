@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 # =============================================================================
-# 生成显示VBIOS.ps1 —— 把用户自己的原版 ASUS CMP 40HX VBIOS 生成 V19 / V17 / V16
+# 生成显示VBIOS.ps1 —— 把用户自己的原版 ASUS CMP 40HX VBIOS 生成 V20 / V19 / V17 / V16
 #   · PowerShell 移植自：
 #     https://github.com/cat3399/cmp40hx-display-unlock/blob/main/poc/vbios/patch_vbios.py
 #     原脚本 Copyright (c) 2026 cat3399 and contributors，MIT License
@@ -14,7 +14,7 @@
 param(
   [Parameter(Mandatory = $true)][string]$InputPath,
   [Parameter(Mandatory = $true)][string]$OutputPath,
-  [ValidateSet('v19', 'v17', 'v16')][string]$PatchProfile = 'v19',
+  [ValidateSet('v20', 'v19', 'v17', 'v16')][string]$PatchProfile = 'v19',
   [switch]$PureDvid
 )
 
@@ -158,8 +158,8 @@ try {
   elseif ($stockSha -eq $script:ExpectedStock2Sha256) { $stockVariant = 'issue51' }
   if (-not $stockVariant) {
     Write-Host 'WARNING: Input SHA256 differs from the two known ASUS CMP 40HX dumps; strict byte assertions will still run.'
-  } elseif ($stockVariant -eq 'issue51' -and $PatchProfile -ne 'v19') {
-    throw '这个 ASUS CMP 40HX VBIOS 变体只支持 V19（-PatchProfile v19）'
+  } elseif ($stockVariant -eq 'issue51' -and $PatchProfile -notin @('v19', 'v20')) {
+    throw '这个 ASUS CMP 40HX VBIOS 变体只支持 V19 / V20（-PatchProfile v19 或 v20）'
   }
 
   [byte[]]$raw = New-Object byte[] $inputBytes.Length
@@ -197,6 +197,10 @@ try {
     @([uint32]0x04822F76, [uint32]0x04600010),
     @([uint32]0x01033F32, $j5W1)
   )
+  if ($PatchProfile -eq 'v20') {
+    # V20: add DCB[4] (J1 TMDS dual-mode path, type=2, i2c=6, link=2)
+    $dcbEntries += ,@([uint32]0x02800F62, [uint32]0x00020020)
+  }
   for ($i = 0; $i -lt 16; $i++) {
     if ($i -lt $dcbEntries.Count) {
       $w0 = $dcbEntries[$i][0]
@@ -209,8 +213,9 @@ try {
     Set-UInt32LE $raw (0x53CF + $i * 8 + 4) $w1
   }
   $raw[0x55C7] = 0x10
+  $conn0 = if ($PatchProfile -eq 'v20') { [uint32]0x00028046 } else { [uint32]0x00020046 }
   $connectors = @(
-    [uint32]0x00020046,
+    $conn0,
     [uint32]0x00010161,
     [uint32]0x01000246,
     $j5Conn
@@ -253,7 +258,7 @@ try {
   foreach ($e in $sorSeq) { Set-ByteChecked $raw $e[0] $e[1] $e[2] 'SOR_SEQ_INST' }
 
   # 5. v19 DisplayPort BIT 'd' fixes
-  if ($PatchProfile -eq 'v19') {
+  if ($PatchProfile -in @('v19', 'v20')) {
     Set-BlockChecked $raw 0x5D3C '6e38c16140fcffffff01000000' '6e38c161400cf0ffff42040000' 'DP_PLL_CTL'
     Set-BlockChecked $raw 0x5D49 '7a0cc0614010030001' '7a0cc0614010030505' 'DP_SOR_PLL0'
     Set-BlockChecked $raw 0x5D5B '7ab8c1614000050000' '7ab8c1614000050038' 'DP_SOR_PLL4'
@@ -338,13 +343,28 @@ try {
   [System.IO.File]::WriteAllBytes($outFull, $raw)
   $outSha = Get-Sha256Hex $raw
   $label = switch ($PatchProfile) {
+    'v20' { 'V20 (J5 HDMI 2.0b + J1 Native DP + J1 DP++ dual-mode)' }
     'v19' { 'V19 (J5 HDMI 2.0b + J1 Native DP 1.4a)' }
     'v17' { 'V17 (J5 HDMI 2.0b)' }
     default { 'V16 (J5 Pure DVI-D)' }
   }
   Write-Host ("Output : {0} ({1} bytes, {2} bytes patched, {3})" -f $outFull, $raw.Length, $diffCount, $label)
   Write-Host ("SHA256 : {0}" -f $outSha)
-  if ($PatchProfile -eq 'v19' -and $outSha -eq $script:ExpectedV19Sha256) {
+  if ($PatchProfile -eq 'v20') {
+    [byte[]]$reverted = New-Object byte[] $raw.Length
+    [Array]::Copy($raw, 0, $reverted, 0, $raw.Length)
+    [Array]::Copy((Convert-HexToBytes '0f00000000000000'), 0, $reverted, 0x53EF, 8)
+    [Array]::Copy((Convert-HexToBytes '46000200'), 0, $reverted, 0x55CA, 4)
+    Fix-Sum8 $reverted 0x00000 0x0F400
+    $revertedSha = Get-Sha256Hex $reverted
+    if ($stockVariant -eq 'reference' -and $revertedSha -eq $script:ExpectedV19Sha256) {
+      Write-Host 'VERIFIED: V20 base matches the reference proven V19 digest!'
+    } elseif ($stockVariant -eq 'issue51' -and $revertedSha -eq $script:ExpectedV19Variant2Sha256) {
+      Write-Host 'VERIFIED: V20 base matches the reference proven V19 digest (issue #51 variant)!'
+    } else {
+      Write-Host 'WARNING: V20 base SHA256 is not a known reference digest; display enable may reject it.'
+    }
+  } elseif ($PatchProfile -eq 'v19' -and $outSha -eq $script:ExpectedV19Sha256) {
     Write-Host 'VERIFIED: Exact byte-for-byte match with reference proven V19 digest!'
   } elseif ($PatchProfile -eq 'v19' -and $outSha -eq $script:ExpectedV19Variant2Sha256) {
     Write-Host 'VERIFIED: Exact byte-for-byte match with reference proven V19 digest (issue #51 variant)!'

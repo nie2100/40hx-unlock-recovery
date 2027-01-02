@@ -33,6 +33,29 @@ function Item([string]$Status, [string]$Label, [string]$Text) {
   elseif ($Status -eq 'OFF') { $script:Yellow++; Say ('  !  ' + $Label + ' : ' + $Text) 'Yellow' }
   else { Say ('  ·  ' + $Label + ' : ' + $Text) 'Gray' }
 }
+function Get-V20BaseV19Sha256([byte[]]$b) {
+  # V20 = V19 + DCB[4] TMDS 双模通路 + Conn[0].dp=2；还原这两处后计算 V19 哈希。
+  if ($null -eq $b -or $b.Length -ne 327168) { return '' }
+  $dcb = @(0x62, 0x0F, 0x80, 0x02, 0x20, 0x00, 0x02, 0x00)
+  for ($i = 0; $i -lt 8; $i++) { if ($b[0x53EF + $i] -ne $dcb[$i]) { return '' } }
+  $conn = @(0x46, 0x80, 0x02, 0x00)
+  for ($i = 0; $i -lt 4; $i++) { if ($b[0x55CA + $i] -ne $conn[$i]) { return '' } }
+  $segments = @(0x00000, 0x0F400, 0x20400, 0x2BA00, 0x4E200, 0x4FE00)
+  for ($n = 0; $n -lt 5; $n++) {
+    $sum = 0
+    for ($i = $segments[$n]; $i -lt $segments[$n + 1]; $i++) { $sum = ($sum + $b[$i]) -band 0xFF }
+    if ($sum -ne 0) { return '' }
+  }
+  $copy = New-Object byte[] $b.Length
+  [Array]::Copy($b, 0, $copy, 0, $b.Length)
+  $copy[0x53EF] = 0x0F
+  for ($i = 1; $i -lt 8; $i++) { $copy[0x53EF + $i] = 0 }
+  $copy[0x55CA] = 0x46; $copy[0x55CB] = 0; $copy[0x55CC] = 0x02; $copy[0x55CD] = 0
+  $s = 0
+  for ($i = 0; $i -lt 0xF3FF; $i++) { $s = ($s + $copy[$i]) -band 0xFF }
+  $copy[0xF3FF] = [byte]((256 - $s) -band 0xFF)
+  return ([BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($copy)) -replace '-', '').ToLowerInvariant()
+}
 function Show-StatusResultPanel {
   param(
     [string]$Headline,
@@ -497,7 +520,7 @@ public static class NvApiDisplayReader {
 }
 $script:DisplayProfileInfo = @{ Label = ''; Hash = ''; Len = 0; Known = $false; Error = '' }
 try {
-  $knownRetail = @(); $knownV19 = @(); $knownDpPlus = @()
+  $knownRetail = @(); $knownV19 = @(); $knownDpPlus = @(); $knownV20 = @()
   $migration = Join-Path $script:ScriptDir '显示补丁迁移.ps1'
   if (Test-Path -LiteralPath $migration -PathType Leaf) {
     $txt = Get-Content -LiteralPath $migration -Raw -Encoding UTF8 -ErrorAction Stop
@@ -507,6 +530,8 @@ try {
     if ($m.Success) { $knownV19 = @([regex]::Matches($m.Groups[1].Value, '[0-9a-fA-F]{64}') | ForEach-Object { $_.Value.ToLowerInvariant() }) }
     $m = [regex]::Match($txt, '(?s)\$knownDpPlus\s*=\s*@\((.*?)\)')
     if ($m.Success) { $knownDpPlus = @([regex]::Matches($m.Groups[1].Value, '[0-9a-fA-F]{64}') | ForEach-Object { $_.Value.ToLowerInvariant() }) }
+    $m = [regex]::Match($txt, '(?s)\$knownV20\s*=\s*@\((.*?)\)')
+    if ($m.Success) { $knownV20 = @([regex]::Matches($m.Groups[1].Value, '[0-9a-fA-F]{64}') | ForEach-Object { $_.Value.ToLowerInvariant() }) }
   }
   $rel = 'SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}'
   $base = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($rel)
@@ -527,7 +552,8 @@ try {
           if ($null -ne $vb -and ($vb -is [byte[]])) {
             $sha = [Security.Cryptography.SHA256]::Create().ComputeHash([byte[]]$vb)
             $hex = ([BitConverter]::ToString($sha) -replace '-', '').ToLowerInvariant()
-            $cands += [pscustomobject]@{ Slot = $name; HasBackup = ($null -ne $backup); Hash = $hex; Len = ([byte[]]$vb).Length }
+            $v20Base = Get-V20BaseV19Sha256 ([byte[]]$vb)
+            $cands += [pscustomobject]@{ Slot = $name; HasBackup = ($null -ne $backup); Hash = $hex; Len = ([byte[]]$vb).Length; V20Base = $v20Base }
           }
         } catch { }
         finally { if ($null -ne $slot) { $slot.Close() } }
@@ -543,6 +569,9 @@ try {
           $script:DisplayProfileInfo.Known = $true
         } elseif ($knownDpPlus -contains $pick.Hash) {
           $script:DisplayProfileInfo.Label = '旧版 V19 J1 DP++（被动转接头）'
+          $script:DisplayProfileInfo.Known = $true
+        } elseif (($knownV20 -contains $pick.Hash) -or ($pick.V20Base -and ($knownV19 -contains $pick.V20Base))) {
+          $script:DisplayProfileInfo.Label = '旧版 V20 J1 DP++（被动转接头）'
           $script:DisplayProfileInfo.Known = $true
         } elseif ($knownV19 -contains $pick.Hash) {
           $script:DisplayProfileInfo.Label = '旧版 V19（回退）'
